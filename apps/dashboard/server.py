@@ -8,6 +8,7 @@ injected into this module's namespace so ``_server().<helper>`` calls work.
 import asyncio
 import importlib.util as _importlib_util
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -126,6 +127,23 @@ async def _cache_refresh_loop() -> None:
             pass
 
 
+async def _retention_loop() -> None:
+    """Daily prune of growth tables. Opt-in: COMMANDER_RETENTION_DAYS=<n> (0/unset = off)."""
+    while True:
+        try:
+            days = int(os.environ.get("COMMANDER_RETENTION_DAYS", "0") or 0)
+        except ValueError:
+            days = 0
+        if days > 0:
+            try:
+                deleted = await asyncio.to_thread(db.prune_old_rows, days)
+                if any(deleted.values()):
+                    _slog.event("db.retention_pruned", project="dashboard", **deleted)
+            except Exception:
+                pass
+        await asyncio.sleep(24 * 3600)
+
+
 async def _timeout_loop() -> None:
     while True:
         await asyncio.sleep(_TIMEOUT_CHECK_INTERVAL)
@@ -212,6 +230,7 @@ async def lifespan(app: FastAPI):
     task3 = asyncio.create_task(_periodic_orphan_sweep_loop())
     task4 = asyncio.create_task(_status_md_sync_loop())
     task6 = asyncio.create_task(_periodic_db_integrity_loop())
+    task7 = asyncio.create_task(_retention_loop())
     _bootstrap_repos = _mirror_sync_repos()
     await asyncio.to_thread(github_events_sync.bootstrap_full_sync, _bootstrap_repos)
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))
@@ -220,6 +239,7 @@ async def lifespan(app: FastAPI):
     task2.cancel()
     task3.cancel()
     task4.cancel()
+    task7.cancel()
     task5.cancel()
     task6.cancel()
     for t in (task1, task2, task3, task4, task5, task6):

@@ -582,7 +582,7 @@ def run_preflight(
     If the claude CLI is not found, prints a warning and returns all issues
     approved with status="ok", notes="review skipped (claude CLI not found)".
     """
-    if not shutil.which("claude"):
+    if not shutil.which(__import__("services.sprint_manager.agent_cli", fromlist=["claude_bin"]).claude_bin()):
         sys.stdout.write(str("[preflight] claude CLI not found — skipping review, proceeding with all issues") + "\n")
         issues = _fetch_sprint_issues(sprint_label, repo_name)
         pseudo = [

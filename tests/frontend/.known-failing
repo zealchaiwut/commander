@@ -1,0 +1,15 @@
+tests/frontend/activity-grouping.test.mjs
+tests/frontend/board-dispatch-note-2310.test.mjs
+tests/frontend/devreport-badge-2071.test.mjs
+tests/frontend/dragdrop.smoke.test.mjs
+tests/frontend/health-strip-stale-tab-2063.test.mjs
+tests/frontend/home-refresh.test.mjs
+tests/frontend/home-triage.test.mjs
+tests/frontend/logs-error-badge.test.mjs
+tests/frontend/logs-tab-init-no-refererr-1991.test.mjs
+tests/frontend/logs-view-controls.test.mjs
+tests/frontend/remove-analytics-logs-2025.test.mjs
+tests/frontend/remove-dead-views-2024.test.mjs
+tests/frontend/sprint-health-strip.test.mjs
+tests/frontend/sse-parser.test.mjs
+tests/frontend/tabs-roving-tabindex.test.mjs

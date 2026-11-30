@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - 'apps/dashboard/static/**'
+      - 'tests/frontend/**'
+      - 'scripts/run_frontend_tests.sh'
       - 'package.json'
       - 'package-lock.json'
       - 'eslint.config.js'
@@ -35,6 +37,11 @@ jobs:
       # AC8 — build gate: fail the pipeline if esbuild errors.
       - name: Build bundle (esbuild)
         run: npm run build
+
+      # Behavioral frontend tests (CLAUDE.md #1746). Files that already fail on
+      # develop are listed in tests/frontend/.known-failing and run non-blocking.
+      - name: Frontend tests (node --test)
+        run: npm test
 
       # AC9 — frontend lint over the source root.
       - name: Frontend lint (static/src)

@@ -8,7 +8,6 @@ injected into this module's namespace so ``_server().<helper>`` calls work.
 import asyncio
 import importlib.util as _importlib_util
 import logging
-import os
 import subprocess
 import sys
 import time
@@ -127,23 +126,6 @@ async def _cache_refresh_loop() -> None:
             pass
 
 
-async def _retention_loop() -> None:
-    """Daily prune of growth tables. Opt-in: COMMANDER_RETENTION_DAYS=<n> (0/unset = off)."""
-    while True:
-        try:
-            days = int(os.environ.get("COMMANDER_RETENTION_DAYS", "0") or 0)
-        except ValueError:
-            days = 0
-        if days > 0:
-            try:
-                deleted = await asyncio.to_thread(db.prune_old_rows, days)
-                if any(deleted.values()):
-                    _slog.event("db.retention_pruned", project="dashboard", **deleted)
-            except Exception:
-                pass
-        await asyncio.sleep(24 * 3600)
-
-
 async def _timeout_loop() -> None:
     while True:
         await asyncio.sleep(_TIMEOUT_CHECK_INTERVAL)
@@ -196,11 +178,6 @@ async def lifespan(app: FastAPI):
     )
     db.init_db()
     try:
-        from routers.auth import warn_if_open  # noqa: PLC0415
-        warn_if_open()
-    except Exception:
-        pass
-    try:
         from routers.board_cache import set_main_loop as _set_board_cache_loop  # noqa: PLC0415
         _set_board_cache_loop(asyncio.get_event_loop())
     except Exception:
@@ -208,14 +185,8 @@ async def lifespan(app: FastAPI):
     _check_gh_auth()
     _validate_github_repos()
     _sweep_orphan_db_running_rows()
-    try:
-        from services.sprint_manager.dispatch_runner import mark_stale_runs_interrupted  # noqa: PLC0415
-        from routers.sprints import _commander_repo_root  # noqa: PLC0415
-        _n = mark_stale_runs_interrupted(_commander_repo_root())
-        if _n:
-            _slog.event("dispatch.stale_runs_interrupted", project="dashboard", count=_n)
-    except Exception:
-        pass
+    import startup_hooks as _startup_hooks  # noqa: PLC0415
+    _startup_hooks.run_startup_checks(_slog)
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()
@@ -230,7 +201,7 @@ async def lifespan(app: FastAPI):
     task3 = asyncio.create_task(_periodic_orphan_sweep_loop())
     task4 = asyncio.create_task(_status_md_sync_loop())
     task6 = asyncio.create_task(_periodic_db_integrity_loop())
-    task7 = asyncio.create_task(_retention_loop())
+    task7 = asyncio.create_task(_startup_hooks.retention_loop(db, _slog))
     _bootstrap_repos = _mirror_sync_repos()
     await asyncio.to_thread(github_events_sync.bootstrap_full_sync, _bootstrap_repos)
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))

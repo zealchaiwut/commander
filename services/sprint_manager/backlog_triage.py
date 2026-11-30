@@ -16,7 +16,7 @@ import subprocess
 import sys
 from typing import Optional
 
-_MODEL = "claude-haiku-4-5-20251001"
+_MODEL = "claude-haiku-4-5"
 _TIMEOUT_SECS = 180
 _BODY_CHARS = 1200          # cap each ticket body in the prompt
 _MAX_TICKETS = 80           # safety cap on how many tickets we triage in one call

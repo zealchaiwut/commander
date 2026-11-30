@@ -2402,15 +2402,15 @@ def _effective_agent_models(project_root: Path) -> dict:
         return str(agent_cfg.get(key) or default_model or hardcoded)
 
     # Tester is risk-routed (issue #790): agent_config.tester.by_risk.
-    by_risk = {"LOW": "claude-haiku-4-5", "MEDIUM": "claude-haiku-4-5", "HIGH": "claude-sonnet-4-6"}
+    by_risk = {"LOW": "claude-haiku-4-5", "MEDIUM": "claude-haiku-4-5", "HIGH": "claude-sonnet-5-5"}
     tester_sub = agent_cfg.get("tester")
     if isinstance(tester_sub, dict) and isinstance(tester_sub.get("by_risk"), dict):
         by_risk = {str(k).upper(): str(v) for k, v in tester_sub["by_risk"].items()}
 
     return {
-        "coder":         _resolve("coder_model", "claude-sonnet-4-6"),
-        "estimator":     _resolve("estimator_model", "claude-sonnet-4-6"),
-        "documentor":    _resolve("documentor_model", "claude-sonnet-4-6"),
+        "coder":         _resolve("coder_model", "claude-sonnet-5-5"),
+        "estimator":     _resolve("estimator_model", "claude-sonnet-5-5"),
+        "documentor":    _resolve("documentor_model", "claude-sonnet-5-5"),
         "tester_by_risk": by_risk,
         "default_model": default_model,
     }
@@ -6700,7 +6700,7 @@ async def _run_single_ba_ticket(
 
     from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
     sub_env = agent_env()
-    _ba_model = agent_model("claude-sonnet-4-6")
+    _ba_model = agent_model("claude-sonnet-5-5")
     cmd = [
         claude_bin(),
         "--model", _ba_model,

@@ -91,7 +91,7 @@ async def split_preview(repo: str, sprint_label: str, issue_num: int) -> dict:
     )
     from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
     sub_env = agent_env()
-    _split_model = agent_model("claude-sonnet-4-6")
+    _split_model = agent_model("claude-sonnet-5-5")
     cmd = [
         claude_bin(), "--model", _split_model,
         "--dangerously-skip-permissions", "-p", prompt,

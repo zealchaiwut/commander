@@ -294,7 +294,7 @@ Output ONLY the JSON object. No other text."""
     # Matches how the dashboard strips the key for coder/tester subprocesses.
     from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
     _agent_env = agent_env()
-    _estimator_model = agent_model("claude-haiku-4-5-20251001")
+    _estimator_model = agent_model("claude-haiku-4-5")
     cmd = [
         claude_bin(),
         "--model", _estimator_model,

@@ -649,6 +649,14 @@ def test_gate_reads_the_last_summary_line_not_the_first_counts(tmp_path, monkeyp
     import services.sprint_manager.dispatch_runner as dr
     import services.sprint_manager.merge_baseline as mb
 
+    import types as _types
+    _real_sub_run = dr.subprocess.run
+    monkeypatch.setattr(
+        dr.subprocess, "run",
+        lambda cmd, **kw: _types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        if cmd and cmd[0] == "git" else _real_sub_run(cmd, **kw),
+    )
+
     baseline = mb.Baseline(
         project="zealchaiwut/commander", failed=2377, passed=7279,
         skipped=351, failed_test_ids=[], pytest_args="tests/ -q",
@@ -692,6 +700,14 @@ def test_gate_invokes_the_running_interpreter(tmp_path, monkeypatch):
 
     import services.sprint_manager.dispatch_runner as dr
     import services.sprint_manager.merge_baseline as mb
+
+    import types as _types
+    _real_sub_run = dr.subprocess.run
+    monkeypatch.setattr(
+        dr.subprocess, "run",
+        lambda cmd, **kw: _types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        if cmd and cmd[0] == "git" else _real_sub_run(cmd, **kw),
+    )
 
     monkeypatch.setattr(
         mb, "load_baseline",

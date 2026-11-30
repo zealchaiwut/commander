@@ -143,7 +143,7 @@ def _changed_files_vs_target(branch: str, target: str) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
-def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
+def _run_suite_on_branch(branch: str, timeout_seconds: int, pytest_args_str: str | None = None) -> tuple[str, bool]:
     """Run pytest against origin/<branch> in a throwaway worktree.
 
     A worktree is used rather than a checkout because finish_feature deliberately
@@ -162,7 +162,9 @@ def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
     # Default excludes live_http tests so baseline counts are stable across runs (#2339).
     # Use shlex.split so quoted expressions like -m "not live_http" parse correctly.
     pytest_args = shlex.split(
-        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS", 'tests/ -q -m "not live_http"')
+        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
+        or pytest_args_str
+        or 'tests/ -q -m "not live_http"'
     )
     tmpdir = tempfile.mkdtemp(prefix="commander-baseline-")
     wt = str(Path(tmpdir) / "wt")
@@ -230,7 +232,13 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
     # recorded over `tests/ -q` cannot be compared against a scoped branch run
     # (issue #2331); warn loudly rather than compare incomparable numbers.
     # Default excludes live_http tests so baseline and per-merge run are comparable (#2339).
-    branch_args = os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS", 'tests/ -q -m "not live_http"')
+    # Default to the args the baseline was recorded with so the two sides always
+    # measure the same scope (otherwise the warning below fires on every merge).
+    branch_args = (
+        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
+        or (baseline.pytest_args if baseline is not None and baseline.pytest_args else "")
+        or 'tests/ -q -m "not live_http"'
+    )
     if baseline is not None and baseline.pytest_args and baseline.pytest_args != branch_args:
         sys.stderr.write(
             f"WARNING: baseline was recorded with pytest args {baseline.pytest_args!r} "
@@ -239,7 +247,7 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
         )
 
     sys.stdout.write(f"Running suite on origin/{branch} for baseline-delta check…\n")
-    output, timed_out = _run_suite_on_branch(branch, timeout_seconds)
+    output, timed_out = _run_suite_on_branch(branch, timeout_seconds, branch_args)
 
     if timed_out:
         msg = (

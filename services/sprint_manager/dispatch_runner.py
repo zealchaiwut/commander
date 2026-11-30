@@ -125,6 +125,9 @@ class DispatchRun:
         return [t for t in self.tickets if t not in done]
 
 
+_COMMANDER_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
 def runtime_dir(repo_root: Path) -> Path:
     return repo_root / ".commander" / RUNTIME_DIRNAME
 
@@ -174,11 +177,22 @@ def list_dispatch_runs(
     given; ``repo`` matches the stored ``repo`` field (owner/repo) when given.
     """
     wanted = statuses if statuses is not None else _ACTIVE_DISPATCH_STATUSES
-    root = runtime_dir(repo_root)
-    if not root.is_dir():
+    # Dispatch writes run files under the *Commander* repo root, but callers
+    # pass the target project's root (cross-project dispatch). Scan both so a
+    # run is found wherever it was written; de-duplicate by run_id.
+    roots = [runtime_dir(repo_root)]
+    commander_rt = runtime_dir(_COMMANDER_ROOT)
+    if commander_rt not in roots:
+        roots.append(commander_rt)
+    paths: list[Path] = []
+    for root in roots:
+        if root.is_dir():
+            paths.extend(sorted(root.glob("dispatch-*.json")))
+    if not paths:
         return []
     out: list[dict] = []
-    for path in sorted(root.glob("dispatch-*.json")):
+    seen_ids: set[str] = set()
+    for path in paths:
         if path.name.endswith(".stop"):
             continue
         try:
@@ -187,6 +201,11 @@ def list_dispatch_runs(
             continue
         if not isinstance(data, dict):
             continue
+        rid = data.get("run_id")
+        if rid in seen_ids:
+            continue
+        if rid:
+            seen_ids.add(rid)
         if wanted is not None and data.get("status") not in wanted:
             continue
         if sprint_label is not None and data.get("sprint_label") != sprint_label:
@@ -575,15 +594,44 @@ def _gate_sprint_pr(
     # survive as PPID-1 orphans (issue #2345).
     from services.sprint_manager.pytest_runner import run_pytest
 
+    # Measure origin/<sprint_branch> in a throwaway worktree. The coder
+    # worktree may sit on a stale feature branch (the tester merges and pushes
+    # from its own clone), so running in ``cwd`` would test the wrong code.
+    import shutil
+    import tempfile
+
+    tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
+    wt = str(Path(tmpdir) / "wt")
     try:
-        result = run_pytest(
-            pytest_args, cwd=str(cwd), timeout=timeout,
+        subprocess.run(
+            ["git", "fetch", "origin", sprint_branch],
+            cwd=str(cwd), capture_output=True, text=True, timeout=120,
         )
-        output = (result.stdout or "") + (result.stderr or "")
-    except subprocess.TimeoutExpired:
-        return False, f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
-    except Exception as exc:
-        return False, f"baseline-delta check could not run: {exc}"
+        add = subprocess.run(
+            ["git", "worktree", "add", "--detach", wt, f"origin/{sprint_branch}"],
+            cwd=str(cwd), capture_output=True, text=True, timeout=120,
+        )
+        if add.returncode != 0:
+            return False, (
+                f"could not create worktree for origin/{sprint_branch}: "
+                f"{(add.stderr or add.stdout).strip()[:300]}"
+            )
+        try:
+            result = run_pytest(pytest_args, cwd=wt, timeout=timeout)
+            output = (result.stdout or "") + (result.stderr or "")
+        except subprocess.TimeoutExpired:
+            return False, f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
+        except Exception as exc:
+            return False, f"baseline-delta check could not run: {exc}"
+    finally:
+        try:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", wt],
+                cwd=str(cwd), capture_output=True, text=True, timeout=60,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     failed_ids = parse_failed_test_ids(output)
     # Use the shared parser. A local `re.search(r"(\d+) failed", output)` takes

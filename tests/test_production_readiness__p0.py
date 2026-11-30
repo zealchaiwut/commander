@@ -37,6 +37,11 @@ def test_gate_sprint_pr_passes_quoted_marker_args_intact(tmp_path, monkeypatch):
         raise RuntimeError("stop")
 
     monkeypatch.setattr(pr, "run_pytest", fake)
+    real_run = dr.subprocess.run
+    monkeypatch.setattr(
+        dr.subprocess, "run",
+        lambda cmd, **kw: SimpleNamespace(returncode=0, stdout="", stderr="") if cmd[0] == "git" else real_run(cmd, **kw),
+    )
     ok, _ = dr._gate_sprint_pr(sprint_branch="sprint/sprint-1", target="develop", repo="o/r", cwd=tmp_path)
     assert not ok
     assert "not live_http" in captured["args"]
@@ -150,3 +155,14 @@ def test_auth_proxied_localhost_not_exempt(monkeypatch):
     assert bearer_auth_gate(_req(host="127.0.0.1", headers={"X-Forwarded-For": "9.9.9.9"})).status_code == 401
     ok = _req(host="127.0.0.1", headers={"X-Forwarded-For": "9.9.9.9", "Authorization": "Bearer secret"})
     assert bearer_auth_gate(ok) is None
+
+
+def test_list_dispatch_runs_finds_run_in_commander_root(tmp_path, monkeypatch):
+    """Run files written under the Commander root are visible to project-root readers."""
+    commander = tmp_path / "commander"
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(dr, "_COMMANDER_ROOT", commander)
+    dr.save_run(dr.DispatchRun(run_id="cc", sprint_label="sprint-1", tickets=[1], repo="o/r", status="done"), commander)
+    found = dr.list_dispatch_runs(project, statuses={"done"}, sprint_label="sprint-1", repo="o/r")
+    assert [r["run_id"] for r in found] == ["cc"]

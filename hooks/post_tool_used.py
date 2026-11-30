@@ -130,9 +130,6 @@ def main():
     # it the server falls back to the working dir's basename ("uat", "coder"),
     # which can't split cost per project once several projects share a machine.
     project = os.environ.get("COMMANDER_PROJECT") or None
-    # CCPROXY_PROFILE identifies the ICA metered path (issue #1672).
-    # Set by sprint_manager when agent_config.coder.profile / tester.profile is configured.
-    ccproxy_profile = os.environ.get("CCPROXY_PROFILE") or None
 
     event = {
         "session_id":        session_id,
@@ -145,7 +142,6 @@ def main():
         "project":           project,
         "cache_read_tokens":  cache_read_tokens,
         "cache_write_tokens": cache_write_tokens,
-        "ccproxy_profile":   ccproxy_profile,
     }
 
     try:

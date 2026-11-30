@@ -11,11 +11,10 @@ pattern used by ``estimate_issue.py`` (subscription auth, JSON-only output).
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
-from typing import Any, Optional
+from typing import Optional
 
 _MODEL = "claude-haiku-4-5-20251001"
 _TIMEOUT_SECS = 180
@@ -96,13 +95,11 @@ def triage_backlog(
         return {"tickets": []}, "no_tickets"
 
     prompt = _build_prompt(tickets)
-    # Strip ANTHROPIC_API_KEY so claude authenticates via the subscription, like
-    # the other agents (see estimate_issue.py).
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    from services.sprint_manager.model_routing import apply_provider_env
-    _triage_model = apply_provider_env(env, _MODEL, repo=project, role="triage")
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    env = agent_env()
+    _triage_model = agent_model(_MODEL)
     cmd = [
-        "claude",
+        claude_bin(),
         "--model", _triage_model,
         "--dangerously-skip-permissions",
         "--no-session-persistence",

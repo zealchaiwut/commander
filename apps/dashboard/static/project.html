@@ -7596,15 +7596,6 @@
     }
     .run-head-meta { color: var(--text-sub); }
     .run-head-watchdog { color: var(--text-muted); font-size: 11px; }
-    .provider-badge {
-      display: inline-flex; align-items: center; padding: 1px 7px;
-      border-radius: 999px; border: 1px solid var(--border);
-      font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
-      font-family: var(--mono); color: var(--text-sub); background: var(--surface-2);
-      flex-shrink: 0;
-    }
-    .provider-badge--ica { color: var(--blue); border-color: var(--blue); background: var(--blue-bg, rgba(59,130,246,.08)); }
-    .provider-badge--anthropic { color: var(--text-sub); }
 
     /* ── Segmented progress gauge (issue #1107) ──────────────────────────────
        Four-segment horizontal bar: done (green) · retrying (amber) ·
@@ -7750,10 +7741,6 @@
       padding: 2px 6px; border-radius: 999px; text-transform: uppercase; }
     .node-backend--cline  { background: var(--green-bg); color: var(--green); }
     .node-backend--claude { background: var(--text-sub); color: var(--bg); opacity: .65; }
-    /* ICA caching-reduced indicator (issue #1673) */
-    .node-caching-badge { flex: 0 0 auto; font-size: 9px; font-weight: 600;
-      padding: 2px 6px; border-radius: 999px; cursor: help;
-      background: rgba(210,153,34,.15); color: var(--yellow, #e3b341); }
 
     /* State variants — glow is a box-shadow ring, never a side-stripe. */
     .node.queued { opacity: .72; }
@@ -15550,13 +15537,6 @@ function _smgmtGaugeHtml(live) {
   return '<div class="rp-gauge-wrap" id="smgmt-rp-gauge-wrap">' + bar + legend + statRow + '</div>';
 }
 
-function _smgmtProviderBadgeHtml(provider) {
-  if (!provider) return '';
-  const safeProvider = escHtml(provider);
-  const cls = provider === 'ica' ? 'provider-badge--ica' : 'provider-badge--anthropic';
-  return '<span class="provider-badge ' + cls + '" title="LLM provider: ' + safeProvider + '">' + safeProvider + '</span>';
-}
-
 function _smgmtRunHeadHtml(label, live, isLinger) {
   const display = sprintLabelDisplay(label);
   // Elapsed / est-remaining line removed from the running header (#1) — only the
@@ -15581,7 +15561,6 @@ function _smgmtRunHeadHtml(label, live, isLinger) {
       <div class="run-head-left">
         <span class="run-head-title">${escHtml(display)}</span>
         ${badge}
-        ${_smgmtProviderBadgeHtml(live && live.llm_provider)}
       </div>
       ${cancelBtn}
     </div>
@@ -15819,10 +15798,6 @@ function _smgmtRailNodeHtml(iss, live) {
     const isCline = iss.coder_backend === 'cline';
     backendBadge = `<span class="node-backend-badge node-backend--${isCline ? 'cline' : 'claude'}">${isCline ? 'CLINE' : 'CLAUDE'}</span>`;
   }
-  // caching: reduced badge (issue #1673): ICA proxy strips prompt caching headers
-  const cachingBadge = iss.coder_provider === 'ICA'
-    ? `<span class="node-caching-badge" title="Prompt caching is unavailable through the ICA proxy; full context is re-sent each turn">caching: reduced</span>`
-    : '';
   let queuedEst = '';
   if (state === 'queued' && iss.minutes) {
     queuedEst = `<span class="node-queued-est">queued · ~${escHtml(String(iss.minutes))}m</span>`;
@@ -15836,7 +15811,7 @@ function _smgmtRailNodeHtml(iss, live) {
     + `<a class="node-num" href="${escHtml(issueUrl)}" target="_blank" rel="noopener"`
     + ` onclick="event.stopPropagation()" title="Open #${num} on GitHub">#${escHtml(String(num))}</a>`
     + `<span class="node-title">${escHtml(iss.title || '')}</span>`
-    + sizePill + agentBadge + backendBadge + cachingBadge + fixBadge + timeEl + queuedEst
+    + sizePill + agentBadge + backendBadge + fixBadge + timeEl + queuedEst
     + `</button>`;
 }
 
@@ -15955,17 +15930,6 @@ function _smgmtRailPatch(label, live) {
       backendEl.className = `node-backend-badge node-backend--${isCline ? 'cline' : 'claude'}`;
       backendEl.textContent = isCline ? 'CLINE' : 'CLAUDE';
     } else if (backendEl) { backendEl.remove(); }
-    // Caching-reduced badge in-place update (issue #1673)
-    let cachingEl = nodeEl.querySelector('.node-caching-badge');
-    if (iss.coder_provider === 'ICA') {
-      if (!cachingEl) {
-        cachingEl = document.createElement('span');
-        cachingEl.className = 'node-caching-badge';
-        cachingEl.title = 'Prompt caching is unavailable through the ICA proxy; full context is re-sent each turn';
-        nodeEl.appendChild(cachingEl);
-      }
-      cachingEl.textContent = 'caching: reduced';
-    } else if (cachingEl) { cachingEl.remove(); }
     let fixEl = nodeEl.querySelector('.node-fix-badge');
     const fr = _smgmtRailFixRound(iss);
     const maxRounds = iss.fix_round_max || (live && live.fix_round_max) || 2;
@@ -17641,9 +17605,8 @@ function _smgmtAiRowHtml(iss, live, isLevelLocked, label) {
     stateStr = 'queued';
   }
 
-  const providerBadge = _smgmtProviderBadgeHtml(live && live.llm_provider);
   const metaHtml = '<div class="ai-row-meta">'
-    + sizePill + fixBadge + agentBadge + providerBadge
+    + sizePill + fixBadge + agentBadge
     + '<span class="ai-row-state">' + escHtml(stateStr) + '</span>'
     + '<i class="ti ti-chevron-down ai-row-chevron" aria-hidden="true"></i>'
     + '</div>';
@@ -17854,8 +17817,7 @@ function _smgmtAiPatchRowMeta(metaEl, iss, live) {
       agentBadge = '<span class="ai-row-agent ai-row-agent--tester">TESTER</span>';
     }
   }
-  const providerBadge = _smgmtProviderBadgeHtml(live && live.llm_provider);
-  metaEl.innerHTML = sizePill + fixBadge + agentBadge + providerBadge
+  metaEl.innerHTML = sizePill + fixBadge + agentBadge
     + '<span class="ai-row-state">' + escHtml(_smgmtAiRowStateStr(iss, live)) + '</span>'
     + '<i class="ti ti-chevron-down ai-row-chevron" aria-hidden="true"></i>';
 }
@@ -24921,28 +24883,6 @@ function _gssRender(data) {
       </div>
     </div>
 
-    <div class="gss-card" id="gss-provider-card">
-      <div class="gss-card-head">
-        <i class="ti ti-plug-connected" style="color:var(--text-muted)"></i>
-        <div><div class="gss-card-title">LLM Provider</div><div class="gss-card-sub">Active backend for all dispatched agents — instructs the claude-proxy on change</div></div>
-      </div>
-      <div class="gss-card-body">
-        <div class="gss-row">
-          <div class="gss-label">Active provider<span class="hint">Switches claude-proxy profile; in-flight sessions are unaffected</span></div>
-          <div class="gss-control">
-            <div class="settings-btn-group" id="gss-provider-btns">
-              <button class="settings-btn${(data.llmProvider || 'anthropic') === 'anthropic' ? ' active' : ''}" data-value="anthropic" onclick="_gssSetProvider('anthropic')">Anthropic</button>
-              <button class="settings-btn${data.llmProvider === 'ica' ? ' active' : ''}" data-value="ica" onclick="_gssSetProvider('ica')">ICA</button>
-            </div>
-          </div>
-        </div>
-        <div class="gss-row" id="gss-provider-status" style="display:none">
-          <div class="gss-label"></div>
-          <div class="gss-control"><span id="gss-provider-status-text" style="font-size:13px"></span></div>
-        </div>
-      </div>
-    </div>
-
     <div class="gss-card">
       <div class="gss-card-head">
         <i class="ti ti-lock" style="color:var(--text-muted)"></i>
@@ -25177,42 +25117,6 @@ function openSettingsModal() {
 function _gssHideFeedback() {
   const el = document.getElementById('gss-feedback');
   if (el) { el.textContent = ''; el.className = 'gss-feedback'; }
-}
-
-// ── LLM Provider toggle (issue #1667) ─────────────────────────────────────────
-
-async function _gssSetProvider(provider) {
-  const btns = document.querySelectorAll('#gss-provider-btns .settings-btn');
-  const statusRow = document.getElementById('gss-provider-status');
-  const statusText = document.getElementById('gss-provider-status-text');
-  btns.forEach(b => b.disabled = true);
-  if (statusRow) statusRow.style.display = '';
-  if (statusText) { statusText.style.color = 'var(--text-muted)'; statusText.textContent = 'Switching…'; }
-  try {
-    const resp = await fetch('/api/settings/provider', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider }),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${resp.status}`);
-    }
-    const data = await resp.json();
-    btns.forEach(b => {
-      b.classList.toggle('active', b.dataset.value === data.provider);
-    });
-    if (statusText) { statusText.style.color = 'var(--color-ok, #22c55e)'; statusText.textContent = `Active provider: ${data.provider}`; }
-    if (_gssData) _gssData.llmProvider = data.provider;
-  } catch (err) {
-    if (statusText) { statusText.style.color = 'var(--color-error, #ef4444)'; statusText.textContent = `Error: ${err.message}`; }
-    const prevProvider = (_gssData && _gssData.llmProvider) || 'anthropic';
-    btns.forEach(b => {
-      b.classList.toggle('active', b.dataset.value === prevProvider);
-    });
-  } finally {
-    btns.forEach(b => b.disabled = false);
-  }
 }
 
 // ── Settings Sync helpers (issue #644) ────────────────────────────────────────

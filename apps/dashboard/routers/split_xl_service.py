@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 import tempfile
 
@@ -90,14 +89,11 @@ async def split_preview(repo: str, sprint_label: str, issue_num: int) -> dict:
         'Output ONLY a JSON array of 2-4 objects, each with exactly two string fields: '
         '"title" and "body". No prose, no code fence.'
     )
-    sub_env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    from services.sprint_manager.model_routing import apply_provider_env
-    _split_model = apply_provider_env(
-        sub_env, "claude-sonnet-4-6", repo=os.environ.get("COMMANDER_PROJECT"),
-        role="ba",
-    )
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    sub_env = agent_env()
+    _split_model = agent_model("claude-sonnet-4-6")
     cmd = [
-        "claude", "--model", _split_model,
+        claude_bin(), "--model", _split_model,
         "--dangerously-skip-permissions", "-p", prompt,
     ]
     try:

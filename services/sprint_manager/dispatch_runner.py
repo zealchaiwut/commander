@@ -354,8 +354,9 @@ def build_agent_env(step: str, issue: int) -> dict:
 
     Returns a copy; the parent process environment is never modified.
     """
-    env = dict(os.environ)
-    env.pop("ANTHROPIC_API_KEY", None)
+    from services.sprint_manager.agent_cli import agent_env
+
+    env = agent_env()
     # Hook telemetry attributes the session from these; without them a run lands
     # unattributed and the Running view cannot show it.
     env["CLAUDE_AGENT_ROLE"] = step
@@ -446,7 +447,9 @@ def default_spawn(
             "guess. Check the project's .commander/sprint.yaml."
         )
 
-    model = model or DEFAULT_MODEL
+    from services.sprint_manager.agent_cli import agent_model, claude_bin
+
+    model = agent_model(model or DEFAULT_MODEL)
     prompt = prompt.rstrip() + "\n\n" + AGENT_PREAMBLE.format(baseline_note=baseline_note)
 
     env = build_agent_env(step, issue)
@@ -454,7 +457,7 @@ def default_spawn(
     try:
         proc = subprocess.run(
             [
-                "claude", "-p", prompt,
+                claude_bin(), "-p", prompt,
                 "--dangerously-skip-permissions",
                 "--model", model,
                 "--output-format", "json",
@@ -464,7 +467,7 @@ def default_spawn(
     except subprocess.TimeoutExpired:
         return False, f"{step} agent exceeded {timeout}s"
     except FileNotFoundError:
-        return False, "claude CLI not found on PATH"
+        return False, f"{claude_bin()} CLI not found on PATH"
 
     return judge_agent_result(proc.returncode, proc.stdout or "", proc.stderr or "")
 

@@ -27,7 +27,8 @@ def _issue(number: int, labels: list[str], state: str = "open") -> dict:
         "number": number,
         "state": state,
         "title": f"Issue {number}",
-        "labels": [{"name": n} for n in labels],
+        # Dispatchable by default: only backlog/needs-rework tickets are picked up.
+        "labels": [{"name": n} for n in (list(labels) + ([] if {"sit", "uat", "in-progress"} & set(labels) else ["backlog"]))],
     }
 
 
@@ -199,3 +200,19 @@ def test_child_label_path_uses_exact_match(monkeypatch):
             ]
 
     assert open_issue_numbers_for_label(FakeGC(), "sprint-1030.1") == [11, 13]
+
+
+def test_all_skips_tickets_already_at_sit_or_uat():
+    """Finished-but-open tickets must not be re-dispatched."""
+    from services.sprint_manager.ticket_retry import open_issue_numbers_for_label
+
+    class FakeGC:
+        def list_issues(self, sprint, repo_name=None):
+            return [
+                _issue(1, [f"sprint-{sprint}"]),
+                _issue(2, [f"sprint-{sprint}", "uat"]),
+                _issue(3, [f"sprint-{sprint}", "sit"]),
+                _issue(4, [f"sprint-{sprint}", "needs-rework"]),
+            ]
+
+    assert open_issue_numbers_for_label(FakeGC(), "sprint-1030") == [1, 4]

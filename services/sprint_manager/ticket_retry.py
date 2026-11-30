@@ -188,11 +188,18 @@ def open_issue_numbers_for_label(
     Default dispatch order when the caller omits ``tickets`` / passes
     ``"all": true``. Child sprint labels are excluded (exact-label match via
     :func:`issues_for_label`).
+
+    Only tickets still awaiting work (``backlog`` / ``needs-rework``) are
+    returned. Tickets already at SIT/UAT are open on GitHub but finished, and
+    re-dispatching them would send the coder back over completed work.
     """
     numbers: list[int] = []
     for issue in issues_for_label(github_client, sprint_label, repo):
         state = (issue.get("state") or "open").lower()
         if state != "open":
+            continue
+        names = {lbl.get("name") for lbl in issue.get("labels", [])}
+        if not names & {DISPATCHABLE_LABEL, REWORK_LABEL}:
             continue
         try:
             numbers.append(int(issue["number"]))

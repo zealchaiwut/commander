@@ -10523,13 +10523,6 @@
                 </div>
               </div>
               <div class="ps-row">
-                <div class="ps-row-label">Scheduled run time<span class="ps-hint">empty disables overnight queue</span></div>
-                <div class="ps-row-control">
-                  <input class="ps-inp" id="ps-scheduled-time" type="time" style="width:140px" aria-label="Scheduled overnight run time, 24-hour local">
-                  <span class="ps-unit">local</span>
-                </div>
-              </div>
-              <div class="ps-row">
                 <div class="ps-row-label">Tester test repo<span class="ps-hint">GITHUB_ISSUE_TEST_REPO</span></div>
                 <div class="ps-row-control">
                   <input class="ps-inp" id="ps-tester-repo" type="text" style="width:260px" placeholder="owner/repo-for-testing">
@@ -27118,7 +27111,6 @@ async function projSettingsLoad() {
     _psSetVal('ps-tester-repo', data.tester_test_repo || '');
 
     await _psUpdateBranchHints();
-    await _psLoadScheduledTime();
     _psLoadEstSuggestions();
 
     // Determine if project has any override; show/hide inherit notice
@@ -27140,47 +27132,6 @@ async function _psUpdateBranchHints() {
     setHint('ps-default-branch-uat-hint', global.default_branch_uat);
     setHint('ps-default-branch-prd-hint', global.default_branch_prd);
   } catch (_) {}
-}
-
-// Scheduled overnight run time (issue #863) — stored separately from app_config
-// via /api/scheduler/config, keyed by the project's owner/repo.
-function _psSchedulerRepo() {
-  const proj = (_cachedFullRepo || {})[_slug];
-  return (proj && proj.repo) ? proj.repo : _slug;
-}
-
-async function _psLoadScheduledTime() {
-  const el = document.getElementById('ps-scheduled-time');
-  if (!el) return;
-  try {
-    const repo = _psSchedulerRepo();
-    const resp = await fetch(`/api/scheduler/config?project=${encodeURIComponent(repo)}`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    el.value = data.scheduled_run_time || '';
-  } catch (_) {}
-}
-
-async function _psSaveScheduledTime() {
-  const el = document.getElementById('ps-scheduled-time');
-  if (!el) return true;
-  try {
-    const repo = _psSchedulerRepo();
-    const resp = await fetch('/api/scheduler/config', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: repo, scheduled_run_time: el.value || '' }),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      _psSetStatus('Schedule save failed: ' + (err.detail || resp.status), 'err');
-      return false;
-    }
-    return true;
-  } catch (e) {
-    _psSetStatus('Schedule save failed: ' + e.message, 'err');
-    return false;
-  }
 }
 
 async function _psUpdateInheritNotice(slug) {
@@ -27237,10 +27188,6 @@ async function projSettingsSave() {
       _psSetStatus('Save failed: ' + (err.detail || resp.status), 'err');
       return;
     }
-
-    // Save the scheduled overnight run time (issue #863) — separate store.
-    const schedOk = await _psSaveScheduledTime();
-    if (!schedOk) return;  // _psSaveScheduledTime already set the error status
 
     // Save environment paths
     const envResult = await projEnvSave();

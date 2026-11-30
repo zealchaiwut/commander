@@ -106,7 +106,7 @@ Body:
 
     from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
     _agent_env = agent_env()
-    _ba_model = agent_model("claude-sonnet-4-6")
+    _ba_model = agent_model("claude-sonnet-5-5")
     cmd = [
         claude_bin(),
         "--model", _ba_model,

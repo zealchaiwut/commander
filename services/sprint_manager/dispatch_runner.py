@@ -39,10 +39,10 @@ STEPS = ("coder", "tester")
 # sprint→develop PR opens (issue #2343). Not part of the per-ticket loop.
 WRAPUP_STEPS = ("reviewer", "documentor")
 
-DEFAULT_MODEL = os.environ.get("COMMANDER_DISPATCH_MODEL", "sonnet")
+DEFAULT_MODEL = os.environ.get("COMMANDER_DISPATCH_MODEL", "claude-sonnet-5-5")
 DEFAULT_AGENT_TIMEOUT = int(os.environ.get("COMMANDER_DISPATCH_AGENT_TIMEOUT", "3600"))
 DEFAULT_REVIEWER_MODEL = "claude-haiku-4-5"
-DEFAULT_DOCUMENTOR_MODEL = "claude-sonnet-4-6"
+DEFAULT_DOCUMENTOR_MODEL = "claude-sonnet-5-5"
 
 # Appended to every agent prompt. With the gate pipeline deleted, the
 # instructions given to an agent are most of the quality bar that remains, so

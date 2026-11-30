@@ -305,7 +305,7 @@ def _spawn_estimator_agent(
     sprint_label: str,
     repo_path: Path,
     estimation_cfg: Optional[dict] = None,
-    model: str = "claude-sonnet-4-6",
+    model: str = "claude-sonnet-5-5",
 ) -> Optional[EstimateResult]:
     """Spawn a single claude CLI call to estimate all issues in one pass.
 
@@ -503,7 +503,7 @@ def run_estimator(
     estimation_cfg = get_estimation_cfg(project=project)
 
     # Resolve model from cfg (issue #700) or fall back to default
-    estimator_model = getattr(cfg, "estimator_model", None) or "claude-sonnet-4-6"
+    estimator_model = getattr(cfg, "estimator_model", None) or "claude-sonnet-5-5"
 
     # Spawn estimator agent
     result = _spawn_estimator_agent(

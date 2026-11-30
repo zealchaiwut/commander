@@ -440,18 +440,20 @@ There are two pricing surfaces. Always prefer the cheaper option.
 
 ### Default models per agent
 
+Defaults are model IDs the ICA gateway serves (`GET <ICA_BASE_URL>/v1/models`) and that are also valid on the Anthropic API. On production, `COMMANDER_AGENT_MODEL` overrides every one of them.
+
 | Agent | Default model | Rationale |
 |---|---|---|
-| BA | `claude-sonnet-4-6` | Ticket writing benefits from quality reasoning; Opus is overkill |
-| Coder | `claude-sonnet-4-6` (via Claude Code) | Solid coding quality; subscription-funded |
+| BA | `claude-sonnet-5-5` | Ticket writing benefits from quality reasoning; Opus is overkill |
+| Coder | `claude-sonnet-5-5` (via Claude Code) | Solid coding quality; subscription-funded |
 | Tester | `claude-haiku-4-5` (via Claude Code) | Mostly mechanical verification; cheapest capable model |
-| Estimator (per-issue) | `claude-haiku-4-5-20251001` (via Claude Code) | Structured JSON output; no Sonnet needed |
-| Sprint estimator | `claude-sonnet-4-6` (via Claude Code) | Scans codebase for all backlog tickets in one pass; subscription-funded |
+| Estimator (per-issue) | `claude-haiku-4-5` (via Claude Code) | Structured JSON output; no Sonnet needed |
+| Sprint estimator | `claude-sonnet-5-5` (via Claude Code) | Scans codebase for all backlog tickets in one pass; subscription-funded |
 | sprint_review.py | `claude-haiku-4-5` (via Claude Code) | Single agent call for all issues; subscription-funded |
 
 ### How to choose a model
 
-- Use Sonnet 4.6 as the default for BA and Coder work.
+- Use Sonnet 5.5 as the default for BA and Coder work.
 - Use Haiku 4.5 for mechanical/verification work (Tester, preflight).
 - Use Opus only when a task genuinely requires it (complex architecture decisions, ambiguous multi-constraint problems). Override per-invocation, not by changing the default.
 - Never use Opus as the default for any agent role — the cost is disproportionate.

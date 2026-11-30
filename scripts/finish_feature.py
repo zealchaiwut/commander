@@ -444,7 +444,28 @@ def main():
     if merge_sha:
         _record_merge_accuracy(args.issue, merge_sha, _REPO_ROOT, target)
 
-    _run("git", "push", "origin", target)
+    # A concurrent merge into the same target can reject this push. Pull the new
+    # remote tip (merging it into our merge commit) and retry once; if it still
+    # fails, undo the unpushed local merge so the next run does not start from a
+    # diverged target. ORIG_HEAD-style rollback is limited to the merge commit
+    # created above (merge_sha) — nothing else is touched.
+    pushed = _try("git", "push", "origin", target)[0]
+    if not pushed:
+        _try("git", "pull", "--no-rebase", "--no-edit", "origin", target)
+        pushed = _try("git", "push", "origin", target)[0]
+    if not pushed:
+        if merge_sha:
+            _try("git", "reset", "--hard", f"{merge_sha}^1")
+        msg = (
+            f"❌ **Push of `{target}` rejected** after retry — the merge of `{branch}` was "
+            f"rolled back locally and nothing was pushed. Re-run the tester step."
+        )
+        sys.stderr.write(msg + "\n")
+        try:
+            github_client.add_comment(args.issue, msg, repo_name=args.repo)
+        except Exception:
+            pass
+        sys.exit(1)
     sys.stdout.write(str(f"Pushed {target}.") + "\n")
 
     # Clean up feature branch — use -D (force) since the branch may be checked

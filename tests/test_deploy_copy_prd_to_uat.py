@@ -37,6 +37,22 @@ import routers.environments as env_mod  # noqa: E402
 import asyncio  # noqa: E402
 
 
+# viral-radar and asset-studio were retired from the production deploy seeds,
+# but they remain the canonical sample projects for exercising the generic
+# sqlite_file / json_dir copy strategies. Register them for every test here
+# instead of depending on production config.
+_SAMPLE_STRATEGIES = {
+    "viral-radar": {"strategy": "sqlite_file", "db_filename": "viral-radar.db"},
+    "asset-studio": {"strategy": "json_dir", "dir_name": "flows"},
+}
+
+
+@pytest.fixture(autouse=True)
+def _sample_copy_strategies(monkeypatch):
+    for slug, cfg in _SAMPLE_STRATEGIES.items():
+        monkeypatch.setitem(dcs.COPY_STRATEGIES, slug, dict(cfg))
+
+
 # ── AC1: copy_strategy_for ────────────────────────────────────────────────────
 
 

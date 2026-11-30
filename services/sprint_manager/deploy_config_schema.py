@@ -102,63 +102,6 @@ SEED_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
             "working_dir": "/Users/zeal-server/dev/perf-coach/main",
         },
     },
-    "crux": {
-        "uat": {
-            "host": "local",
-            "launchd_label": "com.crux.uat",
-            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.crux.uat.plist",
-            "branch": "develop",
-            "port": 60392,
-            "working_dir": "/Users/zeal-server/dev/crux/uat",
-        },
-        # Always-on local mirror — crux's real production is Render, deployed
-        # via its own auto-deploy-on-push; not wired through this dashboard
-        # (no render_api_key on file for it).
-        "local": {
-            "host": "local",
-            "launchd_label": "com.crux.prd",
-            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.crux.prd.plist",
-            "branch": "main",
-            "port": 60391,
-            "working_dir": "/Users/zeal-server/dev/crux/main",
-        },
-    },
-    "viral-radar": {
-        "prd": {
-            "host": "local",
-            "launchd_label": "com.viralradar.prd",
-            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.viralradar.prd.plist",
-            "branch": "main",
-            "port": 50181,
-            "working_dir": "/Users/zeal-server/dev/viral-radar/main",
-        },
-        "uat": {
-            "host": "local",
-            "launchd_label": "com.viralradar.uat",
-            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.viralradar.uat.plist",
-            "branch": "develop",
-            "port": 60999,
-            "working_dir": "/Users/zeal-server/dev/viral-radar/uat",
-        },
-    },
-    "asset-studio": {
-        "prd": {
-            "host": "local",
-            "launchd_label": "com.assetstudio.prd",
-            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.assetstudio.prd.plist",
-            "branch": "main",
-            "port": 61315,
-            "working_dir": "/Users/zeal-server/dev/asset-studio/main",
-        },
-        "uat": {
-            "host": "local",
-            "launchd_label": "com.assetstudio.uat",
-            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.assetstudio.uat.plist",
-            "branch": "develop",
-            "port": 61316,
-            "working_dir": "/Users/zeal-server/dev/asset-studio/uat",
-        },
-    },
     "vector-search-demo": {
         "prd": {
             "host": "local",
@@ -191,21 +134,11 @@ SEED_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
 #                       Commander does not know this project's schema —
 #                       the copy logic lives in the project's own repo.
 COPY_STRATEGIES: dict[str, dict[str, Any]] = {
-    "viral-radar": {
-        "strategy": "sqlite_file",
-        "db_filename": "viral-radar.db",
-    },
-    "asset-studio": {
-        "strategy": "json_dir",
-        "dir_name": "flows",
-    },
     "perf-coach": {
         "strategy": "postgres_rowcopy",
         "working_dir": "/Users/zeal-server/dev/perf-coach/uat",
         "copy_script": ".venv/bin/python scripts/copy_prd_to_uat.py",
     },
-    # crux: not yet supported — UAT still runs SQLite while PRD runs
-    # Postgres; needs a same-engine UAT before a copy strategy applies.
 }
 
 

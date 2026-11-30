@@ -46,7 +46,7 @@ def comments(monkeypatch):
 
 
 def _patch_suite(monkeypatch, output: str, timed_out: bool = False):
-    monkeypatch.setattr(ff, "_run_suite_on_branch", lambda b, t: (output, timed_out))
+    monkeypatch.setattr(ff, "_run_suite_on_branch", lambda b, t, *a: (output, timed_out))
 
 
 def _patch_changed(monkeypatch, files):

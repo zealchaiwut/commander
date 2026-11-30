@@ -350,6 +350,11 @@ def test_sprint_pr_opened_after_all_tickets_succeed(tmp_path, monkeypatch):
 
     def fake_run(cmd, capture_output=None, text=None, cwd=None, timeout=None):
         gh_calls.append(cmd)
+        if cmd[:3] == ["gh", "pr", "list"]:  # existing-PR lookup: none open
+            class _L:
+                returncode = 0
+                stdout = ""
+            return _L()
         assert cmd[:3] == ["gh", "pr", "create"]
 
         class _R:
@@ -369,7 +374,7 @@ def test_sprint_pr_opened_after_all_tickets_succeed(tmp_path, monkeypatch):
 
     assert run.status == "done"
     assert run.sprint_pr_number == 555
-    assert len(gh_calls) == 1
+    assert [c[:3] for c in gh_calls].count(["gh", "pr", "create"]) == 1
     pr_cmd = gh_calls[0]
     assert "--head" in pr_cmd and "sprint/sprint-1029" in pr_cmd
     assert "--base" in pr_cmd and "develop" in pr_cmd

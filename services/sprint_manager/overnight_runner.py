@@ -212,7 +212,7 @@ def execute_overnight(
         remaining = list(data.get("remaining") or [])
         if not remaining and failed_issue is not None:
             remaining = [failed_issue]
-        if failed_issue is None and not remaining:
+        if failed_issue is None:
             # Wrap-up (reviewer/documentor/PR) failure or runner crash: no
             # ticket to retry. Surface it instead of reading as success.
             run.status = "exhausted"

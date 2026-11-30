@@ -150,7 +150,7 @@ def test_ensure_sprint_branch_raises_on_unrecoverable_failure(monkeypatch):
 
 def test_detect_returns_branch_when_labelled_and_branch_exists(monkeypatch):
     fake_gh = type("_FakeGH", (), {})()
-    fake_gh.get_issue = lambda n, repo_name=None: {
+    fake_gh.get_issue = lambda n, repo_name=None, **kw: {
         "labels": [{"name": "sprint-42"}, {"name": "backend"}]
     }
     fake_gh.repo = lambda: "owner/repo"
@@ -162,7 +162,7 @@ def test_detect_returns_branch_when_labelled_and_branch_exists(monkeypatch):
 
 def test_detect_returns_none_when_issue_has_no_sprint_label(monkeypatch):
     fake_gh = type("_FakeGH", (), {})()
-    fake_gh.get_issue = lambda n, repo_name=None: {"labels": [{"name": "backend"}]}
+    fake_gh.get_issue = lambda n, repo_name=None, **kw: {"labels": [{"name": "backend"}]}
     fake_gh.repo = lambda: "owner/repo"
     monkeypatch.setitem(sys.modules, "github_client", fake_gh)
     monkeypatch.setattr(sb, "branch_exists_on_remote", lambda repo, branch: True)
@@ -173,7 +173,7 @@ def test_detect_returns_none_when_issue_has_no_sprint_label(monkeypatch):
 def test_detect_returns_none_when_sprint_branch_missing_on_remote(monkeypatch):
     """A stale sprint label with no live branch must fall back to develop."""
     fake_gh = type("_FakeGH", (), {})()
-    fake_gh.get_issue = lambda n, repo_name=None: {"labels": [{"name": "sprint-42"}]}
+    fake_gh.get_issue = lambda n, repo_name=None, **kw: {"labels": [{"name": "sprint-42"}]}
     fake_gh.repo = lambda: "owner/repo"
     monkeypatch.setitem(sys.modules, "github_client", fake_gh)
     monkeypatch.setattr(sb, "branch_exists_on_remote", lambda repo, branch: False)
@@ -200,9 +200,9 @@ def test_start_feature_uses_detected_sprint_branch_as_base(monkeypatch, capsys):
     monkeypatch.setattr(sf, "_run", lambda *c: "")
     monkeypatch.setattr(
         sf.github_client, "get_issue",
-        lambda n, repo_name=None: {"title": "Some Feature"},
+        lambda n, repo_name=None, **kw: {"title": "Some Feature"},
     )
-    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None: "sprint/sprint-42")
+    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None, **kw: "sprint/sprint-42")
 
     monkeypatch.setattr(sys, "argv", ["start_feature.py", "--issue", "77"])
     sf.main()
@@ -216,9 +216,9 @@ def test_start_feature_falls_back_to_develop_when_no_sprint_branch(monkeypatch, 
     monkeypatch.setattr(sf, "_run", lambda *c: "")
     monkeypatch.setattr(
         sf.github_client, "get_issue",
-        lambda n, repo_name=None: {"title": "Some Feature"},
+        lambda n, repo_name=None, **kw: {"title": "Some Feature"},
     )
-    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None: None)
+    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None, **kw: None)
 
     monkeypatch.setattr(sys, "argv", ["start_feature.py", "--issue", "78"])
     sf.main()
@@ -232,10 +232,10 @@ def test_start_feature_explicit_base_branch_bypasses_detection(monkeypatch, caps
     monkeypatch.setattr(sf, "_run", lambda *c: "")
     monkeypatch.setattr(
         sf.github_client, "get_issue",
-        lambda n, repo_name=None: {"title": "Some Feature"},
+        lambda n, repo_name=None, **kw: {"title": "Some Feature"},
     )
 
-    def _boom(n, repo_name=None):
+    def _boom(n, repo_name=None, **kw):
         raise AssertionError("detection must not run when --base-branch is explicit")
 
     monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", _boom)
@@ -272,7 +272,7 @@ def _prep_finish_feature(monkeypatch, branch="feature/80-x"):
 def test_finish_feature_merges_into_detected_sprint_branch(monkeypatch):
     monkeypatch.delenv("COMMANDER_MERGE_TARGET", raising=False)
     captured = _prep_finish_feature(monkeypatch)
-    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None: "sprint/sprint-42")
+    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None, **kw: "sprint/sprint-42")
 
     monkeypatch.setattr(sys, "argv", ["finish_feature.py", "--issue", "80"])
     with pytest.raises(_StopAfterBaselineCheck):
@@ -284,7 +284,7 @@ def test_finish_feature_merges_into_detected_sprint_branch(monkeypatch):
 def test_finish_feature_falls_back_to_develop_with_no_sprint_branch(monkeypatch):
     monkeypatch.delenv("COMMANDER_MERGE_TARGET", raising=False)
     captured = _prep_finish_feature(monkeypatch)
-    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None: None)
+    monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", lambda n, repo_name=None, **kw: None)
 
     monkeypatch.setattr(sys, "argv", ["finish_feature.py", "--issue", "81"])
     with pytest.raises(_StopAfterBaselineCheck):
@@ -298,7 +298,7 @@ def test_finish_feature_commander_merge_target_env_bypasses_detection(monkeypatc
     monkeypatch.setenv("COMMANDER_MERGE_TARGET", "custom-target")
     captured = _prep_finish_feature(monkeypatch)
 
-    def _boom(n, repo_name=None):
+    def _boom(n, repo_name=None, **kw):
         raise AssertionError("detection must not run when COMMANDER_MERGE_TARGET is set")
 
     monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", _boom)
@@ -314,7 +314,7 @@ def test_finish_feature_explicit_target_branch_flag_bypasses_detection(monkeypat
     monkeypatch.delenv("COMMANDER_MERGE_TARGET", raising=False)
     captured = _prep_finish_feature(monkeypatch)
 
-    def _boom(n, repo_name=None):
+    def _boom(n, repo_name=None, **kw):
         raise AssertionError("detection must not run when --target-branch is explicit")
 
     monkeypatch.setattr(sb, "detect_sprint_branch_for_issue", _boom)
@@ -350,6 +350,11 @@ def test_sprint_pr_opened_after_all_tickets_succeed(tmp_path, monkeypatch):
 
     def fake_run(cmd, capture_output=None, text=None, cwd=None, timeout=None):
         gh_calls.append(cmd)
+        if cmd[:3] == ["gh", "pr", "list"]:  # existing-PR lookup: none open
+            class _L:
+                returncode = 0
+                stdout = ""
+            return _L()
         assert cmd[:3] == ["gh", "pr", "create"]
 
         class _R:
@@ -369,7 +374,7 @@ def test_sprint_pr_opened_after_all_tickets_succeed(tmp_path, monkeypatch):
 
     assert run.status == "done"
     assert run.sprint_pr_number == 555
-    assert len(gh_calls) == 1
+    assert [c[:3] for c in gh_calls].count(["gh", "pr", "create"]) == 1
     pr_cmd = gh_calls[0]
     assert "--head" in pr_cmd and "sprint/sprint-1029" in pr_cmd
     assert "--base" in pr_cmd and "develop" in pr_cmd
@@ -644,6 +649,14 @@ def test_gate_reads_the_last_summary_line_not_the_first_counts(tmp_path, monkeyp
     import services.sprint_manager.dispatch_runner as dr
     import services.sprint_manager.merge_baseline as mb
 
+    import types as _types
+    _real_sub_run = dr.subprocess.run
+    monkeypatch.setattr(
+        dr.subprocess, "run",
+        lambda cmd, **kw: _types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        if cmd and cmd[0] == "git" else _real_sub_run(cmd, **kw),
+    )
+
     baseline = mb.Baseline(
         project="zealchaiwut/commander", failed=2377, passed=7279,
         skipped=351, failed_test_ids=[], pytest_args="tests/ -q",
@@ -687,6 +700,14 @@ def test_gate_invokes_the_running_interpreter(tmp_path, monkeypatch):
 
     import services.sprint_manager.dispatch_runner as dr
     import services.sprint_manager.merge_baseline as mb
+
+    import types as _types
+    _real_sub_run = dr.subprocess.run
+    monkeypatch.setattr(
+        dr.subprocess, "run",
+        lambda cmd, **kw: _types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        if cmd and cmd[0] == "git" else _real_sub_run(cmd, **kw),
+    )
 
     monkeypatch.setattr(
         mb, "load_baseline",

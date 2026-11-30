@@ -453,7 +453,7 @@ def run_estimator(
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # Check for claude CLI early so we can degrade gracefully
-    if not shutil.which("claude"):
+    if not shutil.which(__import__("services.sprint_manager.agent_cli", fromlist=["claude_bin"]).claude_bin()):
         sys.stderr.write(str("[estimator] claude CLI not found — writing empty estimate file, proceeding with sprint") + "\n")
         empty = EstimateResult(
             sprint_label  = sprint_label,

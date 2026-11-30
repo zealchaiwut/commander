@@ -3123,3 +3123,40 @@ def get_debug_token_usage() -> dict:
         "latest_recorded_at": latest_row["ts"] if latest_row and latest_row["ts"] else None,
         "tokens_today":       int(today_row["total"]),
     }
+
+
+
+# ── Retention ────────────────────────────────────────────────────────────────
+# Growth tables and the column holding each row's timestamp. Timestamps are
+# stored in several ISO-ish shapes, all of which begin ``YYYY-MM-DD``, so the
+# cutoff is compared on that 10-char prefix.
+_RETENTION_TABLES = (
+    ("events", "timestamp"),
+    ("token_usage", "recorded_at"),
+    ("session_events", "created_at"),
+)
+
+
+def prune_old_rows(retention_days: int) -> dict[str, int]:
+    """Delete rows older than ``retention_days`` from the growth tables.
+
+    Returns ``{table: rows_deleted}``. ``retention_days <= 0`` is a no-op, so
+    retention stays opt-in (``COMMANDER_RETENTION_DAYS``).
+    """
+    from datetime import datetime, timedelta, timezone
+
+    if retention_days <= 0:
+        return {}
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).strftime("%Y-%m-%d")
+    deleted: dict[str, int] = {}
+    with get_conn() as conn:
+        for table, col in _RETENTION_TABLES:
+            try:
+                cur = conn.execute(
+                    f"DELETE FROM {table} WHERE substr({col}, 1, 10) < ?", (cutoff,)
+                )
+                deleted[table] = cur.rowcount
+            except sqlite3.OperationalError:
+                continue  # table absent on this deployment
+        conn.commit()
+    return deleted

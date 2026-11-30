@@ -21,7 +21,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 POLL_PAGE_SIZE = 300       # upper bound on events processed per poll call
-RATE_LIMIT_THRESHOLD = 10  # skip poll when remaining API calls drop below this
+RATE_LIMIT_THRESHOLD = int(__import__("os").environ.get("COMMANDER_RATE_LIMIT_THRESHOLD", "100"))  # skip poll below this many remaining calls
 MATCH_WINDOW_SECS = 300    # ±5 min window for action_id matching
 
 _SUPPORTED_TYPES = {"IssuesEvent", "CreateEvent", "PullRequestEvent"}

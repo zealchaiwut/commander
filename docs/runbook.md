@@ -7,13 +7,17 @@ repo and host clean. See also [quickstart.md](quickstart.md) and
 ## Log rotation
 
 `prd.log` and the `.commander/logs` agent logs are size-rotated so an unattended
-server can never exhaust disk (issue #762).
+server does not exhaust disk through those two files (issue #762); see the launchd note below.
 
 - **prd.log** — a `RotatingFileHandler` is installed on the root logger at every
   server entry point (`apps/dashboard/run_server.py` and the `server:app` import
   in `apps/dashboard/server.py`). Defaults: `maxBytes=10_000_000` (10 MB),
   `backupCount=5` → `prd.log`, `prd.log.1` … `prd.log.5`, oldest pruned
   automatically. Hard upper bound ≈ 60 MB.
+- **launchd stdout/stderr** — when run under launchd (`scripts/install_launchd.sh`), uvicorn's
+  stdout/stderr (including its access log) go to `~/Library/Logs/<label>/stdout.log` and
+  `stderr.log`. **These are not rotated by the app.** Add a `newsyslog` entry (e.g. in
+  `/etc/newsyslog.d/commander.conf`) or truncate them periodically.
 - **.commander/logs** — `_CommanderFileHandler` size-rotates each daily file
   (`commander-YYYY-MM-DD.log`) with the same bounds, so the agent log directory
   has a verified upper bound rather than unbounded growth.

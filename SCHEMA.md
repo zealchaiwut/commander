@@ -2,8 +2,12 @@
 
 Commander uses two persistence layers:
 
-- **SQLite** (`apps/dashboard/commander.db`) — local agent event history for the dashboard
-- **Neon (Postgres)** — sprint state, ticket state, and project registry; managed via Alembic
+- **SQLite** (the file named by `DB_PATH`, e.g. `commander.db` / `commander-uat.db`) — agent event
+  history for the dashboard. Its schema is created and migrated by `init_db()` in
+  `apps/dashboard/db.py` at server startup (`CREATE TABLE IF NOT EXISTS` + additive `ALTER`).
+  **Alembic does not manage the SQLite DB.**
+- **Neon (Postgres)** — optional, export-only mirror of sprint state, ticket state, and project
+  registry; managed via Alembic (`alembic upgrade head` applies to Postgres only).
 
 ## Neon Tables (Postgres)
 

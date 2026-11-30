@@ -143,7 +143,7 @@ def _changed_files_vs_target(branch: str, target: str) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
-def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
+def _run_suite_on_branch(branch: str, timeout_seconds: int, pytest_args_str: str | None = None) -> tuple[str, bool]:
     """Run pytest against origin/<branch> in a throwaway worktree.
 
     A worktree is used rather than a checkout because finish_feature deliberately
@@ -162,7 +162,9 @@ def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
     # Default excludes live_http tests so baseline counts are stable across runs (#2339).
     # Use shlex.split so quoted expressions like -m "not live_http" parse correctly.
     pytest_args = shlex.split(
-        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS", 'tests/ -q -m "not live_http"')
+        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
+        or pytest_args_str
+        or 'tests/ -q -m "not live_http"'
     )
     tmpdir = tempfile.mkdtemp(prefix="commander-baseline-")
     wt = str(Path(tmpdir) / "wt")
@@ -230,7 +232,13 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
     # recorded over `tests/ -q` cannot be compared against a scoped branch run
     # (issue #2331); warn loudly rather than compare incomparable numbers.
     # Default excludes live_http tests so baseline and per-merge run are comparable (#2339).
-    branch_args = os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS", 'tests/ -q -m "not live_http"')
+    # Default to the args the baseline was recorded with so the two sides always
+    # measure the same scope (otherwise the warning below fires on every merge).
+    branch_args = (
+        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
+        or (baseline.pytest_args if baseline is not None and baseline.pytest_args else "")
+        or 'tests/ -q -m "not live_http"'
+    )
     if baseline is not None and baseline.pytest_args and baseline.pytest_args != branch_args:
         sys.stderr.write(
             f"WARNING: baseline was recorded with pytest args {baseline.pytest_args!r} "
@@ -239,7 +247,7 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
         )
 
     sys.stdout.write(f"Running suite on origin/{branch} for baseline-delta check…\n")
-    output, timed_out = _run_suite_on_branch(branch, timeout_seconds)
+    output, timed_out = _run_suite_on_branch(branch, timeout_seconds, branch_args)
 
     if timed_out:
         msg = (
@@ -348,9 +356,18 @@ def main():
         or os.environ.get("COMMANDER_MERGE_TARGET", "").strip()
     )
     if not _explicit_target:
-        detected = sprint_branch.detect_sprint_branch_for_issue(
-            args.issue, repo_name=args.repo,
-        )
+        try:
+            detected = sprint_branch.detect_sprint_branch_for_issue(
+                args.issue, repo_name=args.repo, strict=True,
+            )
+        except sprint_branch.SprintBranchLookupError as exc:
+            # Fail closed: falling back to develop would merge a sprint ticket
+            # straight into develop on a transient GitHub error.
+            sys.stderr.write(
+                f"ERROR: cannot determine sprint branch for issue #{args.issue}: {exc}\n"
+                "Refusing to fall back to develop. Retry, or pass --target-branch.\n"
+            )
+            sys.exit(2)
         if detected:
             target = detected
 
@@ -427,7 +444,28 @@ def main():
     if merge_sha:
         _record_merge_accuracy(args.issue, merge_sha, _REPO_ROOT, target)
 
-    _run("git", "push", "origin", target)
+    # A concurrent merge into the same target can reject this push. Pull the new
+    # remote tip (merging it into our merge commit) and retry once; if it still
+    # fails, undo the unpushed local merge so the next run does not start from a
+    # diverged target. ORIG_HEAD-style rollback is limited to the merge commit
+    # created above (merge_sha) — nothing else is touched.
+    pushed = _try("git", "push", "origin", target)[0]
+    if not pushed:
+        _try("git", "pull", "--no-rebase", "--no-edit", "origin", target)
+        pushed = _try("git", "push", "origin", target)[0]
+    if not pushed:
+        if merge_sha:
+            _try("git", "reset", "--hard", f"{merge_sha}^1")
+        msg = (
+            f"❌ **Push of `{target}` rejected** after retry — the merge of `{branch}` was "
+            f"rolled back locally and nothing was pushed. Re-run the tester step."
+        )
+        sys.stderr.write(msg + "\n")
+        try:
+            github_client.add_comment(args.issue, msg, repo_name=args.repo)
+        except Exception:
+            pass
+        sys.exit(1)
     sys.stdout.write(str(f"Pushed {target}.") + "\n")
 
     # Clean up feature branch — use -D (force) since the branch may be checked

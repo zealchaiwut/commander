@@ -329,7 +329,7 @@ What stands in their place:
    `--override-baseline` bypasses one refusal and records the bypass on the issue.
    The check runs against the **sprint branch** for per-ticket merges, and against
    **develop** for the final sprint → develop PR.
-2. CI on the PR — `build`, `smoke`, `Check stale docs`.
+2. CI on the PR — `build` and `smoke`. (`Check stale docs` was removed: its script was deleted in #2256 and the job checked nothing.)
 3. `scripts/check_no_live_http_in_tests.py`.
 
 Baselines are not green and are not meant to be. Commander's develop measured

@@ -35,17 +35,45 @@ _LOCALHOST_HOSTS = frozenset({"127.0.0.1", "::1"})
 _TOKEN_STORAGE_KEY = "commander_api_token"
 
 
+def warn_if_open() -> bool:
+    """Log a loud warning at startup when write endpoints are unauthenticated."""
+    if os.environ.get("COMMANDER_API_TOKEN", "").strip():
+        return False
+    import logging
+    logging.getLogger(__name__).warning(
+        "COMMANDER_API_TOKEN is not set: ALL write endpoints (dispatch, project "
+        "init/delete, gh login) are open to anyone who can reach this port. "
+        "Set a token, or COMMANDER_REQUIRE_TOKEN=1 to refuse writes without one."
+    )
+    return True
+
+
 def bearer_auth_gate(request: Request) -> JSONResponse | None:
     """Return a 401 JSONResponse if auth fails, or None to pass through."""
     token = os.environ.get("COMMANDER_API_TOKEN", "").strip()
+    is_write = request.method.upper() in _WRITE_METHODS
     if not token:
+        # Opt-in hardening: refuse writes outright when no token is configured
+        # instead of leaving every write endpoint open.
+        if is_write and os.environ.get("COMMANDER_REQUIRE_TOKEN", "").strip().lower() in ("1", "true", "yes", "on"):
+            return JSONResponse(
+                {"detail": "COMMANDER_REQUIRE_TOKEN is set but COMMANDER_API_TOKEN is not configured"},
+                status_code=503,
+            )
         return None
 
-    if request.method.upper() not in _WRITE_METHODS:
+    if not is_write:
         return None
 
     client_host = request.client.host if request.client else ""
-    if client_host in _LOCALHOST_HOSTS:
+    # A same-host reverse proxy (tailscale serve, nginx) makes every remote
+    # request look like 127.0.0.1. Hooks never send forwarding headers, so a
+    # request that carries them came through a proxy and is not exempt.
+    proxied = any(
+        h in request.headers
+        for h in ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip")
+    )
+    if client_host in _LOCALHOST_HOSTS and not proxied:
         return None
 
     auth_header = request.headers.get("Authorization", "")

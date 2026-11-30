@@ -185,6 +185,8 @@ async def lifespan(app: FastAPI):
     _check_gh_auth()
     _validate_github_repos()
     _sweep_orphan_db_running_rows()
+    import startup_hooks as _startup_hooks  # noqa: PLC0415
+    _startup_hooks.run_startup_checks(_slog)
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()
@@ -199,6 +201,7 @@ async def lifespan(app: FastAPI):
     task3 = asyncio.create_task(_periodic_orphan_sweep_loop())
     task4 = asyncio.create_task(_status_md_sync_loop())
     task6 = asyncio.create_task(_periodic_db_integrity_loop())
+    task7 = asyncio.create_task(_startup_hooks.retention_loop(db, _slog))
     _bootstrap_repos = _mirror_sync_repos()
     await asyncio.to_thread(github_events_sync.bootstrap_full_sync, _bootstrap_repos)
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))
@@ -207,6 +210,7 @@ async def lifespan(app: FastAPI):
     task2.cancel()
     task3.cancel()
     task4.cancel()
+    task7.cancel()
     task5.cancel()
     task6.cancel()
     for t in (task1, task2, task3, task4, task5, task6):

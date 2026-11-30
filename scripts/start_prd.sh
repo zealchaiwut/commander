@@ -74,6 +74,18 @@ fi
 echo "Syncing pip requirements…"
 "$VENV/bin/pip" install --quiet -r "$REPO_ROOT/requirements.txt"
 
+# ── Refuse to start when the port is already held ────────────────────────────
+# An orphaned uvicorn worker (PPID 1) can keep the port after its parent dies;
+# a fresh process would then fail to bind while this script reported success.
+if command -v lsof >/dev/null 2>&1; then
+    HOLDER=$(lsof -ti "tcp:$PORT" -sTCP:LISTEN 2>/dev/null | head -1 || true)
+    if [ -n "$HOLDER" ]; then
+        echo "ERROR: port $PORT is already held by PID $HOLDER (orphaned worker?)."
+        echo "       Inspect: lsof -i :$PORT -sTCP:LISTEN   then kill it and re-run."
+        exit 1
+    fi
+fi
+
 # ── Launch uvicorn in background ──────────────────────────────────────────────
 cd "$PRD_DIR"
 ENVIRONMENT=prd "$VENV/bin/uvicorn" server:app --host 0.0.0.0 --port "$PORT" \
@@ -81,6 +93,20 @@ ENVIRONMENT=prd "$VENV/bin/uvicorn" server:app --host 0.0.0.0 --port "$PORT" \
 
 PID=$!
 echo "$PID" > "$PID_FILE"
+
+# Wait for the process to stay alive and start listening before claiming success.
+for _ in $(seq 1 30); do
+    if ! kill -0 "$PID" 2>/dev/null; then
+        rm -f "$PID_FILE"
+        echo "ERROR: dashboard process exited during startup. Last log lines:"
+        tail -n 20 "$LOG_FILE"
+        exit 1
+    fi
+    if command -v lsof >/dev/null 2>&1 && lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
 echo "PRD dashboard started (PID $PID, port $PORT)."
 echo "Logs: $LOG_FILE"
 echo "PID file: $PID_FILE"

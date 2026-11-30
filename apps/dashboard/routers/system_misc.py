@@ -298,7 +298,8 @@ from routers import estimate_jobs as _ej  # noqa: E402
 @router.get("/api/estimator/health")
 def estimator_health():
     """Check whether the estimator agent (claude CLI) is available."""
-    available = shutil.which("claude") is not None
+    from services.sprint_manager.agent_cli import claude_bin  # noqa: PLC0415
+    available = shutil.which(claude_bin()) is not None
     return {"available": available}
 
 

@@ -194,6 +194,34 @@ def _resolve_dispatch_tickets(
     return tickets
 
 
+def _ensure_sprint_branch_best_effort(sprint_label, repo, cwd):
+    if not repo:
+        return None
+    try:
+        from services.sprint_manager.sprint_branch import ensure_sprint_branch  # noqa: PLC0415
+        return ensure_sprint_branch(sprint_label, repo, cwd=str(cwd))
+    except Exception as exc:
+        import logging as _logging
+        _logging.getLogger(__name__).warning(
+            "sprint branch creation failed for %s/%s: %s", repo, sprint_label, exc,
+        )
+        return None
+
+
+def _refuse_if_dispatch_active(repo_root, sprint_label, repo):
+    """409 when a dispatch for this sprint/repo is already queued or running."""
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    active = list_dispatch_runs(repo_root, sprint_label=sprint_label, repo=repo)
+    if active:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"a dispatch for {sprint_label} is already active "
+                f"(run {active[0].get('run_id')}); stop it or wait for it to finish"
+            ),
+        )
+
+
 @router.post("/api/sprints/{sprint_label}/dispatch")
 def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
     """Start a dispatch run for a sprint and return its handle (issue #2315).
@@ -237,6 +265,8 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         kwargs["baseline_note"] = body.baseline_note
 
     repo = body.repo or config.repo_name or None
+
+    _refuse_if_dispatch_active(repo_root, sprint_label, repo)
 
     tickets = _resolve_dispatch_tickets(sprint_label, body, repo=repo)
 
@@ -346,6 +376,7 @@ def overnight_sprint(sprint_label: str, body: SprintOvernightBody):
         cwd=str(cwd),
         baseline_note=body.baseline_note,
     )
+    _refuse_if_dispatch_active(repo_root, sprint_label, repo)
     tickets = _resolve_dispatch_tickets(sprint_label, dispatch_body, repo=repo)
 
     if body.max_retries < 0:
@@ -361,6 +392,7 @@ def overnight_sprint(sprint_label: str, body: SprintOvernightBody):
         config=config,
         github_client=github_client,
         background=True,
+        sprint_branch=_ensure_sprint_branch_best_effort(sprint_label, repo, cwd),
     )
     return run.to_dict()
 

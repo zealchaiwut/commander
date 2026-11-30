@@ -94,9 +94,16 @@ def main():
     # branch for this issue.  Falls back to develop when no sprint branch
     # exists so projects without the sprint-branch model keep working (#2329).
     if base == "develop":
-        detected = sprint_branch.detect_sprint_branch_for_issue(
-            args.issue, repo_name=args.repo,
-        )
+        try:
+            detected = sprint_branch.detect_sprint_branch_for_issue(
+                args.issue, repo_name=args.repo, strict=True,
+            )
+        except sprint_branch.SprintBranchLookupError as exc:
+            sys.stderr.write(
+                f"ERROR: cannot determine sprint branch for issue #{args.issue}: {exc}\n"
+                "Refusing to branch from develop. Retry, or pass --base-branch.\n"
+            )
+            sys.exit(2)
         if detected:
             base = detected
 

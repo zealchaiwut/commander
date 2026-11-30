@@ -19,6 +19,7 @@ github_client, _is_sprint_running) accessed via deferred _server() import.
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 import re
 import subprocess
@@ -124,6 +125,9 @@ class NewProjectBody(BaseModel):
     repo_url: str
     icon: Optional[str] = "ti-folder"
     color: Optional[str] = "gray"
+
+
+_REPO_NAME_RE = __import__("re").compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 class InitProjectBody(BaseModel):
@@ -332,10 +336,10 @@ async def init_project(body: InitProjectBody):
     import sys as _sys
 
     repo_name = (body.repo_name or "").strip()
-    if not repo_name or "/" in repo_name or "\\" in repo_name:
+    if not _REPO_NAME_RE.fullmatch(repo_name or "") or "/" in repo_name or "\\" in repo_name:
         raise HTTPException(
             status_code=400,
-            detail="repo_name must be non-empty and must not contain path separators (/ or \\).",
+            detail="repo_name must start with a letter or digit and contain only letters, digits, '.', '_' or '-'.",
         )
 
     # AC5: check projects.json for existing entry
@@ -348,8 +352,15 @@ async def init_project(body: InitProjectBody):
                 detail=f"A project named '{repo_name}' already exists in projects.json.",
             )
 
-    # AC3: expand ~ in projects_dir
-    projects_dir = Path(body.projects_dir or "~/dev").expanduser()
+    # AC3: expand ~ in projects_dir, then confine it. Without this a caller can
+    # create repos/directories anywhere the server user can write.
+    projects_dir = Path(body.projects_dir or "~/dev").expanduser().resolve()
+    _base = Path(os.environ.get("COMMANDER_PROJECTS_BASE") or Path.home()).expanduser().resolve()
+    if projects_dir != _base and _base not in projects_dir.parents:
+        raise HTTPException(
+            status_code=400,
+            detail=f"projects_dir must be inside {_base} (set COMMANDER_PROJECTS_BASE to change).",
+        )
 
     # Build subprocess command (scripts/ live at the repo root, not under apps/dashboard)
     script_path = _REPO_ROOT / "scripts" / "init_project.py"

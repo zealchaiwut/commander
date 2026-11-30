@@ -1,5 +1,11 @@
 # Runbook: commander.db Recovery
 
+> **Path note:** commands below use `apps/dashboard/commander.db`. The real file is whatever
+> `DB_PATH` is set to in `apps/dashboard/.env` (e.g. `commander-uat.db` on the UAT clone), and its
+> backups are named `<that file>.<timestamp>.bak`. Substitute accordingly before running a restore.
+> Local `.bak` files live beside the DB, so they do not survive loss of that disk — confirm an
+> off-box backup (`services/sprint_manager/backup.py`) is configured.
+
 ## Incident Pattern
 
 The live `commander.db` was found truncated (e.g. 4 KB from ~30 MB). Every SQLite operation returns `disk I/O error (10)`. All DB-backed endpoints return 500.

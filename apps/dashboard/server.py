@@ -249,7 +249,6 @@ from routers import (  # noqa: E402
     mis_sizing_router,
     xl_suggestions_router,
     sprint_collisions_router,
-    llm_provider_router,
     running_router,
     dev_report_router,
     failures_router,
@@ -329,7 +328,6 @@ app.include_router(tickets_router)
 app.include_router(timeline_router)
 app.include_router(project_branches_router)
 app.include_router(bulk_tickets_router)
-app.include_router(llm_provider_router)
 app.include_router(running_router)
 app.include_router(dev_report_router)
 app.include_router(docs_router)

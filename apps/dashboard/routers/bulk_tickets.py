@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 import shutil
 import tempfile
@@ -271,14 +270,11 @@ async def create_ticket_draft(
         "The body field must be GitHub-flavored markdown. No text outside the JSON."
     )
 
-    sub_env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    from services.sprint_manager.model_routing import apply_provider_env
-    _ba_model = apply_provider_env(
-        sub_env, "claude-sonnet-4-6", repo=os.environ.get("COMMANDER_PROJECT"),
-        role="ba",
-    )
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    sub_env = agent_env()
+    _ba_model = agent_model("claude-sonnet-4-6")
     cmd = [
-        "claude",
+        claude_bin(),
         "--model", _ba_model,
         "--dangerously-skip-permissions",
         "-p", prompt,

@@ -343,9 +343,10 @@ def init_db():
         for col, coltype in [
             ("agent_role", "TEXT"),
             ("model_name", "TEXT"),
-            # ICA metered-path columns (issue #1672)
             ("cache_read_tokens", "INTEGER DEFAULT 0"),
             ("cache_write_tokens", "INTEGER DEFAULT 0"),
+            # Legacy: written by the removed claude-proxy/ICA routing. Kept so
+            # existing databases need no migration; nothing reads or writes it.
             ("ccproxy_profile", "TEXT"),
         ]:
             try:
@@ -1828,12 +1829,12 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
         # Owning project (owner/repo). Sprint labels are unique only per repo, so
         # without this a same-numbered sprint in another project mixes in here.
         ("project", "TEXT"),
-        # LLM provider used for this run, e.g. 'ICA' (issue #1673).
+        # LLM provider used for this run (issue #1673).
         ("provider", "TEXT"),
-        # ICA metered-path tracking (issue #1672).
-        # is_ica=1 when CCPROXY_PROFILE was set at dispatch time (IBM Cloud metered path).
-        # cost_usd is the pre-computed USD estimate stored atomically at run close.
+        # Legacy: set by the removed claude-proxy/ICA routing. Kept so existing
+        # databases need no migration; nothing writes it any more.
         ("is_ica", "INTEGER DEFAULT 0"),
+        # cost_usd is a USD estimate stored at run close.
         ("cost_usd", "REAL"),
         # Durable agent narrative tail + Claude Code transcript path (issue #2021).
         # final_message: last ~4 KB of the run log, populated at run close.
@@ -1976,7 +1977,6 @@ def record_agent_start(
     backend: str | None = None,
     project: str | None = None,
     provider: str | None = None,
-    is_ica: bool = False,
 ) -> int | None:
     """Insert an agent_runs row at dispatch time and return its id (issue #764).
 
@@ -1988,8 +1988,7 @@ def record_agent_start(
     `attempt_kind` is one of 'initial', 'fix_round', or 'hang_continue' (issue #787).
     `log_path` is the absolute path to the issue log file (issue #783).
     `backend` is 'cline' or 'claude-code' (issue #920).
-    `provider` is the LLM provider identifier, e.g. 'ICA' (issue #1673).
-    `is_ica` is True when CCPROXY_PROFILE is set (IBM Cloud metered path) (issue #1672).
+    `provider` is the LLM provider identifier (issue #1673).
     Returns the new row id (used to close the exact run) or None on failure.
     """
     started_at = started_at or _now_iso()
@@ -1998,10 +1997,10 @@ def record_agent_start(
         cur = conn.execute(
             "INSERT INTO agent_runs "
             "(issue_number, sprint_label, agent, started_at, risk_tier, model_used, routing_reason, "
-            "worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider, is_ica) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (int(issue_number), sprint_label, agent, started_at, risk_tier, model_used, routing_reason,
-             worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider, 1 if is_ica else 0),
+             worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider),
         )
         conn.commit()
         return cur.lastrowid
@@ -2016,7 +2015,6 @@ def record_agent_finish(
     outcome: str | None = None,
     total_tokens: int | None = None,
     run_id: int | None = None,
-    is_ica: bool = False,
     cost_usd: float | None = None,
     transcript_path: str | None = None,
 ) -> None:
@@ -2026,8 +2024,8 @@ def record_agent_finish(
     still-open run (finished_at IS NULL) matching issue/sprint/agent is closed.
     `duration_seconds` is used as supplied (the dispatcher passes a precise
     monotonic measurement — issue #764 AC3); when omitted it is computed from the
-    start/finish timestamps. `is_ica` and `cost_usd` are written atomically with
-    the finish record for ICA metered-path runs (issue #1672 AC4).
+    start/finish timestamps. `cost_usd` is written atomically with the finish
+    record when supplied.
     `final_message` is populated from the tail of the stored `log_path` via
     `_read_log_tail` (issue #2021 AC2). `transcript_path` is stored when
     supplied by the caller (issue #2021 AC2).
@@ -2055,14 +2053,13 @@ def record_agent_finish(
         final_message = _read_log_tail(row["log_path"])
         conn.execute(
             "UPDATE agent_runs SET finished_at = ?, duration_seconds = ?, "
-            "outcome = ?, total_tokens = ?, is_ica = ?, cost_usd = ?, "
+            "outcome = ?, total_tokens = ?, cost_usd = ?, "
             "final_message = ?, transcript_path = ? WHERE id = ?",
             (
                 finished_at,
                 None if duration_seconds is None else int(duration_seconds),
                 outcome,
                 None if total_tokens is None else int(total_tokens),
-                1 if is_ica else 0,
                 cost_usd,
                 final_message,
                 transcript_path,
@@ -2939,17 +2936,16 @@ def record_token_usage(
     model_name: str | None = None,
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
-    ccproxy_profile: str | None = None,
 ) -> None:
     now = utc_now()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO token_usage
                (session_id, project, input_tokens, output_tokens, recorded_at,
-                agent_role, model_name, cache_read_tokens, cache_write_tokens, ccproxy_profile)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                agent_role, model_name, cache_read_tokens, cache_write_tokens)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (session_id, project, input_tokens, output_tokens, now,
-             agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0, ccproxy_profile),
+             agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0),
         )
         conn.commit()
 
@@ -2971,131 +2967,6 @@ def sum_token_usage_window(agent_role: str, since_utc: str, until_utc: str) -> t
             (agent_role, since_utc, until_utc),
         ).fetchone()
     return (int(row["tin"]), int(row["tout"])) if row else (0, 0)
-
-
-def sum_token_usage_window_full(
-    agent_role: str, since_utc: str, until_utc: str
-) -> tuple[int, int, int, int, bool]:
-    """Return (raw_input, output, cache_read, cache_write, is_ica) for an agent role window.
-
-    Extends sum_token_usage_window with the ICA-specific breakdown (issue #1672).
-    `raw_input` = input_tokens - cache_read_tokens (uncached input only).
-    `is_ica` is True when any row in the window has ccproxy_profile set (i.e. CCPROXY_PROFILE
-    was active during the dispatch). Falls back gracefully when cache columns are absent.
-    """
-    try:
-        with get_conn() as conn:
-            row = conn.execute(
-                """SELECT
-                       COALESCE(SUM(input_tokens), 0)       AS tin,
-                       COALESCE(SUM(output_tokens), 0)      AS tout,
-                       COALESCE(SUM(cache_read_tokens), 0)  AS tcr,
-                       COALESCE(SUM(cache_write_tokens), 0) AS tcw,
-                       MAX(CASE WHEN ccproxy_profile IS NOT NULL THEN 1 ELSE 0 END) AS has_ica
-                   FROM token_usage
-                   WHERE agent_role = ? AND recorded_at >= ? AND recorded_at <= ?""",
-                (agent_role, since_utc, until_utc),
-            ).fetchone()
-        if row is None:
-            return (0, 0, 0, 0, False)
-        tin = int(row["tin"])
-        tout = int(row["tout"])
-        tcr = int(row["tcr"])
-        tcw = int(row["tcw"])
-        is_ica = bool(row["has_ica"])
-        # raw_input = total input stored (raw + cache_read as sent by hook) minus cache_read
-        raw_input = max(0, tin - tcr)
-        return (raw_input, tout, tcr, tcw, is_ica)
-    except Exception:
-        # Graceful fallback: cache columns may not exist on old DBs
-        tin, tout = sum_token_usage_window(agent_role, since_utc, until_utc)
-        return (tin, tout, 0, 0, False)
-
-
-def _compute_ica_cost_usd(
-    raw_input_tokens: int,
-    output_tokens: int,
-    cache_read_tokens: int,
-    cache_write_tokens: int,
-    model_name: str | None,
-    price_map: dict | None,
-) -> float | None:
-    """Compute ICA USD cost from token breakdown and a price_map (issue #1672 AC2).
-
-    Uses the model's `in` and `out` rates from price_map ($/million tokens).
-    Cache read costs 10% of the input rate; cache write costs 125% of the input rate
-    (standard Anthropic cache pricing ratios, applicable on the ICA metered path).
-    Returns None when price_map is absent or the model is not found in it.
-    """
-    if not price_map or not model_name:
-        return None
-    model_key = (model_name or "").lower()
-    entry = price_map.get(model_key) or price_map.get(model_key.split("-20")[0])
-    if not entry:
-        return None
-    rate_in = float(entry.get("in", 0)) / 1_000_000
-    rate_out = float(entry.get("out", 0)) / 1_000_000
-    rate_cr = rate_in * 0.10   # cache read: 10% of input rate
-    rate_cw = rate_in * 1.25   # cache write: 125% of input rate
-    cost = (
-        raw_input_tokens * rate_in
-        + output_tokens * rate_out
-        + cache_read_tokens * rate_cr
-        + cache_write_tokens * rate_cw
-    )
-    return cost
-
-
-def ica_sprint_cost_summary(
-    sprint_label: str, project: str | None = None
-) -> dict:
-    """Return ICA cost totals for a sprint, read from agent_runs (issue #1672 AC5/AC6).
-
-    Only includes runs where is_ica=1, outcome in ('success','pass'), and cost_usd
-    is not NULL and > 0 (AC7). Returns a dict:
-      {is_ica, run_count, total_tokens, cost_usd}
-    All values are read from the DB — no re-computation at call time (AC6).
-    """
-    # Outcomes that represent successful/completed runs (exclude failed/crashed)
-    _SUCCESS_OUTCOMES = ("success", "pass")
-    try:
-        with get_conn() as conn:
-            _create_agent_runs_table(conn)
-            if project:
-                rows = conn.execute(
-                    """SELECT total_tokens, cost_usd
-                       FROM agent_runs
-                       WHERE sprint_label = ?
-                         AND project = ?
-                         AND is_ica = 1
-                         AND outcome IN ('success', 'pass')
-                         AND cost_usd IS NOT NULL
-                         AND cost_usd > 0""",
-                    (sprint_label, project),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    """SELECT total_tokens, cost_usd
-                       FROM agent_runs
-                       WHERE sprint_label = ?
-                         AND is_ica = 1
-                         AND outcome IN ('success', 'pass')
-                         AND cost_usd IS NOT NULL
-                         AND cost_usd > 0""",
-                    (sprint_label,),
-                ).fetchall()
-    except Exception:
-        rows = []
-
-    run_count = len(rows)
-    total_tokens = sum(int(r["total_tokens"] or 0) for r in rows)
-    cost_usd = sum(float(r["cost_usd"] or 0.0) for r in rows)
-    return {
-        "is_ica": run_count > 0,
-        "run_count": run_count,
-        "total_tokens": total_tokens,
-        "cost_usd": round(cost_usd, 6),
-    }
 
 
 def get_earliest_token_row_after(after_utc: str | None = None) -> str | None:

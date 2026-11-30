@@ -320,17 +320,18 @@ def _spawn_estimator_agent(
         estimation_cfg=estimation_cfg,
     )
 
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     try:
-        from services.sprint_manager.model_routing import apply_provider_env
-        model = apply_provider_env(env, model, repo=repo, role="estimator")
-    except ImportError:
-        pass  # standalone invocation without repo root on sys.path — direct Anthropic
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    except ImportError:  # standalone invocation without repo root on sys.path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    env = agent_env()
+    model = agent_model(model)
 
     try:
         proc = subprocess.run(
             [
-                "claude",
+                claude_bin(),
                 "--model", model,
                 "--dangerously-skip-permissions",
                 "-p", prompt,

@@ -292,13 +292,11 @@ Output ONLY the JSON object. No other text."""
     # credit balance, so leaving it set makes claude exit non-zero with
     # "Credit balance is too low" — surfaced upstream as a bogus model_error.
     # Matches how the dashboard strips the key for coder/tester subprocesses.
-    _agent_env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    from services.sprint_manager.model_routing import apply_provider_env
-    _estimator_model = apply_provider_env(
-        _agent_env, "claude-haiku-4-5-20251001", repo=project, role="estimator",
-    )
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    _agent_env = agent_env()
+    _estimator_model = agent_model("claude-haiku-4-5-20251001")
     cmd = [
-        "claude",
+        claude_bin(),
         "--model", _estimator_model,
         "--dangerously-skip-permissions",
         "--no-session-persistence",

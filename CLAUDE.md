@@ -436,6 +436,7 @@ There are two pricing surfaces. Always prefer the cheaper option.
 | Surface | Funded by | When used |
 |---|---|---|
 | **Claude Code CLI** (`claude` subprocess) | Claude.ai subscription (free up to limits) | Coder, tester, preflight, and sprint_estimator agents dispatched by sprint_manager.py |
+| **Agent CLI wrapper** (`COMMANDER_CLAUDE_BIN`, e.g. `claude-ica`) | Whatever backend the wrapper points at | Production: every agent spawn goes through `services/sprint_manager/agent_cli.py`, which runs this executable instead of `claude`. It must be a script on the service PATH, not a shell alias. `COMMANDER_AGENT_MODEL` forces one model for all agents when the backend serves only one |
 
 ### Default models per agent
 

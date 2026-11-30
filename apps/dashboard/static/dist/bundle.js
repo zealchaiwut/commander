@@ -1550,7 +1550,6 @@
   globalThis._pfFlags ??= null;
   globalThis._pfSelectedIds ??= /* @__PURE__ */ new Set();
   globalThis._pfUseClineFollowups ??= false;
-  globalThis._pfLlmProvider ??= "anthropic";
   globalThis._pfXLSuggestions ??= [];
   globalThis._pfStrictXLGate ??= false;
   globalThis._pfXLMinutesSaved ??= 0;

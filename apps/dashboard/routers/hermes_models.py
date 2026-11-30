@@ -147,7 +147,6 @@ class SprintLiveResponse(BaseModel):
     complete_count: int = 0
     est_remaining_minutes: Optional[int] = None
     issues: list[LiveIssue] = []
-    llm_provider: Optional[str] = None
     fix_round_max: int = 3
 
 

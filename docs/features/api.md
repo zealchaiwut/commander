@@ -465,8 +465,6 @@ Read-only, so no bearer token is required even when `COMMANDER_API_TOKEN` is set
 
 - `project`, `sprint_label` — required.
 - `migrate_from` — ticket numbers to migrate in from a prior sprint.
-- `llm_provider` — per-run override (`"anthropic"` or `"ica"`); omit to use
-  the global setting.
 - `callback_url` — accepted and validated as an `http`/`https` URL, but
   **no longer acted upon**. The sprint-terminal-state webhook was removed in
   Sprint 1022.3 (#2242, along with its SSRF screening and bearer-token auth);
@@ -699,7 +697,6 @@ An unknown `project=` raises `404`.
 | `GET` | `/runs/{sprint}/{issue}/{agent}/log/tail` | Last N KB of a run's log. Pass `sprint=null` for a manual session (issue #2247) |
 | `GET` | `/api/manual/live` | Active manual (non-sprint) agent sessions — `agent_runs` rows where `sprint_label IS NULL AND finished_at IS NULL`. Optional `project` query param scopes to one repo. Returns `{"sessions": [{"id", "issue_number", "agent", "project", "session_id", "started_at", "log_path"}, ...]}` (issue #2247) |
 | `GET` | `/api/logs/runs/{sprint_label}/ticket-stats` | Per-ticket stats for a sprint's runs |
-| `GET` | `/api/logs/runs/{sprint_label}/ica-cost` | ICA (claude-proxy) cost breakdown for a sprint's runs |
 | `GET` | `/logs/tail` | Tail arbitrary log output |
 | `GET` | `/api/logs/search` | Cross-run log search using ripgrep with DB-indexed pre-filtering |
 
@@ -740,8 +737,6 @@ An unknown `project=` raises `404`.
 | `GET` | `/api/fs/list` | Browse the local filesystem (for path pickers) |
 | `GET` | `/api/projects/notes` | Read project notes |
 | `POST` | `/api/projects/notes` | Write project notes |
-| `GET` | `/api/settings/provider` | Active LLM provider (`anthropic` or `ica`) |
-| `POST` | `/api/settings/provider` | Switch LLM provider (instructs claude-proxy) |
 | `GET` | `/api/settings/sync/status` | Settings-sync status vs. the shared source |
 | `POST` | `/api/settings/sync/diff` | Preview a settings-sync diff |
 | `POST` | `/api/settings/sync/commit` | Commit a settings-sync change |

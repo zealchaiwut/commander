@@ -87,6 +87,11 @@ def _run(cmd, timeout: int = DEFAULT_TIMEOUT):
 
 # ── Individual checks ────────────────────────────────────────────────────────
 
+def _claude_bin() -> str:
+    """The agent CLI Commander launches (COMMANDER_CLAUDE_BIN, default `claude`)."""
+    return os.environ.get("COMMANDER_CLAUDE_BIN", "").strip() or "claude"
+
+
 def check_claude_cli(*, which=shutil.which, runner=_run) -> CheckResult:
     """`claude` CLI is on the service PATH and its OAuth token is live (issue #868).
 
@@ -113,9 +118,10 @@ def check_claude_cli(*, which=shutil.which, runner=_run) -> CheckResult:
     documented as of this writing, so the probe — and the note — stay.
     """
     name = "Claude CLI (auth — makes a minimal inference call)"
+    claude = _claude_bin()
 
     # ── Gate 1: reachability ─────────────────────────────────────────────────
-    path = which("claude")
+    path = which(claude)
     if not path:
         return _result(
             name,
@@ -129,7 +135,7 @@ def check_claude_cli(*, which=shutil.which, runner=_run) -> CheckResult:
             ),
         )
     try:
-        ver_proc = runner(["claude", "--version"])
+        ver_proc = runner([claude, "--version"])
     except FileNotFoundError:
         return _result(
             name,
@@ -160,7 +166,7 @@ def check_claude_cli(*, which=shutil.which, runner=_run) -> CheckResult:
     # every run. Keep it the lightest call available; switch to an auth-only
     # flag (and remove this note) if `claude` ever documents one.
     try:
-        auth_proc = runner(["claude", "-p", "", "--output-format", "json"])
+        auth_proc = runner([claude, "-p", "", "--output-format", "json"])
     except FileNotFoundError:
         return _result(
             name,
@@ -364,7 +370,7 @@ def check_plist_path(*, plist_path=None, which=shutil.which) -> CheckResult:
     plist_dirs = [d for d in plist_path_value.split(os.pathsep) if d]
 
     missing = []
-    for tool in ("claude", "gh"):
+    for tool in (env.get("COMMANDER_CLAUDE_BIN") or _claude_bin(), "gh"):
         resolved = which(tool)
         if not resolved:
             # Can't determine the dir to require if the tool isn't reachable
@@ -406,7 +412,10 @@ def check_headless_tokens(*, plist_path=None) -> CheckResult:
         )
     env = _parse_plist_env(plist)
     has_gh = any(env.get(k) for k in GH_TOKEN_KEYS)
-    has_claude = any(env.get(k) for k in CLAUDE_TOKEN_KEYS)
+    # A COMMANDER_CLAUDE_BIN wrapper (e.g. claude-ica) carries its own auth.
+    has_claude = any(env.get(k) for k in CLAUDE_TOKEN_KEYS) or bool(
+        env.get("COMMANDER_CLAUDE_BIN")
+    )
     if has_gh and has_claude:
         return _result(name, True, detail=str(plist))
 

@@ -101,7 +101,7 @@ def check_claude_cli(*, which=shutil.which, runner=_run) -> CheckResult:
     and executable. Fails immediately with a "CLI not found" message when the
     binary is absent or crashes.
 
-    Gate 2 — auth probe: ``claude -p "" --output-format json`` exercises the
+    Gate 2 — auth probe: ``claude -p "ok" --output-format json`` exercises the
     OAuth token with the lightest possible invocation. An auth error here
     indicates a missing or expired token, not a missing binary, and is reported
     with a distinct fix message that guides the user to log in.
@@ -160,13 +160,17 @@ def check_claude_cli(*, which=shutil.which, runner=_run) -> CheckResult:
         )
 
     # ── Gate 2: auth probe ───────────────────────────────────────────────────
-    # NOTE (issue #1586): `claude -p "" --output-format json` is a REAL model
+    # NOTE (issue #1586): `claude -p "ok" --output-format json` is a REAL model
     # inference round-trip, not a pure auth check. It is the lightest possible
     # invocation, but it still hits the API and consumes subscription quota on
     # every run. Keep it the lightest call available; switch to an auth-only
     # flag (and remove this note) if `claude` ever documents one.
+    #
+    # The prompt must be non-empty: Claude Code >= 2.1 rejects `-p ""` with
+    # "Input must be provided either through stdin or as a prompt argument",
+    # which this check used to misreport as an auth failure.
     try:
-        auth_proc = runner([claude, "-p", "", "--output-format", "json"])
+        auth_proc = runner([claude, "-p", "ok", "--output-format", "json"])
     except FileNotFoundError:
         return _result(
             name,

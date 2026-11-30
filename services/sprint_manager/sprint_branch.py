@@ -33,6 +33,23 @@ def _try(*cmd: str, cwd: Optional[str] = None) -> tuple[bool, str]:
     return r.returncode == 0, r.stdout.strip()
 
 
+class SprintBranchLookupError(RuntimeError):
+    """The sprint-branch lookup failed (as opposed to "no sprint branch")."""
+
+
+def branch_exists_on_remote_strict(repo: str, branch: str) -> bool:
+    """Like :func:`branch_exists_on_remote` but raises on non-404 errors."""
+    from urllib.parse import quote
+    ref = quote(branch, safe="")
+    ok, out = _try("gh", "api", f"repos/{repo}/branches/{ref}", "--jq", ".name")
+    if ok:
+        return True
+    text = (out or "").lower()
+    if "404" in text or "not found" in text or "branch not found" in text:
+        return False
+    raise SprintBranchLookupError(f"branch lookup for {branch} failed: {(out or '').strip()[:200]}")
+
+
 def branch_exists_on_remote(repo: str, branch: str) -> bool:
     """True when ``branch`` exists on the remote (via gh API, no clone needed)."""
     try:
@@ -82,8 +99,13 @@ def sprint_label_for_issue(issue_data: dict) -> Optional[str]:
 def detect_sprint_branch_for_issue(
     issue_num: int,
     repo_name: Optional[str] = None,
+    strict: bool = False,
 ) -> Optional[str]:
     """Return the sprint branch for an issue, or None when none applies.
+
+    With ``strict=True`` a lookup *failure* (rate limit, network) raises
+    :class:`SprintBranchLookupError` instead of returning None, so callers can
+    fail closed rather than silently falling back to ``develop``.
 
     Reads issue labels to find the sprint label, then checks whether the
     corresponding ``sprint/sprint-N`` branch exists on origin.  Returns None
@@ -106,10 +128,16 @@ def detect_sprint_branch_for_issue(
 
         branch = sprint_branch_name(sprint_label)
         repo = repo_name or github_client.repo()
+        if strict:
+            return branch if branch_exists_on_remote_strict(repo, branch) else None
         if branch_exists_on_remote(repo, branch):
             return branch
         return None
-    except Exception:
+    except Exception as exc:
+        if strict:
+            if isinstance(exc, SprintBranchLookupError):
+                raise
+            raise SprintBranchLookupError(f"sprint branch lookup failed: {exc}") from exc
         return None
 
 

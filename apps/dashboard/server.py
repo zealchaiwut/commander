@@ -178,6 +178,11 @@ async def lifespan(app: FastAPI):
     )
     db.init_db()
     try:
+        from routers.auth import warn_if_open  # noqa: PLC0415
+        warn_if_open()
+    except Exception:
+        pass
+    try:
         from routers.board_cache import set_main_loop as _set_board_cache_loop  # noqa: PLC0415
         _set_board_cache_loop(asyncio.get_event_loop())
     except Exception:
@@ -185,6 +190,14 @@ async def lifespan(app: FastAPI):
     _check_gh_auth()
     _validate_github_repos()
     _sweep_orphan_db_running_rows()
+    try:
+        from services.sprint_manager.dispatch_runner import mark_stale_runs_interrupted  # noqa: PLC0415
+        from routers.sprints import _commander_repo_root  # noqa: PLC0415
+        _n = mark_stale_runs_interrupted(_commander_repo_root())
+        if _n:
+            _slog.event("dispatch.stale_runs_interrupted", project="dashboard", count=_n)
+    except Exception:
+        pass
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()

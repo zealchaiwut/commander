@@ -118,6 +118,7 @@ def execute_overnight(
     verify: Optional[Callable[..., tuple[bool, str]]] = None,
     start_dispatch: Optional[Callable[..., DispatchRun]] = None,
     reset_fn: Optional[Callable[..., object]] = None,
+    sprint_branch: Optional[str] = None,
 ) -> OvernightRun:
     """Run the babysitter loop synchronously (used by the background thread).
 
@@ -171,6 +172,10 @@ def execute_overnight(
             config=config,
             spawn=spawn,
         )
+        if sprint_branch:
+            # Without this the nested dispatch skips reviewer/documentor and
+            # never opens the sprint PR.
+            dispatch_kwargs["sprint_branch"] = sprint_branch
         # Only pass verify when the caller supplied one; otherwise let
         # start_run use its production default when start_dispatch is the real one.
         if verify is not None and start_dispatch is not None:
@@ -207,6 +212,18 @@ def execute_overnight(
         remaining = list(data.get("remaining") or [])
         if not remaining and failed_issue is not None:
             remaining = [failed_issue]
+        if failed_issue is None and not remaining:
+            # Wrap-up (reviewer/documentor/PR) failure or runner crash: no
+            # ticket to retry. Surface it instead of reading as success.
+            run.status = "exhausted"
+            run.phase = "exhausted"
+            run.finished_at = _now()
+            run.detail = (
+                f"dispatch {status} at {data.get('failed_step') or 'wrap-up'}: "
+                f"{data.get('error') or data.get('sprint_pr_error') or 'no ticket to retry'}"
+            )
+            save_overnight(run, repo_root)
+            return run
 
         if run.attempt >= run.max_retries:
             run.status = "exhausted"
@@ -264,6 +281,7 @@ def start_overnight(
     start_dispatch: Optional[Callable[..., DispatchRun]] = None,
     reset_fn: Optional[Callable[..., object]] = None,
     background: bool = True,
+    sprint_branch: Optional[str] = None,
 ) -> OvernightRun:
     """Create an overnight run and start it (background by default)."""
     run = OvernightRun(
@@ -286,6 +304,7 @@ def start_overnight(
         verify=verify,
         start_dispatch=start_dispatch,
         reset_fn=reset_fn,
+        sprint_branch=sprint_branch,
     )
     if not background:
         return execute_overnight(**kwargs)

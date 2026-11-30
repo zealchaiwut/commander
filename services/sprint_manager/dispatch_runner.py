@@ -96,6 +96,8 @@ class DispatchRun:
     finished_at: str = ""
     sprint_branch: Optional[str] = None  # sprint/sprint-N when branch model is active (#2329)
     sprint_pr_number: Optional[int] = None  # PR opened from sprint branch → develop
+    sprint_pr_error: Optional[str] = None  # why the sprint PR was not opened
+    error: Optional[str] = None  # runner-level crash message
 
     def to_dict(self) -> dict:
         return {
@@ -114,6 +116,8 @@ class DispatchRun:
             "remaining": self.remaining(),
             "sprint_branch": self.sprint_branch,
             "sprint_pr_number": self.sprint_pr_number,
+            "sprint_pr_error": self.sprint_pr_error,
+            "error": self.error,
         }
 
     def remaining(self) -> list[int]:
@@ -136,7 +140,10 @@ def stop_flag_path(run_id: str, repo_root: Path) -> Path:
 def save_run(run: DispatchRun, repo_root: Path) -> Path:
     path = run_path(run.run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
+    # Atomic write: a concurrent poll must never read a partial file.
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
+    os.replace(tmp, path)
     return path
 
 
@@ -554,7 +561,11 @@ def _gate_sprint_pr(
             f"scripts/record_test_baseline.py before the sprint PR can open"
         )
 
-    pytest_args = (baseline.pytest_args or "tests/ -q").split()
+    import shlex
+
+    # shlex, not str.split: recorded args contain quoted values such as
+    # -m "not live_http" (matches finish_feature.py).
+    pytest_args = shlex.split(baseline.pytest_args or "tests/ -q")
     # Same default as finish_feature.py. The suite measures 741.96s on this
     # repo, so 900 sat close enough to the edge that a slow run would time out
     # and read as a refusal.
@@ -608,11 +619,25 @@ def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
     if not branch or not repo:
         return None
 
-    gate_ok, _gate_msg = _gate_sprint_pr(
+    gate_ok, gate_msg = _gate_sprint_pr(
         sprint_branch=branch, target="develop", repo=repo, cwd=cwd,
     )
     if not gate_ok:
+        run.sprint_pr_error = f"baseline gate refused: {gate_msg}"
         return None
+
+    # Re-dispatch after a rerun: the PR may already exist; reuse it.
+    try:
+        existing = subprocess.run(
+            ["gh", "pr", "list", "--repo", repo, "--head", branch,
+             "--base", "develop", "--state", "open",
+             "--json", "number", "--jq", ".[0].number"],
+            capture_output=True, text=True, cwd=str(cwd), timeout=60,
+        )
+        if existing.returncode == 0 and existing.stdout.strip().isdigit():
+            return int(existing.stdout.strip())
+    except Exception:  # noqa: BLE001
+        pass
 
     try:
         label = run.sprint_label
@@ -636,9 +661,15 @@ def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
             # gh pr create prints the PR URL; extract the number from the tail.
             url = result.stdout.strip().splitlines()[-1].strip()
             m = __import__("re").search(r"/pull/(\d+)$", url)
-            return int(m.group(1)) if m else None
-    except Exception:
-        pass
+            if m:
+                return int(m.group(1))
+            run.sprint_pr_error = f"could not parse PR url: {url!r}"
+            return None
+        run.sprint_pr_error = (
+            f"gh pr create failed: {(result.stderr or result.stdout).strip()[:300]}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        run.sprint_pr_error = f"gh pr create raised: {exc}"
     return None
 
 
@@ -694,7 +725,48 @@ def _wrapup_model(step: str, config: Optional[ProjectDispatchConfig]) -> str:
     return DEFAULT_MODEL
 
 
-def execute_run(
+def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
+    """Crash-safe wrapper: an unexpected exception marks the run failed
+    instead of leaving it ``running`` forever."""
+    repo_root = kwargs["repo_root"]
+    try:
+        return _execute_run_inner(run, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        run.status = "failed"
+        run.current_issue = None
+        run.current_step = None
+        run.finished_at = _now()
+        try:
+            run.error = f"runner crashed: {type(exc).__name__}: {exc}"
+        except Exception:  # noqa: BLE001
+            pass
+        save_run(run, repo_root)
+        return run
+
+
+def mark_stale_runs_interrupted(repo_root: Path) -> int:
+    """Startup sweep: runs left ``running``/``queued`` by a dead process are
+    marked ``interrupted``. Returns the number of runs changed."""
+    n = 0
+    d = runtime_dir(repo_root)
+    if not d.exists():
+        return 0
+    for f in d.glob("dispatch-*.json"):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if data.get("status") in ("running", "queued"):
+            data["status"] = "interrupted"
+            data["finished_at"] = _now()
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.replace(tmp, f)
+            n += 1
+    return n
+
+
+def _execute_run_inner(
     run: DispatchRun,
     *,
     repo_root: Path,

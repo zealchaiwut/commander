@@ -348,9 +348,18 @@ def main():
         or os.environ.get("COMMANDER_MERGE_TARGET", "").strip()
     )
     if not _explicit_target:
-        detected = sprint_branch.detect_sprint_branch_for_issue(
-            args.issue, repo_name=args.repo,
-        )
+        try:
+            detected = sprint_branch.detect_sprint_branch_for_issue(
+                args.issue, repo_name=args.repo, strict=True,
+            )
+        except sprint_branch.SprintBranchLookupError as exc:
+            # Fail closed: falling back to develop would merge a sprint ticket
+            # straight into develop on a transient GitHub error.
+            sys.stderr.write(
+                f"ERROR: cannot determine sprint branch for issue #{args.issue}: {exc}\n"
+                "Refusing to fall back to develop. Retry, or pass --target-branch.\n"
+            )
+            sys.exit(2)
         if detected:
             target = detected
 

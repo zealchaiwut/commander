@@ -12914,6 +12914,20 @@ function _projConnectSse() {
   }
   const es = new EventSource('/events');
   _projEventSource = es;
+  // Events pushed while the stream was down are lost; EventSource reconnects on
+  // its own, so catch up with a refresh on the open that follows an error.
+  let _wasDisconnected = false;
+  es.onerror = () => { _wasDisconnected = true; };
+  es.onopen = () => {
+    if (!_wasDisconnected) return;
+    _wasDisconnected = false;
+    try {
+      _sprintProgressStore = null;
+      if (typeof _sprintProgressFetch === 'function') _sprintProgressFetch().catch(() => {});
+      if (typeof snavRefresh === 'function') snavRefresh();
+      if (typeof loadSprintMgmt === 'function') loadSprintMgmt(true);
+    } catch (_) {}
+  };
   es.onmessage = (ev) => {
     try {
       const data = JSON.parse(ev.data);

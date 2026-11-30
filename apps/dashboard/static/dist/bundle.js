@@ -3920,7 +3920,8 @@ ${listing}`
     if (retryBtn)
       retryBtn.classList.remove("hidden");
   }
-  function _fsConnectStream(owner, repoName, label) {
+  var _FS_MAX_RECONNECTS = 5;
+  function _fsConnectStream(owner, repoName, label, attempt = 0) {
     const url = `/api/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/sprints/${encodeURIComponent(label)}/finish-stream`;
     const es = new EventSource(url);
     if (_fsActiveJob)
@@ -3932,6 +3933,7 @@ ${listing}`
       } catch {
         return;
       }
+      attempt = 0;
       if (snap.ping)
         return;
       if (_fsActiveJob)
@@ -3952,8 +3954,21 @@ ${listing}`
     };
     es.onerror = () => {
       es.close();
-      if (_fsActiveJob)
-        _fsActiveJob.es = null;
+      if (!_fsActiveJob)
+        return;
+      _fsActiveJob.es = null;
+      if (attempt < _FS_MAX_RECONNECTS) {
+        const job = _fsActiveJob;
+        setTimeout(() => {
+          if (_fsActiveJob === job)
+            _fsConnectStream(owner, repoName, label, attempt + 1);
+        }, Math.min(1e3 * 2 ** attempt, 15e3));
+      } else {
+        _fsHandleError({
+          status: "error",
+          error: "Lost connection to the server. Reload the page to check the sprint's status."
+        });
+      }
     };
   }
   function finishSprintAndWait2(label) {

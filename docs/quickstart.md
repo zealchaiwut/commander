@@ -96,6 +96,41 @@ deploy timestamp.
 > find and kill it: `lsof -i :8000 -sTCP:LISTEN` → `kill -9 <pid>`, then
 > restart.
 
+## Running on ICA
+
+Production agents run through a `claude-ica` wrapper that points Claude Code at
+IBM ICA instead of the Claude subscription. Two environment variables control
+this:
+
+- `COMMANDER_CLAUDE_BIN` — the executable agents are launched with. Defaults to
+  `claude`; production uses `claude-ica`. It must be a **script on the launchd
+  service PATH** (e.g. `~/.local/bin`), **not** a shell alias, because agents
+  are started without a shell.
+- `COMMANDER_AGENT_MODEL` — when set, forces one model for every agent. Use a
+  model ID the ICA gateway serves (e.g. `claude-sonnet-5-5`).
+
+Set both in the launchd plist's `EnvironmentVariables` dict:
+
+```xml
+<key>EnvironmentVariables</key>
+<dict>
+  <key>COMMANDER_CLAUDE_BIN</key>
+  <string>claude-ica</string>
+  <key>COMMANDER_AGENT_MODEL</key>
+  <string>claude-sonnet-5-5</string>
+</dict>
+```
+
+The wrapper reads its credentials from `~/.config/claude-ica/env`
+(`ICA_BASE_URL`, `ICA_API_KEY`, and optionally `ICA_BASE_MODEL`). Keep that file
+`chmod 600`. Never commit it, and never paste the key into docs or tickets.
+
+**Verify** the wrapper works:
+
+```bash
+claude-ica -p "Reply with exactly: OK" --output-format json
+```
+
 ## Next steps
 
 - [machine-onboarding.md](machine-onboarding.md) — provision a brand-new machine

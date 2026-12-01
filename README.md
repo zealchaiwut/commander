@@ -102,7 +102,7 @@ For a full walkthrough including multi-clone setup for Coder/Tester agents, see
 | **Deploy tab** | Per-environment deploy/restart/start/stop cards for prd/uat, scoped to the active project. `host=local` runs pull-only `git pull --ff-only` + launchd `kickstart`/scripts (self-restart routed through a detached helper); `host=render` drives the Render deploy/restart API. Cards inline-edit the run folder + port, show a live capped log tail after an action, and badge live run-state. Config under the `deploy_config` settings key; secrets never returned in cleartext. APIs at `GET/PUT /api/projects/{slug}/deploy-config`, `POST .../environments/{env}/deploy`, `.../restart`, `.../start`, `.../stop`, `.../deploy-config/validate`, `GET .../deploy-status`, `.../run-state`, `GET /api/deploy/overview` | [SCHEMA.md](SCHEMA.md) |
 | **Env-var editor** | Render-style masked `.env` editor per environment with per-row reveal and edit/add/delete/save; writes preserve line order and inline comments. APIs at `GET/PUT /api/projects/{slug}/environments/{env}/env-vars` | [SCHEMA.md](SCHEMA.md) |
 | **Project events log** | Structured audit log of project-level actions (settings changes, env path updates) recorded in the `project_events` SQLite table | [SCHEMA.md](SCHEMA.md) |
-| **Neon DB** | Optional Postgres export target for sprint and project state with Alembic migrations; populated on demand via `scripts/export_to_neon.py` (not a live dependency) | [SCHEMA.md](SCHEMA.md) |
+| **Neon DB** | Optional Postgres export target for sprint and project state; populated on demand via `scripts/export_to_neon.py` (not a live dependency) | [SCHEMA.md](SCHEMA.md) |
 | **Structured Logging** | JSON-lines log module (`services/logging.py`) writing to `.commander/logs/structured-YYYY-MM-DD.log`; respects `COMMANDER_LOG_LEVEL` | — |
 | **Analytics tab** | Per-project analytics promoted to a top-level in-chrome tab, landing on the **Metrics** sub-tab (issue #1856); the old standalone `/project/{slug}/analytics` page is retired and 301-redirects to `/project/{slug}/metrics` (issue #1846). Metrics, Status, and Trends are wired to real local data rather than placeholders (issue #859); Trends is project-scoped via `GET /api/metrics/sprints?project=<slug>` (issue #1843) with a per-sprint trend series — first-pass rate, rework rate, duration (issue #1848); the Status sub-tab hosts the by-agent/by-ticket token tables (issue #1851) and a most-reworked-tickets list (issue #1852); all metrics sourced from local sprint/estimate files (no Neon dependency) | [SCHEMA.md](SCHEMA.md) |
 | **Calibration cache** | Estimate-accuracy history resolved through a three-tier size fallback (canonical estimate JSON → sprint-state estimate → `size-*` label); auto-refreshes on sprint finish and rebuildable from full sprint history via `POST /api/maintenance/calibration/rebuild` or CLI `scripts/rebuild_calibration_cache.py` (issues #1331–#1334) | [docs/features/estimation-lifecycle.md](docs/features/estimation-lifecycle.md) |
@@ -513,11 +513,9 @@ your sprint/project data; skip this entire section otherwise.
    # Edit .env and set DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
    ```
 
-3. **Run migrations** — apply the schema (Alembic migrations and the SQLAlchemy
-   models remain intact for the export target):
-   ```bash
-   alembic upgrade head
-   ```
+3. **Schema** — no migration step. Alembic was retired (issue #2399); the export
+   script creates the Postgres tables itself from the SQLAlchemy models
+   (`Base.metadata.create_all`).
 
 4. **Run the export** — push a snapshot of the local SQLite data + `projects.json`
    to Neon. This is the *only* code path that writes to Neon:

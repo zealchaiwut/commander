@@ -6,11 +6,11 @@ the extraction didn't accidentally drop or rename any route.
 """
 from __future__ import annotations
 
-from route_utils import flat_routes  # noqa: E402
 import sys
 from pathlib import Path
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 # Ensure apps/dashboard is on sys.path for server imports
 _DASHBOARD_ROOT = Path(__file__).resolve().parent.parent / "apps" / "dashboard"

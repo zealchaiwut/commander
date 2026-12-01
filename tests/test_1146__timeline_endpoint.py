@@ -106,7 +106,6 @@ def _default_settings(**overrides) -> dict:
 
 from apps.dashboard.routers import timeline_service  # noqa: E402
 
-
 # ── fixtures ──────────────────────────────────────────────────────────────────
 
 @pytest.fixture

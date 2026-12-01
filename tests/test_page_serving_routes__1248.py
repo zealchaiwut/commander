@@ -10,7 +10,6 @@ Acceptance Criteria verified here:
 """
 from __future__ import annotations
 
-from route_utils import flat_routes  # noqa: E402
 import ast
 import subprocess
 import sys
@@ -18,6 +17,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"

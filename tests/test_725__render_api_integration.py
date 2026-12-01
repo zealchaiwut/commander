@@ -14,12 +14,12 @@ AC coverage:
   AC9 — existing deploy/restart behavior for non-render hosts is unaffected
 """
 
-from route_utils import flat_routes  # noqa: E402
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -31,7 +31,6 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
 from services.sprint_manager import render_actions as ra  # noqa: E402
-
 
 # ── unit: pure builders / validators / normalizers ───────────────────────────
 
@@ -177,6 +176,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)

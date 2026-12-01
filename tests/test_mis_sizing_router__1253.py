@@ -4,12 +4,13 @@ One test function per acceptance criterion.
 """
 from __future__ import annotations
 
-from route_utils import flat_routes  # noqa: E402
 import importlib
 import os
 import subprocess
 import sys
 from pathlib import Path
+
+from route_utils import flat_routes  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
@@ -25,7 +26,6 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
 from fastapi import APIRouter  # noqa: E402
-
 
 # Route table expected after extraction
 MIS_SIZING_ROUTES = {

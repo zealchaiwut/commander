@@ -13,7 +13,6 @@ Tests run against the UAT environment at $UAT_BASE_URL.
 """
 from __future__ import annotations
 
-from route_utils import flat_routes  # noqa: E402
 import os
 import subprocess
 import sys
@@ -21,7 +20,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-
+from route_utils import flat_routes  # noqa: E402
 
 # UAT environment resolution (from Step 0 — tester skill)
 BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "8001")

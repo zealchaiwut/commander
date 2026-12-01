@@ -9,22 +9,20 @@ Acceptance criteria covered:
 """
 from __future__ import annotations
 
-from route_utils import flat_routes  # noqa: E402
 import json
 import sys
 from pathlib import Path
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 _REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 sys.path.insert(0, str(_REPO_ROOT / "apps" / "dashboard"))
 
-from fastapi.testclient import TestClient  # noqa: E402
-
 # Bare `server` import so monkeypatches reach the module routers' _server() uses.
 import server  # noqa: E402
-
+from fastapi.testclient import TestClient  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers

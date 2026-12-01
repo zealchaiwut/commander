@@ -18,13 +18,13 @@ AC coverage:
   AC11 — no regression on existing Deploy/Restart behaviour
 """
 
-from route_utils import flat_routes  # noqa: E402
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -37,7 +37,6 @@ sys.path.insert(0, str(DASHBOARD_DIR))
 
 from services.sprint_manager import deploy_actions as da  # noqa: E402
 from services.sprint_manager import deploy_config_schema as dcs  # noqa: E402
-
 
 # ── unit: command builders / validators (AC3/AC4/AC7/AC9) ─────────────────────
 
@@ -173,6 +172,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)

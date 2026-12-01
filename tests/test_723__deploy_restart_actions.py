@@ -15,13 +15,13 @@ AC coverage:
   AC12 — UI exposes Deploy/Restart actions wired to the new endpoints
 """
 
-from route_utils import flat_routes  # noqa: E402
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -33,7 +33,6 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
 from services.sprint_manager import deploy_actions as da  # noqa: E402
-
 
 # ── unit: command builders / validators ──────────────────────────────────────
 
@@ -255,6 +254,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)
@@ -310,7 +310,7 @@ def test_deploy_runs_pull_in_working_dir_and_returns_output(client_ctx):
         if cmd[:2] == ["git", "stash"]:
             return _completed(cmd, returncode=1)
         if cmd[:2] == ["git", "checkout"]:
-            return _completed(cmd, stdout=f"Switched to branch 'develop'\n")
+            return _completed(cmd, stdout="Switched to branch 'develop'\n")
         if cmd[:2] == ["git", "fetch"]:
             return _completed(cmd, stdout="From origin\n")
         if cmd[:2] == ["git", "reset"]:

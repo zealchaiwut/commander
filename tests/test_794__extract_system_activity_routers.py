@@ -18,13 +18,12 @@ One function per acceptance criterion.
 """
 from __future__ import annotations
 
-from route_utils import flat_routes  # noqa: E402
 import importlib
 import sys
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
+from route_utils import flat_routes  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
@@ -34,11 +33,11 @@ if str(DASHBOARD_DIR) not in sys.path:
     sys.path.insert(0, str(DASHBOARD_DIR))
 
 import os
+
 os.environ.setdefault("DB_PATH", "/tmp/commander-pytest.db")
 
 from fastapi import APIRouter  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-
 
 # ── Cluster contracts: path -> set of HTTP methods (the "after" route table) ──
 

@@ -20,12 +20,12 @@ extraction) are unit- and endpoint-tested. The frontend wiring (tab, cards,
 confirmation, overlay) is asserted against the static project.html source.
 """
 
-from route_utils import flat_routes  # noqa: E402
 import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -36,8 +36,8 @@ DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
-from services.sprint_manager import render_actions as ra  # noqa: E402
 from services.sprint_manager import deploy_config_schema as dcs  # noqa: E402
+from services.sprint_manager import render_actions as ra  # noqa: E402
 
 PROJECT_HTML = (DASHBOARD_DIR / "static" / "project.html").read_text(encoding="utf-8")
 
@@ -197,6 +197,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import socket
 from pathlib import Path
 from typing import Any, Optional
@@ -67,27 +68,35 @@ def require_deploy_target(entry: Optional[dict]) -> tuple[str, str]:
         raise DeployActionError("working_dir is not configured for this environment")
     if not branch:
         raise DeployActionError("branch is not configured for this environment")
-    return working_dir, branch
+    return working_dir, _safe_ref(branch)
+
+
+def _safe_ref(branch: str) -> str:
+    """Reject refs that git would parse as options (``-x``) or that hold whitespace/NUL."""
+    b = (branch or "").strip()
+    if not b or b.startswith("-") or re.search(r"[\s\x00]", b):
+        raise DeployActionError(f"Unsafe branch name: {branch!r}")
+    return b
 
 
 def build_checkout_command(branch: str) -> list[str]:
     """Build ``git checkout <branch>`` so deploy can sync off a feature branch."""
-    return ["git", "checkout", branch]
+    return ["git", "checkout", _safe_ref(branch)]
 
 
 def build_pull_command(branch: str) -> list[str]:
     """Build the pull-only command. Fast-forward only; never merges or pushes."""
-    return ["git", "pull", "--ff-only", "origin", branch]
+    return ["git", "pull", "--ff-only", "origin", _safe_ref(branch)]
 
 
 def build_fetch_command(branch: str) -> list[str]:
     """Fetch the configured branch from origin (deploy pre-sync)."""
-    return ["git", "fetch", "origin", branch]
+    return ["git", "fetch", "origin", _safe_ref(branch)]
 
 
 def build_reset_hard_command(branch: str) -> list[str]:
     """Hard-reset the working tree to ``origin/<branch>`` after fetch."""
-    return ["git", "reset", "--hard", f"origin/{branch}"]
+    return ["git", "reset", "--hard", f"origin/{_safe_ref(branch)}"]
 
 
 def build_stash_dirty_command() -> list[str]:
@@ -115,12 +124,12 @@ def build_short_head_sha_command() -> list[str]:
 
 def build_fetch_quiet_command(branch: str) -> list[str]:
     """Fetch *branch* from origin quietly (used for the commits-behind check)."""
-    return ["git", "fetch", "origin", branch, "--quiet"]
+    return ["git", "fetch", "origin", _safe_ref(branch), "--quiet"]
 
 
 def build_rev_list_count_command(branch: str) -> list[str]:
     """Command that counts commits HEAD is behind ``origin/<branch>``."""
-    return ["git", "rev-list", "--count", f"HEAD..origin/{branch}"]
+    return ["git", "rev-list", "--count", f"HEAD..origin/{_safe_ref(branch)}"]
 
 
 def build_head_commit_msg_command() -> list[str]:
@@ -144,7 +153,7 @@ def branch_mismatch_error(
     return (
         f"Clone is on branch '{current}', but deploy targets '{expected}'. "
         f"Deploy is pull-only and never switches branches — switch it first: "
-        f"cd {working_dir} && git checkout {expected}"
+        f"cd {shlex.quote(str(working_dir))} && git checkout {shlex.quote(str(expected))}"
     )
 
 
@@ -574,7 +583,9 @@ def build_detached_restart_command(
     the missing-restart bug was the synchronous handler being killed mid-stop,
     so ``start`` never ran.
     """
-    parts = [f"sleep {delay_seconds}"]
+    # stop/start are operator-authored shell scripts (run via ``sh -c`` by
+    # design, same as the non-detached path); only the delay is interpolated.
+    parts = [f"sleep {float(delay_seconds)}"]
     if stop:
         parts.append(stop)
     if start:
@@ -590,5 +601,7 @@ def build_self_restart_command(
     The sleep lets the HTTP response flush (202 Accepted) before launchd kills
     the worker.
     """
-    kick = " ".join(build_kickstart_command(label, uid))
-    return ["sh", "-c", f"sleep {delay_seconds}; {kick}"]
+    # shlex.quote every token: the label comes from project config, and this
+    # string is parsed by ``sh -c`` (issue #2414).
+    kick = " ".join(shlex.quote(p) for p in build_kickstart_command(label, uid))
+    return ["sh", "-c", f"sleep {float(delay_seconds)}; {kick}"]

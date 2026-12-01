@@ -50,6 +50,15 @@
 #                   (default: <working-dir>/.env).
 #   --print-plist   Render the plist to stdout and exit 0 WITHOUT touching
 #                   launchctl or any port/process (used by tests / dry runs).
+#   --throttle-interval N  launchd ThrottleInterval seconds (default 30) — bounds
+#                   crash-loop respawn rate (issue #2409).
+#   --print-newsyslog  Print the newsyslog.d config that size-rotates the
+#                   launchd stdout/stderr logs and exit (issue #2409).
+#   --install-newsyslog  Also install it to /etc/newsyslog.d/<label>.conf
+#                   (needs sudo; if sudo is unavailable the command is printed).
+#   --print-doctor-plist  Print the scheduled doctor LaunchAgent (<label>.doctor,
+#                   runs `doctor.py --alert` every 6h) and exit. It is installed
+#                   alongside the service.
 #   --write-env-only  Write/update GH_TOKEN in --env-file and exit 0 WITHOUT
 #                   touching launchctl or rendering the plist (tests / dry runs).
 
@@ -70,6 +79,12 @@ WRITE_ENV_ONLY=false
 GH_TOKEN_ARG=""
 CLAUDE_TOKEN_ARG=""
 ENV_FILE=""
+THROTTLE_INTERVAL=30
+LOG_ROTATE_KB=10240   # newsyslog size trigger (KB)
+LOG_ROTATE_COUNT=5
+PRINT_NEWSYSLOG=false
+INSTALL_NEWSYSLOG=false
+PRINT_DOCTOR_PLIST=false
 # Plist EnvironmentVariables fragments — populated only when a token is present,
 # so a tokenless install renders the pre-token plist (backward compatible).
 GH_TOKEN_PLIST_BLOCK=""
@@ -89,6 +104,10 @@ while [ $# -gt 0 ]; do
     --env-file)       ENV_FILE="$2"; shift 2 ;;
     --print-plist)    PRINT_PLIST=true; shift ;;
     --write-env-only) WRITE_ENV_ONLY=true; shift ;;
+    --throttle-interval) THROTTLE_INTERVAL="$2"; shift 2 ;;
+    --print-newsyslog) PRINT_NEWSYSLOG=true; shift ;;
+    --install-newsyslog) INSTALL_NEWSYSLOG=true; shift ;;
+    --print-doctor-plist) PRINT_DOCTOR_PLIST=true; shift ;;
     -h|--help)
       grep '^#' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
@@ -152,6 +171,10 @@ render_plist() {
     <key>SuccessfulExit</key>
     <false/>
   </dict>
+
+  <!-- Crash-loop backoff (issue #2409): never respawn faster than every 30s -->
+  <key>ThrottleInterval</key>
+  <integer>${THROTTLE_INTERVAL}</integer>
 
   <!-- Working directory -->
   <key>WorkingDirectory</key>
@@ -284,9 +307,72 @@ for _dir in "$UVICORN_BIN_DIR" "$CLAUDE_BIN_DIR" "$GH_BIN_DIR" \
   _append_path_dir "$_dir"
 done
 
+# ── newsyslog config (issue #2409) ────────────────────────────────────────────
+# Fields: logfilename [owner:group] mode count size when flags. `when` is `*`
+# (size-only). Flags: N = send no signal (launchd has no pid file to signal),
+# J = bzip2 rotated files. NOTE: launchd keeps the old fd open, so a running
+# service keeps writing to the rotated file until its next restart.
+render_newsyslog() {
+  local owner
+  owner="$(id -un):$(id -gn)"
+  cat <<NEWSYSLOG
+# newsyslog config for ${LABEL} (issue #2409) — rotates launchd stdout/stderr.
+# logfilename                          [owner:group]  mode count size(KB) when flags
+${LOG_DIR}/stdout.log   ${owner}  644  ${LOG_ROTATE_COUNT}  ${LOG_ROTATE_KB}  *  NJ
+${LOG_DIR}/stderr.log   ${owner}  644  ${LOG_ROTATE_COUNT}  ${LOG_ROTATE_KB}  *  NJ
+NEWSYSLOG
+}
+
+# Scheduled doctor (issue #2409): alerts on expired Claude/GH tokens and on a
+# crash-looping service. Separate LaunchAgent so it runs even if the dashboard
+# is down.
+render_doctor_plist() {
+  cat <<DPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${LABEL}.doctor</string>
+  <key>StartInterval</key>
+  <integer>21600</integer>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${UVICORN_BIN_DIR}/python</string>
+    <string>${REPO_ROOT}/scripts/doctor.py</string>
+    <string>--alert</string>
+    <string>--label</string>
+    <string>${LABEL}</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${PATH_VALUE}</string>${GH_TOKEN_PLIST_BLOCK}${CLAUDE_TOKEN_PLIST_BLOCK}
+  </dict>
+  <key>StandardOutPath</key>
+  <string>${LOG_DIR}/doctor.log</string>
+  <key>StandardErrorPath</key>
+  <string>${LOG_DIR}/doctor.log</string>
+</dict>
+</plist>
+DPLIST
+}
+
+if $PRINT_NEWSYSLOG; then
+  render_newsyslog
+  exit 0
+fi
+
 # ── Dry run: print and exit before any side effects ───────────────────────────
 if $PRINT_PLIST; then
   render_plist
+  exit 0
+fi
+if $PRINT_DOCTOR_PLIST; then
+  render_doctor_plist
   exit 0
 fi
 
@@ -313,6 +399,13 @@ fi
 # ── Sanity checks ─────────────────────────────────────────────────────────────
 if [ ! -x "$UVICORN_PATH" ] && [ ! -f "$UVICORN_PATH" ]; then
   echo "ERROR: uvicorn not found at $UVICORN_PATH — set up the venv first."
+  exit 1
+fi
+
+# Fail fast on Python < 3.12 (issue #2402): the interpreter next to uvicorn.
+if [ -x "$UVICORN_BIN_DIR/python" ] && \
+   ! "$UVICORN_BIN_DIR/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+  echo "ERROR: Commander requires Python 3.12 or newer; $UVICORN_BIN_DIR/python is $("$UVICORN_BIN_DIR/python" -V 2>&1)."
   exit 1
 fi
 
@@ -396,9 +489,28 @@ if [ -n "$GH_TOKEN_VALUE" ]; then
   echo "GH_TOKEN written to: $ENV_FILE"
 fi
 
+# ── Log rotation + scheduled doctor (issue #2409) ─────────────────────────────
+DOCTOR_PLIST_DEST="$HOME/Library/LaunchAgents/${LABEL}.doctor.plist"
+( umask 077; render_doctor_plist > "$DOCTOR_PLIST_DEST" )
+chmod 600 "$DOCTOR_PLIST_DEST"
+NEWSYSLOG_TMP="$(mktemp)"
+render_newsyslog > "$NEWSYSLOG_TMP"
+if $INSTALL_NEWSYSLOG; then
+  if sudo -n install -m 644 "$NEWSYSLOG_TMP" "/etc/newsyslog.d/${LABEL}.conf" 2>/dev/null; then
+    echo "newsyslog config installed: /etc/newsyslog.d/${LABEL}.conf"
+  else
+    echo "WARNING: could not sudo; install manually:" >&2
+    echo "  sudo install -m 644 $NEWSYSLOG_TMP /etc/newsyslog.d/${LABEL}.conf" >&2
+  fi
+else
+  echo "Log rotation: run with --install-newsyslog, or:"
+  echo "  sudo install -m 644 $NEWSYSLOG_TMP /etc/newsyslog.d/${LABEL}.conf"
+fi
+
 # ── Load the service ──────────────────────────────────────────────────────────
 echo "Loading service with launchctl..."
 launchctl load "$PLIST_DEST"
+launchctl load "$DOCTOR_PLIST_DEST" || echo "WARNING: could not load scheduled doctor agent" >&2
 
 # ── Verify ────────────────────────────────────────────────────────────────────
 echo ""

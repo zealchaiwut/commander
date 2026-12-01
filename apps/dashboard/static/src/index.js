@@ -190,6 +190,18 @@ root.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 globalThis.startDevReportAutoRefresh = startDevReportAutoRefresh;
 globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 
+// Bulk-create SSE watchdog (issue #2412)
+import {
+  createSseWatchdog,
+  showSseTimeoutError,
+  BC_SSE_FIRST_FRAME_MS,
+  BC_SSE_IDLE_MS,
+} from "./bulk-create/sse-watchdog.js";
+root.createSseWatchdog = createSseWatchdog;
+root.showSseTimeoutError = showSseTimeoutError;
+root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
+root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
+
 // Brain search tab (issue #2028)
 import {
   fetchBrainSearch,

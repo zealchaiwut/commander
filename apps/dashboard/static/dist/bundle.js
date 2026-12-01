@@ -872,6 +872,8 @@
 
   // apps/dashboard/static/src/shell/features.js
   var _features = null;
+  var _loadFailed = false;
+  var FEATURES_NOTICE_ID = "features-unavailable-notice";
   function commanderFeatures() {
     return _features || {};
   }
@@ -888,12 +890,15 @@
         throw new Error(String(res.status));
       const data = await res.json();
       _features = data.features || {};
+      _loadFailed = false;
     } catch {
       _features = { signoff: false, planning: false };
+      _loadFailed = true;
     }
     const root2 = typeof window !== "undefined" ? window : globalThis;
     root2._commanderFeatures = _features;
     applyFeatureFlags();
+    applyFeaturesNotice();
     return _features;
   }
   function _hide(el) {
@@ -909,6 +914,24 @@
     if (!signoffEnabled()) {
       _hide(document.getElementById("snav-signoff"));
     }
+  }
+  function applyFeaturesNotice() {
+    const existing = document.getElementById(FEATURES_NOTICE_ID);
+    if (!_loadFailed) {
+      if (existing && existing.remove)
+        existing.remove();
+      return;
+    }
+    if (existing)
+      return;
+    const el = document.createElement("div");
+    el.id = FEATURES_NOTICE_ID;
+    el.setAttribute("role", "alert");
+    el.style.cssText = "padding:6px 12px;font-size:12px;background:#fef3c7;color:#92400e;border-bottom:1px solid #f59e0b";
+    el.textContent = "Features unavailable: could not load /api/environment, so sign-off and planning controls are disabled. Reload to retry.";
+    const body = document.body;
+    if (body && body.insertBefore)
+      body.insertBefore(el, body.firstChild);
   }
 
   // apps/dashboard/static/src/shell/url-parser.js
@@ -6290,7 +6313,6 @@ ${listing}`
          <i class="ti ti-sort-ascending-2"></i> Apply DAG Order</button>` : "";
     const isStaleNoTickets = !isRunning && !!(_smgmtData && _smgmtData._staleNoTicketLabels instanceof Set && _smgmtData._staleNoTicketLabels.has(label));
     const staleNoticeHtml = isStaleNoTickets ? `<span class="smgmt-stale-no-tickets-notice" title="No open tickets remain on this sprint"><i class="ti ti-alert-circle"></i> stale \u2014 no tickets</span>` : "";
-    const dispatchNoteHtml = !isRunning && !hasLedgerRun && !finished ? `<div class="smgmt-dispatch-note"><i class="ti ti-player-play" aria-hidden="true"></i> Use <strong>Run Sprint</strong> to start <code>POST /api/sprints/{label}/dispatch</code> (resolves open tickets for this label). Overnight: <code>/overnight</code> then poll status.</div>` : "";
     return `
     <div class="smgmt-sprint-card sc-v5${outcomeCardClass}${runningClass}${collapsedClass}" id="smgmt-card-${escHtml(label)}">
       ${runningStripeHtml}
@@ -6354,7 +6376,6 @@ ${listing}`
         return "";
       return `<div class="sc-status-line"><i class="ti ti-clock sc-status-icon" aria-hidden="true"></i><span>${escHtml(_ss)}</span></div>`;
     }()}
-      ${dispatchNoteHtml}
       ${cancelBannerHtml}
       ${outcomeBandHtml}
       ${summaryHtml}
@@ -7520,6 +7541,57 @@ ${listing}`
     return () => clearInterval(handle);
   }
 
+  // apps/dashboard/static/src/bulk-create/sse-watchdog.js
+  var BC_SSE_FIRST_FRAME_MS = 2e4;
+  var BC_SSE_IDLE_MS = 12e4;
+  function createSseWatchdog(ms, onTimeout, timers = globalThis) {
+    let handle = null;
+    let stopped = false;
+    const arm = (delay) => {
+      if (handle !== null)
+        timers.clearTimeout(handle);
+      handle = timers.setTimeout(() => {
+        handle = null;
+        if (!stopped)
+          onTimeout();
+      }, delay);
+    };
+    arm(ms);
+    return {
+      touch(nextMs = ms) {
+        if (!stopped)
+          arm(nextMs);
+      },
+      stop() {
+        stopped = true;
+        if (handle !== null)
+          timers.clearTimeout(handle);
+        handle = null;
+      }
+    };
+  }
+  var BC_SSE_TIMEOUT_MESSAGE = "Lost connection to the bulk-create stream (no response from the server). The job may still be running.";
+  function showSseTimeoutError(host, onRetry, doc = globalThis.document) {
+    if (!host)
+      return null;
+    host.innerHTML = "";
+    host.classList.remove("hidden");
+    host.setAttribute("role", "alert");
+    const msg = doc.createElement("span");
+    msg.textContent = BC_SSE_TIMEOUT_MESSAGE + " ";
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Retry";
+    btn.className = "bc-bulk-btn";
+    btn.addEventListener("click", () => {
+      host.classList.add("hidden");
+      onRetry();
+    });
+    host.appendChild(msg);
+    host.appendChild(btn);
+    return btn;
+  }
+
   // apps/dashboard/static/src/brain/brain.js
   async function fetchBrainSearch(q, project) {
     let url = "/api/brain/search?q=" + encodeURIComponent(q);
@@ -7788,6 +7860,10 @@ ${listing}`
   root.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
   globalThis.startDevReportAutoRefresh = startDevReportAutoRefresh;
   globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
+  root.createSseWatchdog = createSseWatchdog;
+  root.showSseTimeoutError = showSseTimeoutError;
+  root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
+  root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
   root.fetchBrainSearch = fetchBrainSearch;
   root.fetchBrainPanels = fetchBrainPanels;
   root.brainInit = brainInit2;

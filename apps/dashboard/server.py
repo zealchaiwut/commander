@@ -380,6 +380,13 @@ async def _count_request_paths(request: Request, call_next):
     return response
 
 
+# Host-header allow-list against DNS rebinding (issue #2414). Added last, so it
+# is the outermost middleware and rejects before any other handling.
+from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa: E402
+
+app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
+
+
 # ── Static files ──────────────────────────────────────────────────────────────
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

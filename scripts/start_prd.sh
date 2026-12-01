@@ -2,7 +2,13 @@
 # start_prd.sh — Start the PRD dashboard on port 8000 using apps/dashboard/ (master branch).
 #
 # Writes a PID file to apps/dashboard/prd.pid.
-# Logs are written to apps/dashboard/prd.log.
+# prd.log is written ONLY by the in-process RotatingFileHandler
+# (services.logging.setup_logging). The shell's own stdout/stderr (uvicorn
+# access log, tracebacks before logging is set up) go to prd.stdout.log so
+# there is exactly one writer per file and rotation never strands shell output
+# in a rotated prd.log.N (issue #2409). Under launchd, stdout/stderr go to
+# ~/Library/Logs/<label>/ (rotated by newsyslog) and prd.log keeps its single
+# in-process writer.
 
 set -euo pipefail
 
@@ -15,6 +21,7 @@ PRD_DIR="$DASHBOARD_DIR"
 VENV="$COMMANDER_ROOT/venv"
 PID_FILE="$PRD_DIR/prd.pid"
 LOG_FILE="$PRD_DIR/prd.log"
+STDOUT_LOG="$PRD_DIR/prd.stdout.log"
 PORT="${PORT:-8000}"
 
 echo "=== Starting PRD dashboard (port $PORT) ==="
@@ -29,6 +36,16 @@ if [ ! -f "$VENV/bin/uvicorn" ]; then
     echo "ERROR: venv not found at $VENV — run the venv setup first."
     exit 1
 fi
+
+# Fail fast on Python < 3.12 (issue #2402).
+if ! "$VENV/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+    echo "ERROR: Commander requires Python 3.12 or newer; $VENV is $("$VENV/bin/python" -V 2>&1)."
+    echo "       Recreate it: rm -rf $VENV && python3.12 -m venv $VENV && scripts/sync_deps.sh"
+    exit 1
+fi
+
+# Dependencies are NOT installed here. After changing requirements.txt or
+# constraints.txt, run scripts/sync_deps.sh as an explicit deploy step.
 
 # Check if already running
 if [ -f "$PID_FILE" ]; then
@@ -70,10 +87,6 @@ if ! command -v claude >/dev/null 2>&1; then
     echo "WARNING: claude CLI not found in PATH — sprint dispatch will be blocked."
 fi
 
-# ── Sync pip requirements ─────────────────────────────────────────────────────
-echo "Syncing pip requirements…"
-"$VENV/bin/pip" install --quiet -r "$REPO_ROOT/requirements.txt"
-
 # ── Refuse to start when the port is already held ────────────────────────────
 # An orphaned uvicorn worker (PPID 1) can keep the port after its parent dies;
 # a fresh process would then fail to bind while this script reported success.
@@ -89,7 +102,7 @@ fi
 # ── Launch uvicorn in background ──────────────────────────────────────────────
 cd "$PRD_DIR"
 ENVIRONMENT=prd "$VENV/bin/uvicorn" server:app --host 0.0.0.0 --port "$PORT" \
-    >> "$LOG_FILE" 2>&1 &
+    >> "$STDOUT_LOG" 2>&1 &
 
 PID=$!
 echo "$PID" > "$PID_FILE"
@@ -99,7 +112,7 @@ for _ in $(seq 1 30); do
     if ! kill -0 "$PID" 2>/dev/null; then
         rm -f "$PID_FILE"
         echo "ERROR: dashboard process exited during startup. Last log lines:"
-        tail -n 20 "$LOG_FILE"
+        tail -n 20 "$STDOUT_LOG"
         exit 1
     fi
     if command -v lsof >/dev/null 2>&1 && lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -108,5 +121,5 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 echo "PRD dashboard started (PID $PID, port $PORT)."
-echo "Logs: $LOG_FILE"
+echo "Logs: $LOG_FILE (app, rotated in-process); $STDOUT_LOG (process stdout/stderr)"
 echo "PID file: $PID_FILE"

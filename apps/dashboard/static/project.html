@@ -23416,21 +23416,14 @@ function _bcConnectSSE(jobId) {
   // Client timeout (issue #2412): a dead stream must not leave the UI spinning.
   // The server sends a snapshot immediately, so the first frame is fast; later
   // frames are sparse, hence the longer idle budget. Only armed while running.
-  const _bcWd = window.createSseWatchdog(window.BC_SSE_FIRST_FRAME_MS, () => {
-    if (_bcEventSource !== es) return;
-    es.close();
-    _bcEventSource = null;
-    window.showSseTimeoutError(
-      document.getElementById('bc-attach-banner'),
-      () => _bcConnectSSE(jobId)
-    );
+  window.wireBulkStreamWatchdog(es, {
+    getJobState: () => _bcJobState,
+    isPosting: () => _bcPosting,
+    isCurrent: (x) => _bcEventSource === x,
+    clearCurrent: () => { _bcEventSource = null; },
+    getHost: () => document.getElementById('bc-attach-banner'),
+    retry: () => _bcConnectSSE(jobId),
   });
-  const _bcTouch = () => {
-    const running = !_bcJobState || _bcJobState.status === 'running' || _bcPosting;
-    if (running) _bcWd.touch(window.BC_SSE_IDLE_MS); else _bcWd.stop();
-  };
-  es.addEventListener('snapshot', _bcTouch);
-  es.addEventListener('update', _bcTouch);
 
   es.addEventListener('snapshot', (e) => {
     try { _bcJobState = JSON.parse(e.data); _bcRenderStep2(); _bcUpdateBadge(); } catch (_) {}
@@ -26714,93 +26707,6 @@ document.addEventListener('keydown', function(e) {
 <div id="toast-container" role="region" aria-label="Notifications" aria-live="polite"></div>
 
 <script>
-(function () {
-  var ICONS = {
-    success: 'ti-circle-check',
-    error:   'ti-circle-x',
-    info:    'ti-info-circle',
-    warning: 'ti-alert-triangle'
-  };
-  var VALID_KINDS = ['success', 'error', 'info', 'warning'];
-  var MAX_TOASTS = 5;
-  var AUTO_DISMISS_MS = 4000;
-
-  function escapeHtml(str) {
-    var d = document.createElement('div');
-    d.textContent = str;
-    return d.innerHTML;
-  }
-
-  function removeToast(toast) {
-    if (!toast.isConnected) return;
-    toast.classList.add('toast-removing');
-    toast.addEventListener('animationend', function () {
-      if (toast.parentNode) toast.parentNode.removeChild(toast);
-    }, { once: true });
-  }
-
-  window.showToast = function (message, kind, action) {
-    if (VALID_KINDS.indexOf(kind) === -1) kind = 'info';
-
-    var container = document.getElementById('toast-container');
-    var existing = container.querySelectorAll('.toast:not(.toast-removing)');
-    if (existing.length >= MAX_TOASTS) {
-      removeToast(existing[0]);
-    }
-
-    var toast = document.createElement('div');
-    toast.className = 'toast toast-' + kind;
-    toast.setAttribute('role', 'alert');
-
-    var iconEl = document.createElement('i');
-    iconEl.className = 'ti ' + ICONS[kind] + ' toast-icon';
-    iconEl.setAttribute('aria-hidden', 'true');
-
-    var bodyEl = document.createElement('div');
-    bodyEl.className = 'toast-body';
-
-    var msgEl = document.createElement('div');
-    msgEl.className = 'toast-message';
-    msgEl.innerHTML = escapeHtml(message);
-    bodyEl.appendChild(msgEl);
-
-    if (action && action.label && typeof action.handler === 'function') {
-      var actionBtn = document.createElement('button');
-      actionBtn.className = 'toast-action';
-      actionBtn.type = 'button';
-      actionBtn.textContent = action.label;
-      actionBtn.addEventListener('click', function () {
-        removeToast(toast);
-        action.handler();
-      });
-      bodyEl.appendChild(actionBtn);
-    }
-
-    var dismissBtn = document.createElement('button');
-    dismissBtn.className = 'toast-dismiss';
-    dismissBtn.type = 'button';
-    dismissBtn.setAttribute('aria-label', 'Dismiss');
-    dismissBtn.textContent = '×';
-    dismissBtn.addEventListener('click', function () {
-      removeToast(toast);
-    });
-
-    toast.appendChild(iconEl);
-    toast.appendChild(bodyEl);
-    toast.appendChild(dismissBtn);
-
-    var timerId = setTimeout(function () { removeToast(toast); }, AUTO_DISMISS_MS);
-
-    toast.addEventListener('mouseenter', function () {
-      clearTimeout(timerId);
-    });
-    toast.addEventListener('mouseleave', function () {
-      timerId = setTimeout(function () { removeToast(toast); }, AUTO_DISMISS_MS);
-    });
-
-    container.appendChild(toast);
-  };
-}());
 
 // ── Analytics IIFE removed in #2025 (anlShowTab/anlFetchCalibration/metricsInit deleted) ──
 
@@ -27322,120 +27228,6 @@ function _psSetStatus(msg, cls) {
 </div>
 
 <script>
-// ── Folder browser (issue #643) ──────────────────────────────────────────────
-
-var _envBrowserTargetInput = null;
-var _envBrowserCurrentPath = '';
-
-function openBrowser(inputId) {
-  _envBrowserTargetInput = inputId;
-  var inp = document.getElementById(inputId);
-  var seed = inp ? (inp.value || '~') : '~';
-  _envBrowserCurrentPath = seed;
-  document.getElementById('envBrowserTitle').textContent =
-    'Select folder for ' + inputId.replace('ps-env-path-', '');
-  document.getElementById('envBrowserModal').classList.add('open');
-  _fetchBrowserList(_envBrowserCurrentPath);
-}
-
-function closeBrowser() {
-  document.getElementById('envBrowserModal').classList.remove('open');
-  _envBrowserTargetInput = null;
-}
-
-function chooseFolder() {
-  if (_envBrowserTargetInput) {
-    var inp = document.getElementById(_envBrowserTargetInput);
-    if (inp) inp.value = _envBrowserCurrentPath;
-  }
-  closeBrowser();
-}
-
-function goUp() {
-  _fetchBrowserList(_envBrowserCurrentPath, true);
-}
-
-function _envEnterFolder(path) {
-  _envBrowserCurrentPath = path;
-  _fetchBrowserList(path);
-}
-
-function _fetchBrowserList(path, goingUp) {
-  var url = '/api/fs/list?path=' + encodeURIComponent(path || '');
-  if (goingUp) {
-    url = '/api/fs/list?path=' + encodeURIComponent(path || '') + '&up=1';
-  }
-  var list = document.getElementById('envBrowserList');
-  list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-loader-2"></i><span class="ps-fs-name">Loading…</span></div>';
-
-  fetch(goingUp ? '/api/fs/list?path=' + encodeURIComponent('__up__:' + path) : url)
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      if (data.error || !data.entries) return;
-      _envBrowserCurrentPath = data.current || path;
-      _renderBrowserList(data.entries, data.current);
-    })
-    .catch(function() {
-      list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--red)"><i class="ti ti-alert-circle"></i><span class="ps-fs-name">Error loading</span></div>';
-    });
-}
-
-function _renderBrowserList(entries, currentPath) {
-  var list = document.getElementById('envBrowserList');
-  var pathBar = document.getElementById('envBrowserPath');
-  var selected = document.getElementById('envBrowserSelected');
-
-  pathBar.textContent = currentPath || '~';
-  selected.textContent = currentPath || '~';
-
-  var html = '';
-  if (currentPath && currentPath !== '~') {
-    html += '<div class="ps-fs-row up" onclick="goUp()"><i class="ti ti-corner-left-up"></i><span class="ps-fs-name">..</span></div>';
-  }
-  if (!entries || entries.length === 0) {
-    html += '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-folder-off"></i><span class="ps-fs-name">No subfolders</span></div>';
-  }
-  entries.forEach(function(e) {
-    var escapedPath = e.path.replace(/'/g, "\\'");
-    html += '<div class="ps-fs-row folder" onclick="_envEnterFolder(\'' + escapedPath + '\')"><i class="ti ti-folder"></i><span class="ps-fs-name">' + e.name + '</span><span class="enter">›</span></div>';
-  });
-  list.innerHTML = html;
-}
-
-// When browser is opened, fetch the up-path for the "up" navigation
-// Override goUp to fetch the parent of currentPath
-(function() {
-  var _origGoUp = goUp;
-  window.goUp = function() {
-    if (!_envBrowserCurrentPath || _envBrowserCurrentPath === '~') return;
-    var parts = _envBrowserCurrentPath.split('/');
-    parts.pop();
-    var parent = parts.join('/') || '/';
-    _envBrowserCurrentPath = parent;
-    _fetchBrowserListDirect(parent);
-  };
-
-  function _fetchBrowserListDirect(path) {
-    var list = document.getElementById('envBrowserList');
-    list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-loader-2"></i><span class="ps-fs-name">Loading…</span></div>';
-    fetch('/api/fs/list?path=' + encodeURIComponent(path))
-      .then(function(r) { return r.json(); })
-      .then(function(data) {
-        _envBrowserCurrentPath = data.current || path;
-        _renderBrowserList(data.entries || [], data.current || path);
-      })
-      .catch(function() {});
-  }
-
-  window._envEnterFolder = function(path) {
-    _envBrowserCurrentPath = path;
-    _fetchBrowserListDirect(path);
-  };
-
-  window._fetchBrowserList = function(path) {
-    _fetchBrowserListDirect(path);
-  };
-})();
 
 
 // ── Environment paths (issue #643) ────────────────────────────────────────────

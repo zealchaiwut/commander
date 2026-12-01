@@ -83,28 +83,6 @@ def test_parse_log_lines_limit():
     assert "Line 99" in result[-1]["message"]
 
 
-def test_find_latest_sprint_log():
-    """Test _find_latest_sprint_log finds most recently modified log file."""
-    from apps.dashboard.server import _find_latest_sprint_log
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        log_dir = Path(tmpdir)
-
-        # Create test log files
-        log1 = log_dir / "sprint-run-sprint-1-2026-05-28T10-00-00.log"
-        log2 = log_dir / "sprint-run-sprint-1-2026-05-28T10-30-00.log"
-        log1.write_text("old log")
-        log2.write_text("new log")
-
-        # Most recent should be log2
-        result = _find_latest_sprint_log(log_dir, "sprint-1")
-        assert result == log2
-
-        # Non-existent label returns None
-        result = _find_latest_sprint_log(log_dir, "sprint-999")
-        assert result is None
-
-
 def test_live_panel_css_classes():
     """Verify live panel CSS classes are correctly named in HTML generation."""
     # This test ensures the frontend HTML structure uses the correct class names

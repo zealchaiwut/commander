@@ -85,7 +85,6 @@ load_dotenv(Path(__file__).parent / ".env")
 
 import db  # noqa: E402
 import github_client  # noqa: E402
-import sprint_state  # noqa: E402
 import github_events_sync  # noqa: E402
 import projects as projects_module  # noqa: E402
 
@@ -4503,158 +4502,8 @@ def _sprint_label_base(label: str) -> str:
     return m.group(1) if m else label
 
 
-def _sprint_label_sub_index(label: str) -> float:
-    m = re.match(r"^sprint-\d+\.(\d+)$", label)
-    return float(m.group(1)) if m else 0.0
-
-
-def _is_child_sprint_label(label: str) -> bool:
-    return bool(re.match(r"^sprint-\d+\.\d+", label))
-
-
 def _sprint_branch_name(label: str) -> str:
     return f"sprint/{label}"
-
-
-def children_of(parent_label: str, project_root: Path | None = None, project: str | None = None) -> list[str]:
-    """Return child sprint labels whose parent is parent_label, sorted by sub-index.
-
-    Primary: queries sprints DB WHERE parent_label matches.
-    When project is provided, scoped to that project (issue #1464).
-    Fallback (rows predating parent-linkage tracking): plan.json disk glob.
-    """
-    try:
-        with db.get_conn() as conn:
-            db._create_sprint_lifecycle_tables(conn)
-            if project:
-                rows = conn.execute(
-                    "SELECT label FROM sprints WHERE parent_label = ? AND project = ?",
-                    (parent_label, project),
-                ).fetchall()
-            else:
-                logger.warning(
-                    "children_of called without project for parent %r — label-only fallback",
-                    parent_label,
-                )
-                rows = conn.execute(
-                    "SELECT label FROM sprints WHERE parent_label = ?",
-                    (parent_label,),
-                ).fetchall()
-        if rows:
-            return sorted([r["label"] for r in rows], key=_sprint_label_sub_index)
-    except Exception:
-        pass
-    if project_root is None:
-        return []
-    # Fallback: disk glob for sprints predating DB parent-linkage tracking
-    sprints_dir = _commander_dir(project_root) / "sprints"
-    if not sprints_dir.is_dir():
-        return []
-    base_m = re.match(r"^sprint-(\d+)$", parent_label)
-    if base_m:
-        # Fast path: base sprint → glob sprint-N.* directly
-        n = base_m.group(1)
-        children: list[str] = []
-        for path in sprints_dir.glob(f"sprint-{n}.*-plan.json"):
-            lbl = path.name.replace("-plan.json", "")
-            if _is_child_sprint_label(lbl):
-                children.append(lbl)
-        return sorted(children, key=_sprint_label_sub_index)
-    # General path: child sprint as parent — scan all plan files for parent match
-    children = []
-    for plan_file in sprints_dir.glob("sprint-*-plan.json"):
-        lbl = plan_file.name[: -len("-plan.json")]
-        plan = _read_plan_json(project_root, lbl)
-        if plan and plan.get("parent") == parent_label and lbl not in children:
-            children.append(lbl)
-    return sorted(children, key=_sprint_label_sub_index)
-
-
-def _sprint_merge_parent_label(project_root: Path, label: str, *, project: str | None = None) -> str:
-    """Immediate parent for a sprint branch merge (issue #2048).
-
-    Resolution order (ADR-4: DB is authoritative):
-    1. DB ``sprints.immediate_parent`` column.
-    2. plan.json ``parent`` field (dual-write fallback).
-    3. Base sprint label — last resort; warns loudly (data defect).
-    """
-    if not _is_child_sprint_label(label):
-        return _sprint_label_base(label)
-
-    # 1. DB lookup.
-    row = db.get_sprint(label, project=project or None)
-    db_parent = (row.get("immediate_parent") or "").strip() if row else ""
-    if db_parent and _SPRINT_LABEL_RE.match(db_parent):
-        return db_parent
-
-    # 2. plan.json fallback.
-    plan = _read_plan_json(project_root, label)
-    parent = (plan.get("parent") or "").strip() if plan else ""
-    if parent and _SPRINT_LABEL_RE.match(parent):
-        return parent
-
-    # 3. Neither source has the immediate parent — warn loudly.
-    base = _sprint_label_base(label)
-    logging.warning(
-        "[lineage] immediate parent not found for %r in DB or plan.json — "
-        "falling back to base label %r (may bypass intermediate rerun branches). "
-        "Run _backfill_immediate_parent_labels() to repair (issue #2048).",
-        label, base,
-    )
-    return base
-
-
-_BULK_COMPLETE_CHILD_READY_STATES: frozenset[str] = frozenset({
-    "completed", "deleted", "ready_to_merge",
-})
-
-
-def _bulk_complete_child_state(project_root: Path, sprint_label: str, project: str | None = None) -> str:
-    """Lifecycle state for bulk-complete gating (canonical accessor only)."""
-    return sprint_state.current(sprint_label, project)
-
-
-def _bulk_complete_lineage_settled(project_root: Path, sprint_label: str, project: str | None = None) -> bool:
-    """True when this label or a rerun child under it finished its run."""
-    if _bulk_complete_child_state(project_root, sprint_label, project) in _BULK_COMPLETE_CHILD_READY_STATES:
-        return True
-    sprints_dir = _commander_dir(project_root) / "sprints"
-    if not sprints_dir.is_dir():
-        return False
-    for path in sprints_dir.glob("*-plan.json"):
-        lbl = path.name.replace("-plan.json", "")
-        if lbl == sprint_label:
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if (data.get("parent") or "") != sprint_label:
-            continue
-        if _bulk_complete_lineage_settled(project_root, lbl, project):
-            return True
-    return False
-
-
-def _bulk_complete_unsettled_children(project_root: Path, base_label: str, project: str | None = None) -> list[str]:
-    """Child sprint labels whose run (or rerun chain) is not yet settled."""
-    unsettled: list[str] = []
-    for child_label in children_of(base_label, project_root, project=project):
-        if not _bulk_complete_lineage_settled(project_root, child_label, project):
-            unsettled.append(child_label)
-    return unsettled
-
-
-def _bulk_complete_assert_children_completed(project_root: Path, base_label: str, project: str | None = None) -> None:
-    unsettled = _bulk_complete_unsettled_children(project_root, base_label, project=project)
-    if unsettled:
-        raise HTTPException(
-            409,
-            detail=(
-                "Bulk complete requires every child sprint run to finish — "
-                f"still open: {', '.join(unsettled)}"
-            ),
-        )
 
 
 def _gh_branch_exists(repo: str, branch: str) -> bool:
@@ -5146,23 +4995,9 @@ def _branch_has_unmerged_commits(repo: str, head: str, base: str) -> bool:
 
 
 def _merge_steps_for_sprint_chain(project_root: Path, repo: str, base_label: str) -> list[dict]:
-    """Ordered merge steps: each child → its parent (deepest first), then base → develop."""
+    """Ordered merge steps for a base sprint: sprint branch -> develop."""
     steps: list[dict] = []
     base_branch = _sprint_branch_name(base_label)
-    children = children_of(base_label, project_root, project=repo or None)
-    for child_label in sorted(children, key=_sprint_label_sub_index, reverse=True):
-        parent_label = _sprint_merge_parent_label(project_root, child_label, project=repo or None)
-        child_branch = _sprint_branch_name(child_label)
-        parent_branch = _sprint_branch_name(parent_label)
-        if _branch_has_unmerged_commits(repo, child_branch, parent_branch):
-            steps.append({
-                "kind": "merge",
-                "head": child_branch,
-                "base": parent_branch,
-                "label": f"{child_label} → {parent_label}",
-                "delete_branch": True,
-                "title": f"Merge Sprint: {child_label} → {parent_label}",
-            })
     if _branch_has_unmerged_commits(repo, base_branch, "develop"):
         steps.append({
             "kind": "merge",
@@ -5186,23 +5021,15 @@ def _bulk_complete_merge_pending(project_root: Path, repo: str, base_label: str)
 
 
 def _sprint_merge_chain_pending(project_root: Path, repo: str, base_label: str) -> list[str]:
-    """Branches that still need merging before base-sprint finish (full child → parent → develop chain)."""
-    pending: list[str] = []
+    """Branches that still need merging before base-sprint finish (sprint branch -> develop)."""
     base_branch = _sprint_branch_name(base_label)
-    children = children_of(base_label, project_root, project=repo or None)
-    for child_label in sorted(children, key=_sprint_label_sub_index, reverse=True):
-        parent_label = _sprint_merge_parent_label(project_root, child_label, project=repo or None)
-        child_branch = _sprint_branch_name(child_label)
-        parent_branch = _sprint_branch_name(parent_label)
-        if _branch_has_unmerged_commits(repo, child_branch, parent_branch):
-            pending.append(f"{child_branch} → {parent_branch}")
     if _branch_has_unmerged_commits(repo, base_branch, "develop"):
-        pending.append(f"{base_branch} → develop")
-    return pending
+        return [f"{base_branch} → develop"]
+    return []
 
 
 def _merge_sprint_branch_chain(repo: str, base_label: str) -> list[str]:
-    """Merge leftover child branches into base, then base → develop. Returns errors."""
+    """Merge the sprint branch → develop. Returns errors."""
     errors: list[str] = []
     project_root = _project_root_path(repo)
     for step in _merge_steps_for_sprint_chain(project_root, repo, base_label):
@@ -5217,40 +5044,8 @@ def _merge_sprint_branch_chain(repo: str, base_label: str) -> list[str]:
 
 
 def _finish_merge_steps(project_root: Path, repo: str, label: str) -> list[dict]:
-    """Merge steps for Merge Sprint on one label.
-
-    Base label → full child→parent→develop chain. A child label normally merges
-    just into its parent; but when the rest of the lineage is already settled (no
-    OTHER child still in flight), run the full base chain so the work continues up
-    to develop instead of stranding on the parent branch. The chain is idempotent
-    — `_branch_has_unmerged_commits` skips branches that already merged.
-    """
-    base_label = _sprint_label_base(label)
-    if _is_child_sprint_label(label):
-        parent_label = _sprint_merge_parent_label(project_root, label, project=repo or None)
-        others_unsettled = [
-            c for c in _bulk_complete_unsettled_children(project_root, base_label, project=repo)
-            if c != label
-        ]
-        if not others_unsettled and parent_label == base_label:
-            # Direct child of base, lineage otherwise settled — settle the full chain to develop.
-            return _merge_steps_for_sprint_chain(project_root, repo, base_label)
-        # Nested child (parent is not base) or other children in flight — only fold to plan parent.
-        steps: list[dict] = []
-        parent_label = _sprint_merge_parent_label(project_root, label, project=repo or None)
-        child_branch = _sprint_branch_name(label)
-        parent_branch = _sprint_branch_name(parent_label)
-        if _branch_has_unmerged_commits(repo, child_branch, parent_branch):
-            steps.append({
-                "kind": "merge",
-                "head": child_branch,
-                "base": parent_branch,
-                "label": f"{label} → {parent_label}",
-                "delete_branch": True,
-                "title": f"Merge Sprint: {label} → {parent_label}",
-            })
-        return steps
-    return _merge_steps_for_sprint_chain(project_root, repo, base_label)
+    """Merge steps for Merge Sprint on one (base) sprint label."""
+    return _merge_steps_for_sprint_chain(project_root, repo, _sprint_label_base(label))
 
 
 def _get_branch_tip_sha(repo: str, branch: str) -> str | None:
@@ -5410,10 +5205,7 @@ def _open_summary_issues_for_labels(repo: str, labels: list[str]) -> list[dict]:
 def _bulk_complete_collect_issues(repo: str, project_root: Path, base_label: str) -> tuple[list[str], list[dict]]:
     if not re.match(r"^sprint-\d+$", base_label):
         raise HTTPException(400, detail=f"Bulk complete requires a base sprint label, got {base_label!r}")
-    # A base sprint with zero DB children is a clean, single-attempt sprint
-    # (no rework ever needed) — not an error state (issue #1758).
-    child_labels = children_of(base_label, project_root, project=repo)
-    all_labels = [base_label, *child_labels]
+    all_labels = [base_label]
     sprint_issues: list[dict] = []
     seen_nums: set[int] = set()
     for lbl in all_labels:

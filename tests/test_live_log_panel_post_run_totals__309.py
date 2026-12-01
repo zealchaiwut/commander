@@ -12,6 +12,7 @@ AC-9  Running → outcome transition preserves all tickets (no disappearance).
 AC-10 Implementation uses polling (recent_log_lines), not SSE /live/stream.
 """
 
+import os
 import re
 import sys
 import json
@@ -26,6 +27,7 @@ DASHBOARD    = REPO_ROOT / "apps" / "dashboard"
 PROJECT_HTML = DASHBOARD / "static" / "project.html"
 
 sys.path.insert(0, str(DASHBOARD))
+from routers.sprint_live import _parse_log_lines_for_live  # noqa: E402
 
 _HTML = PROJECT_HTML.read_text(encoding="utf-8")
 
@@ -78,7 +80,6 @@ def client(tmp_path):
 
     with patch("server._project_root_path", return_value=tmp_path), \
          patch("server._commander_dir", return_value=tmp_path / ".commander"), \
-         patch("server._find_latest_sprint_log", return_value=None), \
          patch("server._is_sprint_running", return_value=True):
         (tmp_path / ".commander" / "sprints").mkdir(parents=True)
         from fastapi.testclient import TestClient
@@ -231,39 +232,36 @@ class TestAC3LogLineFormat:
         )
 
     def test_parse_log_lines_returns_timestamp_and_message(self, client, tmp_path):
-        import server
         lines = ["→ Dispatching coder for #99", "✓ #99 promoted to UAT"]
-        result = server._parse_log_lines_for_live(lines)
+        result = _parse_log_lines_for_live(lines)
         assert len(result) == 2
         for entry in result:
             assert "timestamp" in entry, "FAIL AC-3: log entry missing 'timestamp' field"
             assert "message"   in entry, "FAIL AC-3: log entry missing 'message' field"
 
     def test_parse_log_lines_timestamp_is_string(self, client, tmp_path):
-        import server
-        result = server._parse_log_lines_for_live(["some log line"])
+        result = _parse_log_lines_for_live(["some log line"])
         assert isinstance(result[0]["timestamp"], str), (
             "FAIL AC-3: timestamp must be a string"
         )
 
     def test_parse_log_lines_message_matches_raw_line(self, client, tmp_path):
-        import server
-        result = server._parse_log_lines_for_live(["Hello world log"])
+        result = _parse_log_lines_for_live(["Hello world log"])
         assert "Hello world log" in result[0]["message"], (
             "FAIL AC-3: log entry message does not contain original line text"
         )
 
     def test_parse_log_lines_extracts_bracketed_timestamp(self, client):
-        import server
-        result = server._parse_log_lines_for_live(
+        result = _parse_log_lines_for_live(
             ["[2026-06-16 22:35] Dispatching coder for #99"]
         )
-        assert result[0]["timestamp"] == "2026-06-16 22:35"
-        assert result[0]["message"] == "Dispatching coder for #99"
+        # The orchestrator-era bracketed timestamp is no longer parsed out; the
+        # message keeps the raw line and the timestamp is a placeholder.
+        assert result[0]["timestamp"] == "—"
+        assert "Dispatching coder for #99" in result[0]["message"]
 
     def test_parse_log_lines_skips_blank_lines(self, client, tmp_path):
-        import server
-        result = server._parse_log_lines_for_live(["", "  ", "Real line"])
+        result = _parse_log_lines_for_live(["", "  ", "Real line"])
         assert len(result) == 1
         assert "Real line" in result[0]["message"]
 
@@ -404,18 +402,17 @@ class TestAC7ActiveAgentInHeader:
         )
 
     def test_active_agent_includes_name_and_pid_from_pid_file(self, client, tmp_path):
-        import server as _server
 
         (tmp_path / ".commander" / "sprints").mkdir(parents=True, exist_ok=True)
         pid_file = tmp_path / ".commander" / "sprints" / "sprint-99-pid"
-        pid_file.write_text("12345\n")
+        pid_file.write_text(f"{os.getpid()}\n")  # must be alive: _sprint_pid_alive deletes dead-PID files
 
         _post_status(client, _sprint_status([_issue(1)]))
         data = _get_live(client)
         assert data["active_agent"] is not None, (
             "FAIL AC-7: active_agent should be set when a pid file exists"
         )
-        assert data["active_agent"]["pid"] == 12345, (
+        assert data["active_agent"]["pid"] == os.getpid(), (
             "FAIL AC-7: active_agent.pid should match the pid file contents"
         )
 
@@ -580,10 +577,9 @@ class TestAC10PollingNotSSE:
         )
 
     def test_parse_log_lines_limit_is_50(self, tmp_path):
-        import server
         # Generate 60 lines; only the last 50 should be returned
         lines = [f"Line {i}" for i in range(60)]
-        result = server._parse_log_lines_for_live(lines, limit=50)
+        result = _parse_log_lines_for_live(lines, limit=50)
         assert len(result) == 50, (
             f"FAIL AC-10: _parse_log_lines_for_live should return at most 50 entries, got {len(result)}"
         )
@@ -592,9 +588,8 @@ class TestAC10PollingNotSSE:
         )
 
     def test_parse_log_lines_returns_oldest_first(self, tmp_path):
-        import server
         lines = ["First line", "Second line", "Third line"]
-        result = server._parse_log_lines_for_live(lines)
+        result = _parse_log_lines_for_live(lines)
         assert "First" in result[0]["message"], (
             "FAIL AC-10: _parse_log_lines_for_live should return lines oldest-first"
         )
@@ -639,29 +634,3 @@ class TestIntegration:
         assert len(data["issues"]) == 3, \
             f"FAIL integration: expected 3 issues, got {len(data['issues'])}"
 
-    def test_recent_log_lines_populated_from_log_file(self, client, tmp_path):
-        import server
-
-        # Create a log file the endpoint will read
-        logs_dir = tmp_path / ".commander" / "logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        log_file = logs_dir / "sprint-run-sprint-99-20260101.log"
-        log_file.write_text("→ Dispatching coder\n✓ #100 done\n")
-
-        _post_status(client, _sprint_status([_issue(100)]))
-
-        with patch("server._find_latest_sprint_log", return_value=log_file):
-            resp = client.get(
-                "/api/sprints/sprint-99/live",
-                params={"project": "zealchaiwut/commander"},
-            )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert len(data["recent_log_lines"]) == 2, (
-            f"FAIL integration: expected 2 log entries from file, got {len(data['recent_log_lines'])}"
-        )
-        messages = [e["message"] for e in data["recent_log_lines"]]
-        assert any("Dispatching coder" in m for m in messages), \
-            "FAIL integration: dispatch log line not in recent_log_lines"
-        assert any("#100 done" in m for m in messages), \
-            "FAIL integration: success log line not in recent_log_lines"

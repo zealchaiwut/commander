@@ -459,17 +459,6 @@ def get_all_running_sprints():
     return {"running": all_running}
 
 
-def get_dispatch_log(sprint_label: str, project: str, tail_lines: int = 200):
-    """Return the last N lines of the most recent sprint-run-<label>-*.log."""
-    srv = _server()
-    if not srv._SPRINT_LABEL_RE.match(sprint_label):
-        raise HTTPException(400, detail=f"Invalid sprint label: {sprint_label!r}")
-    from log_source import read_log  # local import keeps startup fast
-
-    project_root = srv._project_root_path(project)
-    return read_log("dispatch", project_root, label=sprint_label, tail_lines=tail_lines)
-
-
 def preview_dag(sprint_label: str, project: str):
     """Read-only execution preview for a planned sprint (issue #809).
 

@@ -584,12 +584,6 @@ def get_all_running_sprints():
     return sprints_service.get_all_running_sprints()
 
 
-@router.get("/api/sprints/{sprint_label}/dispatch-log")
-def get_dispatch_log(sprint_label: str, project: str, tail_lines: int = 200):
-    """Return the last N lines of the most recent sprint-run-<label>-*.log."""
-    return sprints_service.get_dispatch_log(sprint_label, project, tail_lines)
-
-
 @router.get("/api/sprints/{sprint_label}/preview-dag")
 def get_sprint_preview_dag(sprint_label: str, project: str):
     """Read-only execution preview for a planned sprint (issue #809).

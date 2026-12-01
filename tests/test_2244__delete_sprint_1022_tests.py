@@ -81,7 +81,6 @@ _SHOULD_SURVIVE = [
     # Finish flow — retained
     "tests/test_1161__finish_card_db_only.py",
     "tests/test_2086__finish_merge_safety.py",
-    "tests/test_2170__finish_flow_project_scoped.py",
     "tests/test_2230__finish_feature_uat_transition.py",
     # Deploy — retained
     "tests/test_722__deploy_config.py",

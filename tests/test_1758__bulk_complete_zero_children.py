@@ -73,8 +73,7 @@ class TestZeroChildrenAllowed:
         project_root.mkdir()
         srv = _import_server()
 
-        with patch("server.children_of", return_value=[]), \
-             patch("server._get_sprint_issues", return_value=[]), \
+        with patch("server._get_sprint_issues", return_value=[]), \
              patch("server._open_summary_issues_for_labels", return_value=[]):
             all_labels, _ = srv._bulk_complete_collect_issues(
                 "owner/repo", project_root, "sprint-58"
@@ -88,8 +87,7 @@ class TestZeroChildrenAllowed:
         project_root.mkdir()
         srv = _import_server()
 
-        with patch("startup.children_of", return_value=[]), \
-             patch("startup._get_sprint_issues", return_value=[{"number": 42}]), \
+        with patch("startup._get_sprint_issues", return_value=[{"number": 42}]), \
              patch("startup._open_summary_issues_for_labels", return_value=[]):
             all_labels, issues = srv._bulk_complete_collect_issues(
                 "owner/repo", project_root, "sprint-58"
@@ -97,26 +95,6 @@ class TestZeroChildrenAllowed:
 
         assert all_labels == ["sprint-58"]
         assert issues == [{"number": 42}]
-
-
-class TestChildrenStillWork:
-    """AC2: existing behavior with real children is unchanged."""
-
-    def test_with_children_all_labels_included(self, fresh_db, tmp_path):
-        _insert_sprint(fresh_db, "sprint-70", project="owner/repo")
-        _insert_sprint(fresh_db, "sprint-70.1", project="owner/repo", parent_label="sprint-70")
-        project_root = tmp_path / "proj"
-        project_root.mkdir()
-        srv = _import_server()
-
-        with patch("server.children_of", return_value=["sprint-70.1"]), \
-             patch("server._get_sprint_issues", return_value=[]), \
-             patch("server._open_summary_issues_for_labels", return_value=[]):
-            all_labels, _ = srv._bulk_complete_collect_issues(
-                "owner/repo", project_root, "sprint-70"
-            )
-
-        assert all_labels == ["sprint-70", "sprint-70.1"]
 
 
 class TestBaseLabelShapeGuardPreserved:

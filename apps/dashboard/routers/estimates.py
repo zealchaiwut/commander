@@ -921,19 +921,8 @@ def get_sprint_outcome(sprint_label: str, project: str):
     if sprint_status == "stopped" and failed_count == 0:
         sprint_status = "completed"
 
-    # Log line count from most recent run log
+    # No orchestrator run log exists any more (sprint-run-*.log removed).
     log_line_count = 0
-    log_dir = commander / "logs"
-    if log_dir.exists():
-        candidates = sorted(
-            log_dir.glob(f"sprint-run-{sprint_label}-*.log"),
-            key=lambda p: p.stat().st_mtime, reverse=True,
-        )
-        if candidates:
-            try:
-                log_line_count = len(candidates[0].read_text(encoding="utf-8", errors="replace").splitlines())
-            except OSError:
-                pass
 
     # Sprint Summary issue (issue #613: finished outcome band links)
     summary_issue_url: Optional[str] = state_data.get("summary_issue_url")

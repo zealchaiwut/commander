@@ -197,6 +197,7 @@
     }
     .unreachable-banner .ti { font-size: 14px; color: var(--amber); flex-shrink: 0; }
     .unreachable-banner.hidden { display: none; }
+    #backup-warnings.hidden { display: none; }
 
     /* ── status strip (matches home.html status-bar pattern) ── */
     .status-strip {
@@ -669,6 +670,10 @@
     </div>
   </section>
 
+  <!-- local DB backup warnings (issue #2401) -->
+  <section id="backup-warnings" class="hidden" role="alert" aria-label="Backup warnings"
+           style="margin:12px 0;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:13px"></section>
+
   <!-- host doctor -->
   <section class="doctor-section" id="doctor-section" aria-labelledby="doctor-heading">
     <div class="doctor-head">
@@ -1045,6 +1050,27 @@
     }
   }
 
+  // ── backup warnings (issue #2401) ─────────────────────────────────────────
+  async function fetchBackupWarnings() {
+    const el = document.getElementById('backup-warnings');
+    if (!el) return;
+    try {
+      const resp = await fetch('/api/backup/local-status');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const warnings = data.warnings || [];
+      el.replaceChildren();
+      warnings.forEach(function (w) {
+        const d = document.createElement('div');
+        d.textContent = 'Warning: ' + w;
+        el.appendChild(d);
+      });
+      el.classList.toggle('hidden', warnings.length === 0);
+    } catch (err) {
+      console.warn('Backup status fetch failed:', err);
+    }
+  }
+
   // ── fetch health ──────────────────────────────────────────────────────────
   async function fetchHealth() {
     const ub = document.getElementById('unreachable-banner');
@@ -1215,6 +1241,7 @@
   // ── init ──────────────────────────────────────────────────────────────────
   document.addEventListener('DOMContentLoaded', () => {
     fetchHealth();
+    fetchBackupWarnings();
     startAutoRefresh();
     startTimestampTicker();
   });

@@ -156,7 +156,9 @@ class TestLocalBackup:
         backup_dir = tmp_path / "backups"
 
         for _ in range(3):
-            backup.backup_db_local(db_path, backup_dir)
+            # explicit n_keep = flat retention; the default is tiered (#2401)
+            # and would collapse same-hour backups into one.
+            backup.backup_db_local(db_path, backup_dir, n_keep=5)
             time.sleep(0.01)
 
         listed = backup.list_local_backups(backup_dir)

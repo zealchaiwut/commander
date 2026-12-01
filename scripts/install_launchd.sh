@@ -316,6 +316,13 @@ if [ ! -x "$UVICORN_PATH" ] && [ ! -f "$UVICORN_PATH" ]; then
   exit 1
 fi
 
+# Fail fast on Python < 3.12 (issue #2402): the interpreter next to uvicorn.
+if [ -x "$UVICORN_BIN_DIR/python" ] && \
+   ! "$UVICORN_BIN_DIR/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+  echo "ERROR: Commander requires Python 3.12 or newer; $UVICORN_BIN_DIR/python is $("$UVICORN_BIN_DIR/python" -V 2>&1)."
+  exit 1
+fi
+
 if [ ! -d "$WORKING_DIR" ]; then
   echo "ERROR: working directory not found at $WORKING_DIR"
   exit 1

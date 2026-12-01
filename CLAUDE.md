@@ -113,7 +113,7 @@ accepted.  Normalisation happens **centrally** in
 - Test files in `tests/` named `test_<feature>__<criterion>.py`
 - Helper scripts in `scripts/` are pure Python, args via argparse
 - Hook scripts in `hooks/` POST to localhost:8000, fail silently if server down
-- No new Python dependencies without adding to requirements.txt
+- No new Python dependencies without adding to requirements.txt (runtime) or requirements-dev.txt (tests/lint/browser), and pinning it in constraints.txt. `start_prd.sh` does not pip-install; run `scripts/sync_deps.sh` as a deploy step.
 - Frontend: ES modules under `apps/dashboard/static/src/`, bundled via esbuild (`npm run build`). No React/Vue/Svelte — keep vanilla JS. Node/npm is a required dev dependency in every clone.
 
 ### AC tests must exercise behavior, not source text (issue #1746)
@@ -489,7 +489,7 @@ when Python can't find its standard library at the original path.
 # In each clone (prd, uat, coder, tester):
 rm -rf venv
 ~/.local/bin/python3.12 -m venv venv
-./venv/bin/pip install -r requirements.txt
+./venv/bin/pip install -r requirements-dev.txt -c constraints.txt   # or scripts/sync_deps.sh [--dev]
 ```
 
 Or use the `.commander/setup.sh` helper if it includes venv setup.

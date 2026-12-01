@@ -1139,6 +1139,19 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
             except Exception:
                 pass
 
+    # The base step just shipped the lineage to develop: re-record the merge
+    # baseline from it (issue #2405). Detached and best-effort.
+    baseline_regenerating = False
+    if is_base and merged:
+        try:
+            from services.sprint_manager.merge_baseline import (
+                regenerate_baseline_after_sprint_merge,
+            )
+
+            baseline_regenerating = regenerate_baseline_after_sprint_merge(repo, project_root)
+        except Exception:
+            pass
+
     for _k in ("open_issues_body:", "open_issues:", "issues:", "recent_closed:", "summary_issues:"):
         try:
             srv.github_client.invalidate(_k)
@@ -1151,6 +1164,7 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
         "ok": True,
         "label": label,
         "merged_into": target_name,
+        "baseline_regenerating": baseline_regenerating,
         "merged": merged,
         "closed_summary": closed_summary,
         "closed_tickets": closed_tickets,

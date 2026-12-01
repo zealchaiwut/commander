@@ -13,6 +13,7 @@ Tests run against the UAT environment at $UAT_BASE_URL.
 """
 from __future__ import annotations
 
+from route_utils import flat_routes  # noqa: E402
 import os
 import subprocess
 import sys
@@ -146,7 +147,7 @@ def test_uat_step_7_route_count_unchanged():
         from unittest.mock import patch
         with patch("services.logging.log"):
             import server as srv
-            routes = [r for r in srv.app.routes if hasattr(r, "path")]
+            routes = [r for r in flat_routes(srv.app) if hasattr(r, "path")]
             # Baseline from AC4 test
             assert len(routes) == 243, \
                 f"Expected 243 routes, got {len(routes)}"

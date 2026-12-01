@@ -18,6 +18,7 @@ AC coverage:
   AC11 — no regression on existing Deploy/Restart behaviour
 """
 
+from route_utils import flat_routes  # noqa: E402
 import subprocess
 import sys
 from pathlib import Path
@@ -202,19 +203,19 @@ def _completed(cmd, stdout="", returncode=0, stderr=""):
 
 def test_start_route_registered(client_ctx):
     client, srv, _ = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/start" in paths
 
 
 def test_stop_route_registered(client_ctx):
     client, srv, _ = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/stop" in paths
 
 
 def test_run_state_route_registered(client_ctx):
     client, srv, _ = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/run-state" in paths
 
 

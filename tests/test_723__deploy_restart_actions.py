@@ -15,6 +15,7 @@ AC coverage:
   AC12 — UI exposes Deploy/Restart actions wired to the new endpoints
 """
 
+from route_utils import flat_routes  # noqa: E402
 import subprocess
 import sys
 from pathlib import Path
@@ -283,14 +284,14 @@ def _completed(cmd, stdout="", returncode=0, stderr=""):
 def test_deploy_route_registered(client_ctx):
     """AC1: the deploy endpoint exists on the app."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/deploy" in paths
 
 
 def test_restart_route_registered(client_ctx):
     """AC6: the restart endpoint exists on the app."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/restart" in paths
 
 

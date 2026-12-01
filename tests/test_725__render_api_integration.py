@@ -14,6 +14,7 @@ AC coverage:
   AC9 — existing deploy/restart behavior for non-render hosts is unaffected
 """
 
+from route_utils import flat_routes  # noqa: E402
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -201,7 +202,7 @@ def _save_render_config(settings_repo, env_overrides, project="owner/perf-coach"
 def test_status_route_registered(client_ctx):
     """AC4: a deploy-status endpoint exists on the app."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/deploy-status" in paths
 
 

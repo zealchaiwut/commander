@@ -20,6 +20,7 @@ extraction) are unit- and endpoint-tested. The frontend wiring (tab, cards,
 confirmation, overlay) is asserted against the static project.html source.
 """
 
+from route_utils import flat_routes  # noqa: E402
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -213,7 +214,7 @@ def client_ctx():
 def test_overview_route_registered(client_ctx):
     """AC1: a deploy-overview endpoint exists on the app."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/deploy/overview" in paths
 
 

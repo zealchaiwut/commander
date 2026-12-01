@@ -13,6 +13,7 @@ AC coverage:
   AC10 — non-local-host (render) cards are unaffected (no folder/port fields)
 """
 
+from route_utils import flat_routes  # noqa: E402
 import os
 import socket
 import subprocess
@@ -249,7 +250,7 @@ def _save_deploy_config(settings_repo, env_overrides):
 def test_validate_route_registered(client_ctx):
     """AC3/AC5-8: the inline-edit validation endpoint exists."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/deploy-config/validate" in paths
 
 

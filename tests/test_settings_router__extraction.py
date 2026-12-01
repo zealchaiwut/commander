@@ -6,6 +6,7 @@ the extraction didn't accidentally drop or rename any route.
 """
 from __future__ import annotations
 
+from route_utils import flat_routes  # noqa: E402
 import sys
 from pathlib import Path
 
@@ -133,7 +134,7 @@ def test_post_project_notes_route_exists(client):
 
 def test_routes_served_from_settings_router(client):
     """Verify the settings router is in the app route list."""
-    routes = [str(r.path) for r in client.app.routes if hasattr(r, "path")]
+    routes = [str(r.path) for r in flat_routes(client.app) if hasattr(r, "path")]
     settings_routes = [
         "/api/settings",
         "/api/projects/{slug}/settings",

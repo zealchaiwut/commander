@@ -12,6 +12,7 @@ One test per acceptance criterion to keep the report readable.
 """
 from __future__ import annotations
 
+from route_utils import flat_routes  # noqa: E402
 import importlib
 import sys
 from pathlib import Path
@@ -96,7 +97,7 @@ def test_ac2_logs_router_exposes_all_routes():
 
 def test_ac3_app_registers_logs_routes():
     import server as srv
-    got = _route_methods(srv.app.routes)
+    got = _route_methods(flat_routes(srv.app))
     for path, methods in LOGS_ROUTES.items():
         assert path in got, f"{path} missing from app route table"
         assert methods <= got[path], (

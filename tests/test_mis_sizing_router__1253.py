@@ -4,6 +4,7 @@ One test function per acceptance criterion.
 """
 from __future__ import annotations
 
+from route_utils import flat_routes  # noqa: E402
 import importlib
 import os
 import subprocess
@@ -149,7 +150,7 @@ def test_ac4_py_compile_clean():
 
 def test_ac5_all_routes_registered_on_app_with_correct_methods():
     import server as srv
-    on_app = _route_methods(srv.app.routes)
+    on_app = _route_methods(flat_routes(srv.app))
     for path, methods in MIS_SIZING_ROUTES.items():
         assert path in on_app, (
             f"Route {path} is missing from the FastAPI app after extraction"

@@ -11,6 +11,7 @@ Acceptance Criteria verified here:
 """
 from __future__ import annotations
 
+from route_utils import flat_routes  # noqa: E402
 import ast
 import subprocess
 import sys
@@ -185,7 +186,7 @@ class TestAC4RouteCountUnchanged:
 
     def test_route_count_equals_baseline(self, test_client):
         import server as srv
-        routes = [r for r in srv.app.routes if hasattr(r, "path")]
+        routes = [r for r in flat_routes(srv.app) if hasattr(r, "path")]
         assert len(routes) == self.BASELINE, (
             f"Expected {self.BASELINE} routes (pre-#1247 baseline), got {len(routes)}. "
             "Moving routes must not change the total registered count."

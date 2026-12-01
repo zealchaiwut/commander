@@ -18,6 +18,7 @@ One function per acceptance criterion.
 """
 from __future__ import annotations
 
+from route_utils import flat_routes  # noqa: E402
 import importlib
 import sys
 from pathlib import Path
@@ -183,7 +184,7 @@ def test_ac5_moved_handlers_absent_from_server():
 
 def _app_routes_for(paths):
     import server as srv
-    got = _route_methods(srv.app.routes)
+    got = _route_methods(flat_routes(srv.app))
     return {p: got.get(p, set()) for p in paths}
 
 

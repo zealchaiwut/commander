@@ -85,7 +85,9 @@ def test_start_prd_does_not_write_prd_log_from_shell(tmp_path):
     (repo / "requirements.txt").write_text("")
     (repo / "scripts" / "start_prd.sh").write_text(
         (REPO_ROOT / "scripts" / "start_prd.sh").read_text())
-    for name, body in (("uvicorn", "echo SHELL_OUTPUT; sleep 3\n"), ("pip", "exit 0\n")):
+    # python stub: start_prd.sh gates on the venv interpreter being >= 3.12 (#2402).
+    for name, body in (("uvicorn", "echo SHELL_OUTPUT; sleep 3\n"), ("pip", "exit 0\n"),
+                       ("python", "exit 0\n")):
         f = repo / "venv" / "bin" / name
         f.write_text("#!/bin/sh\n" + body)
         f.chmod(0o755)

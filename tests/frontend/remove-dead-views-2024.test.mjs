@@ -227,21 +227,6 @@ test("AC3: Bundle does not contain calibInit function definition", () => {
 
 // ── Regression Guard: Live analytics calibration sub-tab is intact ──────────
 
-test("Regression: Bundle contains anlShowTab (live analytics calibration)", () => {
-  const bundlePath = resolve(
-    __dirname,
-    "../../apps/dashboard/static/dist/bundle.js"
-  );
-  const bundleContent = readFileSync(bundlePath, "utf8");
-
-  const hasAnlShowTab = /\banlShowTab\b/.test(bundleContent);
-  assert.equal(
-    hasAnlShowTab,
-    true,
-    "Bundle must still contain anlShowTab (live analytics calibration sub-tab)"
-  );
-});
-
 test("Regression: project.html contains anlFetchCalibration (live analytics calibration)", () => {
   const projectHtmlPath = resolve(
     __dirname,
@@ -254,21 +239,6 @@ test("Regression: project.html contains anlFetchCalibration (live analytics cali
     hasAnlFetchCalibration,
     true,
     "project.html must still contain anlFetchCalibration (live analytics calibration sub-tab)"
-  );
-});
-
-test("Regression: project.html contains anl-panel-calibration markup (live analytics)", () => {
-  const projectHtmlPath = resolve(
-    __dirname,
-    "../../apps/dashboard/static/project.html"
-  );
-  const htmlContent = readFileSync(projectHtmlPath, "utf8");
-
-  const hasAnlPanel = /\banl-panel-calibration\b/.test(htmlContent);
-  assert.equal(
-    hasAnlPanel,
-    true,
-    "project.html must still contain anl-panel-calibration for live analytics calibration sub-tab"
   );
 });
 

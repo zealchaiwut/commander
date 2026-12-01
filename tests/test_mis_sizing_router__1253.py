@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from route_utils import flat_routes  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
 SERVER_PY = DASHBOARD_DIR / "server.py"
@@ -24,7 +26,6 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
 from fastapi import APIRouter  # noqa: E402
-
 
 # Route table expected after extraction
 MIS_SIZING_ROUTES = {
@@ -149,7 +150,7 @@ def test_ac4_py_compile_clean():
 
 def test_ac5_all_routes_registered_on_app_with_correct_methods():
     import server as srv
-    on_app = _route_methods(srv.app.routes)
+    on_app = _route_methods(flat_routes(srv.app))
     for path, methods in MIS_SIZING_ROUTES.items():
         assert path in on_app, (
             f"Route {path} is missing from the FastAPI app after extraction"

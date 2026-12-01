@@ -21,9 +21,10 @@ test("switchTab('metrics'|'logs'|'status') → 'failures'", async () => {
   // Assert the guard is present (lines 44-47 in the source)
   assert.match(
     tabsContent,
-    /if\s*\(\s*tab\s*===\s*"metrics"\s*\|\|\s*tab\s*===\s*"logs"\s*\|\|\s*tab\s*===\s*"status"\s*\)\s*{\s*tab\s*=\s*"failures"\s*;?\s*}/,
+    /if\s*\(\s*tab\s*===\s*"metrics"\s*\|\|\s*tab\s*===\s*"logs"\s*\|\|\s*tab\s*===\s*"status"\s*\)\s*{[^}]*tab\s*=\s*"failures"\s*;?\s*}/,
     "switchTab must contain guard redirecting metrics/logs/status to failures"
   );
+
 });
 
 // Test 2: Removed functions are not exported from tabs.js

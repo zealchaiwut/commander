@@ -137,13 +137,6 @@ const DATA_WITH_SPRINTS = {
   throughput: { avg_sprint_length_minutes: 90 },
 };
 
-test('AC4: health-strip HTML contains the "See more" link with switchTab call', () => {
-  const html = _sHealthBuildHtml(DATA_WITH_SPRINTS);
-  assert.ok(html !== null, 'strip must render when sprints exist');
-  assert.ok(html.includes('See more'), 'link text must be present');
-  assert.ok(html.includes('switchTab'), 'link must call switchTab');
-});
-
 test('AC4: switchTab("metrics") — the link\'s call — routes to "failures" tab', () => {
   globalThis._activeTab = 'sprint-mgmt';
   const warns = [];

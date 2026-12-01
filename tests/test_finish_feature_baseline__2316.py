@@ -49,6 +49,13 @@ def _patch_suite(monkeypatch, output: str, timed_out: bool = False):
     monkeypatch.setattr(ff, "_run_suite_on_branch", lambda b, t, *a: (output, timed_out))
 
 
+def _patch_baseline(monkeypatch):
+    """A recorded baseline, so the check reaches the suite run (#2415 early-refuses without one)."""
+    from services.sprint_manager import merge_baseline as mb
+
+    monkeypatch.setattr(mb, "load_baseline", lambda p, d: mb.Baseline(project="p", failed=0, passed=5))
+
+
 def _patch_changed(monkeypatch, files):
     monkeypatch.setattr(ff, "_changed_files_vs_target", lambda b, t: files)
 
@@ -72,6 +79,7 @@ def test_docs_only_diff_skips_without_running_suite(monkeypatch, comments, capsy
 # --- AC: a timeout refuses, and says it is unverified rather than failed ---
 
 def test_timeout_refuses_and_distinguishes_unverified_from_failed(monkeypatch, comments):
+    _patch_baseline(monkeypatch)
     _patch_changed(monkeypatch, ["services/foo.py"])
     _patch_suite(monkeypatch, "", timed_out=True)
 
@@ -86,6 +94,7 @@ def test_timeout_refuses_and_distinguishes_unverified_from_failed(monkeypatch, c
 
 
 def test_timeout_with_override_proceeds_and_records(monkeypatch, comments):
+    _patch_baseline(monkeypatch)
     _patch_changed(monkeypatch, ["services/foo.py"])
     _patch_suite(monkeypatch, "", timed_out=True)
 

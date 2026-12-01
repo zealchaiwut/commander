@@ -446,7 +446,11 @@ async def complete_after_dispatch_endpoint(
 
     import github_client
     from project_resolver import resolve_project_path as _project_root_path
-    from services.sprint_manager.complete_after_dispatch import complete_after_dispatch
+    from services.sprint_manager.complete_after_dispatch import (
+        complete_after_dispatch,
+        default_pr_state,
+        gate_pr,
+    )
 
     project_root = Path(_project_root_path(body.project))
     preview = body.preview or body.dry_run
@@ -468,7 +472,7 @@ async def complete_after_dispatch_endpoint(
             )
         return True, "merged"
 
-    async def _run_finish(sprint_pr_url: str):
+    async def _run_finish(sprint_pr_url: str, merge_pr: bool = True):
         from routers.sprint_finish import FinishSprintBody, finish_sprint_flat
 
         return await finish_sprint_flat(
@@ -476,7 +480,7 @@ async def complete_after_dispatch_endpoint(
             body.project,
             FinishSprintBody(
                 confirmed=True,
-                merge_pr=True,
+                merge_pr=merge_pr,
                 sprint_pr_url=sprint_pr_url,
             ),
         )
@@ -505,8 +509,27 @@ async def complete_after_dispatch_endpoint(
         return lookup
 
     pr_url = lookup["sprint_pr"]["url"]
+
+    # Idempotent + safe: verify PR open state and CI before merging (#2415).
+    gate = gate_pr(pr_url, body.project, default_pr_state)
+    if gate["ok"] and gate["already_merged"] and not body.uat_signoff:
+        return {
+            "preview": False, "ok": True, "merged": True, "uat_signoff": False,
+            "already_merged": True,
+            "sprint_pr": lookup["sprint_pr"],
+            "uat_tickets": lookup.get("uat_tickets") or [],
+            "detail": "already merged", "errors": [],
+        }
+    if not gate["ok"]:
+        return {
+            "preview": False, "ok": False, "merged": False,
+            "uat_signoff": body.uat_signoff,
+            "sprint_pr": lookup["sprint_pr"],
+            "uat_tickets": lookup.get("uat_tickets") or [],
+            "errors": gate["errors"],
+        }
     if body.uat_signoff:
-        finish_result = await _run_finish(pr_url)
+        finish_result = await _run_finish(pr_url, merge_pr=not gate["already_merged"])
         return {
             "preview": False,
             "ok": True,

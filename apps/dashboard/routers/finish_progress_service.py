@@ -241,13 +241,7 @@ async def run_finish_sprint(
 
         try:
             project_root = srv._project_root_path(repo)
-            if srv._is_child_sprint_label(label):
-                finish_labels = [label]
-            else:
-                finish_labels = [
-                    base_label,
-                    *srv.children_of(base_label, project_root, project=repo),
-                ]
+            finish_labels = [base_label]
             for lbl in finish_labels:
                 try:
                     srv._plan_json_set_state(

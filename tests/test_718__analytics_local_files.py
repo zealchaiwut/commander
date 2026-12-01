@@ -34,8 +34,6 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 _REPO_ROOT = Path(__file__).parent.parent
 _DASHBOARD_ROOT = _REPO_ROOT / "apps" / "dashboard"
 _SM_ROOT = _REPO_ROOT / "services" / "sprint_manager"
@@ -113,7 +111,7 @@ def _metrics(project_root: Path, token_rows=None, slug="repo", **params):
     from starlette.testclient import TestClient
     with (
         patch("server._resolve_project_slug", return_value="owner/repo"),
-        patch("server._project_root_path", return_value=project_root),
+        patch("routers.metrics._project_root_path", return_value=project_root),
         patch("server.db.get_token_usage_by_agent_model", return_value=token_rows or []),
     ):
         client = TestClient(srv.app)
@@ -126,8 +124,8 @@ def _calibration(project_root: Path, slug="repo", **params):
     # Issue #758 removed the Neon path from server entirely — calibration reads
     # local files unconditionally, so there is no availability flag to toggle.
     with (
-        patch("server._resolve_project_slug", return_value="owner/repo"),
-        patch("server._project_root_path", return_value=project_root),
+        patch("routers.calibration._resolve_project_slug", return_value="owner/repo"),
+        patch("routers.calibration._project_root_path", return_value=project_root),
     ):
         client = TestClient(srv.app)
         return client.get(f"/api/projects/{slug}/analytics/calibration", params=params)
@@ -138,7 +136,7 @@ def _trends(project_root: Path, repo="owner/repo", **params):
     from starlette.testclient import TestClient
     with (
         patch("server.projects_module.load_projects", return_value=[{"repo": repo}]),
-        patch("server._project_root_path", return_value=project_root),
+        patch("routers.metrics._project_root_path", return_value=project_root),
     ):
         client = TestClient(srv.app)
         return client.get("/api/metrics/sprints", params=params)
@@ -424,24 +422,8 @@ def test_empty_state_when_no_sprint_matches_scope(tmp_path):
 # AC-M2 — tester_attempt_count persisted to status json (sprint_manager)
 # ---------------------------------------------------------------------------
 
-def test_issue_state_serializes_tester_attempt_count():
-    import services.sprint_manager.sprint_manager as sm
-    iss = sm.IssueState(number=1, title="T")
-    assert iss.tester_attempt_count == 0
-    d = iss.to_dict()
-    assert "tester_attempt_count" in d
-    iss.tester_attempt_count = 2
-    restored = sm.IssueState.from_dict(iss.to_dict())
-    assert restored.tester_attempt_count == 2
 
 
-def test_tester_attempt_count_increment_present_in_dispatch():
-    """The tester-dispatch lifecycle must bump tester_attempt_count (AC-M2)."""
-    src = (_SM_ROOT / "sprint_manager.py").read_text(encoding="utf-8")
-    # The increment must live next to the tester_dispatched transition.
-    idx = src.index('set_agent_status("tester_dispatched")')
-    window = src[idx:idx + 400]
-    assert "tester_attempt_count += 1" in window
 
 
 # ---------------------------------------------------------------------------

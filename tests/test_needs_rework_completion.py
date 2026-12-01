@@ -137,7 +137,6 @@ def test_complete_step_surfaces_silent_db_rejection():
         *_dual("_branch_has_unmerged_commits", return_value=False),  # already merged
         *_dual("_gh_merge_branch_via_pr", side_effect=fake_merge),
         *_dual("_open_summary_issues_for_labels", return_value=[]),
-        *_dual("_sprint_merge_parent_label", return_value="sprint-94.3"),
         *_dual("_bulk_complete_collect_issues", return_value=(["sprint-94"], [])),
         *_dual("_plan_json_set_state", return_value=None),
         *_dual("_sprint_db_mark_merged_completed", return_value=False),  # silent rejection

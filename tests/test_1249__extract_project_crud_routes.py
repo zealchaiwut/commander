@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+from route_utils import flat_routes  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
 SERVER_PY = DASHBOARD_DIR / "server.py"
@@ -141,7 +143,7 @@ def test_ac4_server_mounts_projects_router():
 
 def test_ac4_projects_router_registered_on_app():
     import server as srv
-    got = _route_methods(srv.app.routes)
+    got = _route_methods(flat_routes(srv.app))
     assert "GET" in got.get("/api/projects", set()), "GET /api/projects not on app"
     assert "POST" in got.get("/api/projects", set()), "POST /api/projects not on app"
     assert "DELETE" in got.get("/api/projects/{owner}/{repo_name}", set()), (

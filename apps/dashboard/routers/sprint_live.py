@@ -103,18 +103,6 @@ def _parse_log_lines_for_live(lines: list[str], limit: int = 50) -> list[dict]:
     return entries[-limit:]
 
 
-def _find_latest_sprint_log(log_dir: Path, sprint_label: str) -> Optional[Path]:
-    """Return the most recently modified sprint-run-<label>-*.log file, or None."""
-    if not log_dir.exists():
-        return None
-    candidates = sorted(
-        log_dir.glob(f"sprint-run-{sprint_label}-*.log"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    return candidates[0] if candidates else None
-
-
 def _live_issue_size_from_labels(labels: list[dict]) -> Optional[str]:
     for lbl in labels:
         name = (lbl.get("name") or "") if isinstance(lbl, dict) else str(lbl)
@@ -685,15 +673,9 @@ def get_sprint_live_snapshot(sprint_label: str, project: str):
 
     levels_out = _live_metrics.compute_levels(issues)
 
-    log_dir = commander / "logs"
+    # The orchestrator sprint-run-*.log no longer exists; kept as an empty list
+    # so the snapshot shape stays stable for the board.
     recent_log_lines: list[dict] = []
-    log_path = _find_latest_sprint_log(log_dir, sprint_label)
-    if log_path:
-        try:
-            raw_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            recent_log_lines = _parse_log_lines_for_live(raw_lines, limit=50)
-        except OSError:
-            pass
 
     payload = {
         "time_spent_sec": time_spent_sec,
@@ -803,8 +785,8 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
     - event: dispatch   data: <dispatch_live_fields> when dispatch-*.json changes
     - event: complete   data: {"reason": "stopped"}   (when sprint ends)
 
-    Data sources: tails ``sprint-run-<label>-*.log`` when present, plus
-    ``.commander/runtime/dispatch-*.json`` for API dispatch runs (#2355).
+    Data sources: ``.commander/runtime/dispatch-*.json`` for API dispatch runs (#2355)
+    plus per-issue ``sprint-issue-<N>.log`` files.
     Tick-level dispatch progress is also available via
     ``GET /api/sprints/dispatch/{run_id}`` (preferred poll contract).
     """
@@ -823,30 +805,12 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
             runtime_dir,
         )
 
-        log_path: Optional[Path] = None
-        for _ in range(20):
-            log_path = _find_latest_sprint_log(log_dir, sprint_label)
-            if log_path:
-                break
-            # API dispatch writes no sprint-run log — don't wait the full
-            # 2s if a dispatch JSON is already active (#2355).
-            if list_dispatch_runs(project_root, sprint_label=sprint_label, repo=project):
-                break
-            await asyncio.sleep(0.1)
-
         has_dispatch = bool(
             list_dispatch_runs(project_root, sprint_label=sprint_label, repo=project)
         )
-        if not log_path and not has_dispatch:
+        if not has_dispatch:
             yield f"event: complete\ndata: {json.dumps({'reason': 'no_log_file'})}\n\n"
             return
-
-        current_offset = 0
-        if log_path:
-            try:
-                current_offset = log_path.stat().st_size
-            except OSError:
-                current_offset = 0
 
         # Emit initial snapshot so the board can bootstrap without a separate REST call.
         snap = None
@@ -887,27 +851,6 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
                 project_root, sprint_label=sprint_label, repo=project,
             )
             dispatch_active = bool(d_runs)
-
-            # ── Tail sprint-run log (if present) ────────────────────────────────
-            if log_path:
-                try:
-                    file_size = log_path.stat().st_size
-                except OSError:
-                    file_size = current_offset
-
-                if file_size > current_offset:
-                    try:
-                        with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
-                            fh.seek(current_offset)
-                            new_text = fh.read(file_size - current_offset)
-                        current_offset = file_size
-
-                        new_lines = new_text.splitlines()
-                        parsed = _parse_log_lines_for_live(new_lines, limit=len(new_lines))
-                        for entry in parsed:
-                            yield f"event: log_line\ndata: {json.dumps(entry)}\n\n"
-                    except OSError:
-                        pass
 
             # ── Emit dispatch JSON changes (#2355) ────────────────────────────
             if d_runs:

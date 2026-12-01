@@ -1,4 +1,10 @@
 (() => {
+  var __defProp = Object.defineProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+
   // apps/dashboard/static/src/logpanel.js
   var AGENT_NAMES = [
     "coder",
@@ -7541,6 +7547,165 @@ ${listing}`
     return () => clearInterval(handle);
   }
 
+  // apps/dashboard/static/src/toast/toast.js
+  var ICONS = {
+    success: "ti-circle-check",
+    error: "ti-circle-x",
+    info: "ti-info-circle",
+    warning: "ti-alert-triangle"
+  };
+  var VALID_KINDS = ["success", "error", "info", "warning"];
+  var MAX_TOASTS = 5;
+  var AUTO_DISMISS_MS = 4e3;
+  function escapeHtml(str) {
+    var d = document.createElement("div");
+    d.textContent = str;
+    return d.innerHTML;
+  }
+  function removeToast(toast) {
+    if (!toast.isConnected)
+      return;
+    toast.classList.add("toast-removing");
+    toast.addEventListener("animationend", function() {
+      if (toast.parentNode)
+        toast.parentNode.removeChild(toast);
+    }, { once: true });
+  }
+  function showToast(message, kind, action) {
+    if (VALID_KINDS.indexOf(kind) === -1)
+      kind = "info";
+    var container = document.getElementById("toast-container");
+    var existing = container.querySelectorAll(".toast:not(.toast-removing)");
+    if (existing.length >= MAX_TOASTS) {
+      removeToast(existing[0]);
+    }
+    var toast = document.createElement("div");
+    toast.className = "toast toast-" + kind;
+    toast.setAttribute("role", "alert");
+    var iconEl = document.createElement("i");
+    iconEl.className = "ti " + ICONS[kind] + " toast-icon";
+    iconEl.setAttribute("aria-hidden", "true");
+    var bodyEl = document.createElement("div");
+    bodyEl.className = "toast-body";
+    var msgEl = document.createElement("div");
+    msgEl.className = "toast-message";
+    msgEl.innerHTML = escapeHtml(message);
+    bodyEl.appendChild(msgEl);
+    if (action && action.label && typeof action.handler === "function") {
+      var actionBtn = document.createElement("button");
+      actionBtn.className = "toast-action";
+      actionBtn.type = "button";
+      actionBtn.textContent = action.label;
+      actionBtn.addEventListener("click", function() {
+        removeToast(toast);
+        action.handler();
+      });
+      bodyEl.appendChild(actionBtn);
+    }
+    var dismissBtn = document.createElement("button");
+    dismissBtn.className = "toast-dismiss";
+    dismissBtn.type = "button";
+    dismissBtn.setAttribute("aria-label", "Dismiss");
+    dismissBtn.textContent = "\xD7";
+    dismissBtn.addEventListener("click", function() {
+      removeToast(toast);
+    });
+    toast.appendChild(iconEl);
+    toast.appendChild(bodyEl);
+    toast.appendChild(dismissBtn);
+    var timerId = setTimeout(function() {
+      removeToast(toast);
+    }, AUTO_DISMISS_MS);
+    toast.addEventListener("mouseenter", function() {
+      clearTimeout(timerId);
+    });
+    toast.addEventListener("mouseleave", function() {
+      timerId = setTimeout(function() {
+        removeToast(toast);
+      }, AUTO_DISMISS_MS);
+    });
+    container.appendChild(toast);
+  }
+
+  // apps/dashboard/static/src/settings/folder-browser.js
+  var folder_browser_exports = {};
+  __export(folder_browser_exports, {
+    _envEnterFolder: () => _envEnterFolder,
+    _fetchBrowserList: () => _fetchBrowserList,
+    _getBrowserState: () => _getBrowserState,
+    _renderBrowserList: () => _renderBrowserList,
+    chooseFolder: () => chooseFolder,
+    closeBrowser: () => closeBrowser,
+    goUp: () => goUp,
+    openBrowser: () => openBrowser
+  });
+  var _envBrowserTargetInput = null;
+  var _envBrowserCurrentPath = "";
+  function _getBrowserState() {
+    return { target: _envBrowserTargetInput, path: _envBrowserCurrentPath };
+  }
+  function openBrowser(inputId) {
+    _envBrowserTargetInput = inputId;
+    const inp = document.getElementById(inputId);
+    _envBrowserCurrentPath = inp ? inp.value || "~" : "~";
+    document.getElementById("envBrowserTitle").textContent = "Select folder for " + inputId.replace("ps-env-path-", "");
+    document.getElementById("envBrowserModal").classList.add("open");
+    _fetchBrowserList(_envBrowserCurrentPath);
+  }
+  function closeBrowser() {
+    document.getElementById("envBrowserModal").classList.remove("open");
+    _envBrowserTargetInput = null;
+  }
+  function chooseFolder() {
+    if (_envBrowserTargetInput) {
+      const inp = document.getElementById(_envBrowserTargetInput);
+      if (inp)
+        inp.value = _envBrowserCurrentPath;
+    }
+    closeBrowser();
+  }
+  function goUp() {
+    if (!_envBrowserCurrentPath || _envBrowserCurrentPath === "~")
+      return;
+    const parts = _envBrowserCurrentPath.split("/");
+    parts.pop();
+    const parent = parts.join("/") || "/";
+    _envBrowserCurrentPath = parent;
+    return _fetchBrowserList(parent);
+  }
+  function _envEnterFolder(path) {
+    _envBrowserCurrentPath = path;
+    return _fetchBrowserList(path);
+  }
+  function _fetchBrowserList(path) {
+    const list = document.getElementById("envBrowserList");
+    list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-loader-2"></i><span class="ps-fs-name">Loading\u2026</span></div>';
+    return fetch("/api/fs/list?path=" + encodeURIComponent(path)).then((r) => r.json()).then((data) => {
+      _envBrowserCurrentPath = data.current || path;
+      _renderBrowserList(data.entries || [], data.current || path);
+    }).catch(() => {
+    });
+  }
+  function _renderBrowserList(entries, currentPath) {
+    const list = document.getElementById("envBrowserList");
+    const pathBar = document.getElementById("envBrowserPath");
+    const selected = document.getElementById("envBrowserSelected");
+    pathBar.textContent = currentPath || "~";
+    selected.textContent = currentPath || "~";
+    let html = "";
+    if (currentPath && currentPath !== "~") {
+      html += '<div class="ps-fs-row up" onclick="goUp()"><i class="ti ti-corner-left-up"></i><span class="ps-fs-name">..</span></div>';
+    }
+    if (!entries || entries.length === 0) {
+      html += '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-folder-off"></i><span class="ps-fs-name">No subfolders</span></div>';
+    }
+    entries.forEach(function(e) {
+      const escapedPath = e.path.replace(/'/g, "\\'");
+      html += `<div class="ps-fs-row folder" onclick="_envEnterFolder('` + escapedPath + `')"><i class="ti ti-folder"></i><span class="ps-fs-name">` + e.name + '</span><span class="enter">\u203A</span></div>';
+    });
+    list.innerHTML = html;
+  }
+
   // apps/dashboard/static/src/bulk-create/sse-watchdog.js
   var BC_SSE_FIRST_FRAME_MS = 2e4;
   var BC_SSE_IDLE_MS = 12e4;
@@ -7571,6 +7736,26 @@ ${listing}`
     };
   }
   var BC_SSE_TIMEOUT_MESSAGE = "Lost connection to the bulk-create stream (no response from the server). The job may still be running.";
+  function wireBulkStreamWatchdog(es, ctx, timers = globalThis, doc = globalThis.document) {
+    const wd = createSseWatchdog(BC_SSE_FIRST_FRAME_MS, () => {
+      if (!ctx.isCurrent(es))
+        return;
+      es.close();
+      ctx.clearCurrent();
+      showSseTimeoutError(ctx.getHost(), ctx.retry, doc);
+    }, timers);
+    const touch = () => {
+      const st = ctx.getJobState();
+      const running = !st || st.status === "running" || ctx.isPosting();
+      if (running)
+        wd.touch(BC_SSE_IDLE_MS);
+      else
+        wd.stop();
+    };
+    es.addEventListener("snapshot", touch);
+    es.addEventListener("update", touch);
+    return wd;
+  }
   function showSseTimeoutError(host, onRetry, doc = globalThis.document) {
     if (!host)
       return null;
@@ -7860,7 +8045,19 @@ ${listing}`
   root.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
   globalThis.startDevReportAutoRefresh = startDevReportAutoRefresh;
   globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
+  root.showToast = showToast;
+  for (const k of [
+    "openBrowser",
+    "closeBrowser",
+    "chooseFolder",
+    "goUp",
+    "_envEnterFolder",
+    "_fetchBrowserList"
+  ]) {
+    root[k] = folder_browser_exports[k];
+  }
   root.createSseWatchdog = createSseWatchdog;
+  root.wireBulkStreamWatchdog = wireBulkStreamWatchdog;
   root.showSseTimeoutError = showSseTimeoutError;
   root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
   root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;

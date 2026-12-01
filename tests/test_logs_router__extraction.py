@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
@@ -28,12 +29,12 @@ if str(REPO_ROOT / "services" / "sprint_manager") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "services" / "sprint_manager"))
 
 import os
+
 os.environ.setdefault("DB_PATH", "/tmp/commander-pytest.db")
 os.environ.setdefault("COMMANDER_DISABLE_NEON", "1")
 
 from fastapi import APIRouter  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-
 
 LOGS_ROUTES = {
     "/api/agent-event": {"POST"},
@@ -96,7 +97,7 @@ def test_ac2_logs_router_exposes_all_routes():
 
 def test_ac3_app_registers_logs_routes():
     import server as srv
-    got = _route_methods(srv.app.routes)
+    got = _route_methods(flat_routes(srv.app))
     for path, methods in LOGS_ROUTES.items():
         assert path in got, f"{path} missing from app route table"
         assert methods <= got[path], (
@@ -185,8 +186,8 @@ def test_ac5_handlers_absent_from_server_py():
 
 def test_ac6_alerts_shared_between_server_and_logs_service():
     """Mutations to _alerts in logs_service are visible in server.py and vice versa."""
-    import server as srv
     import routers.logs_service as svc
+    import server as srv
 
     # Both modules must reference the same list object
     assert srv._alerts is svc._alerts, (
@@ -197,6 +198,6 @@ def test_ac6_alerts_shared_between_server_and_logs_service():
 
 def test_ac6_broadcast_is_imported_from_logs_service():
     """server.py's broadcast must be the same callable as logs_service.broadcast."""
-    import server as srv
     import routers.logs_service as svc
+    import server as srv
     assert srv.broadcast is svc.broadcast

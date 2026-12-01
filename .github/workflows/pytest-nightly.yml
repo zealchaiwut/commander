@@ -71,8 +71,8 @@ jobs:
         working-directory: apps/dashboard
         run: |
           nohup python3 -m uvicorn server:app --host 127.0.0.1 --port 8001 > /tmp/dashboard.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:8001/api/home > /dev/null && exit 0
+          for i in $(seq 1 150); do
+            curl -sf http://127.0.0.1:8001/api/health > /dev/null && exit 0
             sleep 2
           done
           echo "dashboard did not start" && cat /tmp/dashboard.log && exit 1

@@ -55,7 +55,7 @@ from services.sprint_manager.merge_baseline import collection_failed  # noqa: E4
 # test_modal_height_cap__1766.py specifically.
 # ---------------------------------------------------------------------------
 
-def test_modal_height_cap_module_makes_no_network_call_at_import_time():
+def test_live_server_module_makes_no_network_call_at_import_time():
     """Importing the module must not touch the network — I/O belongs inside a fixture.
 
     Before the fix, `pytestmark = pytest.mark.skipif(not _uat_available(), ...)`
@@ -63,7 +63,10 @@ def test_modal_height_cap_module_makes_no_network_call_at_import_time():
     so importing the module made a live call. Poison httpx.get during import and
     assert it is never invoked.
     """
-    module_path = REPO_ROOT / "tests" / "test_modal_height_cap__1766.py"
+    # #2407 converted test_modal_height_cap__1766 / test_logging_rotation_guard__818
+    # to in-process TestClient; test_create_ticket_json__2070 is still a
+    # live-server module (allowlisted + in conftest _LIVE_SERVER_TEST_MODULES).
+    module_path = REPO_ROOT / "tests" / "test_create_ticket_json__2070.py"
     calls = []
 
     def _poison(*args, **kwargs):
@@ -78,8 +81,6 @@ def test_modal_height_cap_module_makes_no_network_call_at_import_time():
         spec.loader.exec_module(mod)  # must not raise, must not call httpx.get
 
     assert calls == [], "httpx.get was called during import, not inside a fixture"
-    # The autouse fixture must exist and be the thing that gates the tests now.
-    assert hasattr(mod, "_require_uat")
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +91,9 @@ def test_modal_height_cap_module_makes_no_network_call_at_import_time():
 @pytest.mark.parametrize(
     "rel_path",
     [
-        "tests/test_modal_height_cap__1766.py",
-        "tests/test_logging_rotation_guard__818.py",
+        "tests/test_create_ticket_json__2070.py",
+        "tests/test_projbyslug_population__1978.py",
+        "tests/test_dev_report_api__1960.py",
     ],
 )
 def test_touched_modules_skip_not_fail_when_uat_unreachable(rel_path):
@@ -151,14 +153,11 @@ def test_full_suite_collects_cleanly_with_uat_server_down():
 # ---------------------------------------------------------------------------
 
 def test_live_http_marker_deselects_the_touched_files():
-    """The two files this ticket fixes are grandfathered live-HTTP tests; the
+    """The still-live-server file used here is a grandfathered live-HTTP test; the
     merge gate's `-m "not live_http"` scope must actually exclude them, which is
     what keeps a slow/flaky UAT server from ever entering the baseline delta.
     """
-    targets = [
-        "tests/test_modal_height_cap__1766.py",
-        "tests/test_logging_rotation_guard__818.py",
-    ]
+    targets = ["tests/test_create_ticket_json__2070.py"]
 
     proc_included = subprocess.run(
         [sys.executable, "-m", "pytest", *targets, "--collect-only", "-q"],

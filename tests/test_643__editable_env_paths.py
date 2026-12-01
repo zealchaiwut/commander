@@ -97,11 +97,20 @@ def test_browser_modal_exists_in_html():
 
 
 def test_browser_up_navigation_exists_in_html():
-    """project.html must contain logic to navigate up (..) in the browser."""
-    html = (STATIC_DIR / "project.html").read_text()
-    assert "goUp" in html or "navigateUp" in html, (
-        "project.html must implement up-navigation in the folder browser"
+    """Folder-browser up-navigation lives in the extracted ES module (#2412).
+
+    The inline HTML implementation moved to static/src/settings/folder-browser.js,
+    is window-exported from src/index.js, and ships in dist/bundle.js.
+    """
+    module = (STATIC_DIR / "src" / "settings" / "folder-browser.js").read_text()
+    index = (STATIC_DIR / "src" / "index.js").read_text()
+    assert "export function goUp" in module, (
+        "folder-browser.js must implement up-navigation (goUp) in the folder browser"
     )
+    assert '"goUp"' in index, "src/index.js must window-export goUp for inline onclick handlers"
+    bundle = STATIC_DIR / "dist" / "bundle.js"
+    if bundle.exists():
+        assert "goUp" in bundle.read_text(), "dist/bundle.js must contain goUp"
 
 
 # ── AC4: Select folder action fills path input ────────────────────────────────

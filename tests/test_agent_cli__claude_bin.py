@@ -2,13 +2,12 @@
 
 Production runs agents through a `claude-ica` wrapper instead of the bare
 `claude` CLI. These tests run the real spawn path (`default_spawn`) with
-`subprocess.run` patched at the boundary and assert the argv and env it
+`subprocess.Popen` patched at the boundary and assert the argv and env it
 would have executed.
 """
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -21,14 +20,27 @@ from services.sprint_manager import agent_cli, dispatch_runner  # noqa: E402
 OK = json.dumps({"is_error": False, "subtype": "success", "result": "done"})
 
 
+class _FakeProc:
+    """Minimal Popen stand-in for what default_spawn uses (#2415)."""
+
+    pid = 424242
+    returncode = 0
+
+    def communicate(self, timeout=None):
+        return OK, ""
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
 def _spawn(tmp_path, model=None):
     calls = []
 
-    def fake_run(cmd, **kwargs):
+    def fake_popen(cmd, **kwargs):
         calls.append((cmd, kwargs["env"]))
-        return subprocess.CompletedProcess(cmd, 0, stdout=OK, stderr="")
+        return _FakeProc()
 
-    with patch.object(dispatch_runner.subprocess, "run", side_effect=fake_run):
+    with patch.object(dispatch_runner.subprocess, "Popen", side_effect=fake_popen):
         ok, _ = dispatch_runner.default_spawn(
             "coder", 80, "owner/repo", cwd=tmp_path,
             baseline_note="n/a", prompt="do it", model=model,
@@ -74,7 +86,7 @@ def test_agent_env_strips_api_key_and_keeps_parent_untouched(monkeypatch, tmp_pa
 
 def test_missing_bin_reports_its_name(monkeypatch, tmp_path):
     monkeypatch.setenv("COMMANDER_CLAUDE_BIN", "claude-ica")
-    with patch.object(dispatch_runner.subprocess, "run", side_effect=FileNotFoundError):
+    with patch.object(dispatch_runner.subprocess, "Popen", side_effect=FileNotFoundError):
         ok, detail = dispatch_runner.default_spawn(
             "coder", 80, "owner/repo", cwd=tmp_path,
             baseline_note="n/a", prompt="do it",

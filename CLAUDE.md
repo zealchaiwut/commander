@@ -438,11 +438,11 @@ The Issue Estimator agent reads a ticket after it is created and produces struct
   **Optional read-token mode (issue #2403, OFF by default):** set
   `COMMANDER_REQUIRE_READ_TOKEN=1` (plus `COMMANDER_READ_TOKEN`, or it falls back to
   `COMMANDER_API_TOKEN`) to require `Authorization: Bearer <token>` on GET/HEAD for
-  `/api/*` and `/events`. Unset = every GET/SSE route stays open, as before. Enabled
+  `/api/*` and the SSE endpoint `GET /events`. Unset = every GET/SSE route stays open, as before. Enabled
   with no token configured fails closed (503). Exempt: `GET /api/health` (lookout
-  monitoring), HTML pages and `/static` (no data; a browser navigation cannot send a
+  monitoring), HTML pages and the static asset path (no data; a browser navigation cannot send a
   header), and un-proxied 127.0.0.1/::1 callers. Browser `EventSource` cannot set
-  headers, so SSE routes (`/events`, `*/stream`, `*/console-stream`, `*/finish-stream`)
+  headers, so SSE routes (`GET /events`, `*/stream`, `*/console-stream`, `*/finish-stream`)
   additionally accept `?token=<token>`; the injected script reads the token from
   `localStorage` and adds it to same-origin `/api/` GETs and EventSource URLs. Query
   tokens are not accepted on non-SSE routes (they leak into logs). See `routers/auth.py`.

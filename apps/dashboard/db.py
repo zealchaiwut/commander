@@ -242,25 +242,50 @@ def run_wal_checkpoint(db_path: "Path | None" = None) -> tuple:
         conn.close()
 
 
+def _busy_timeout_ms() -> int:
+    raw = os.environ.get("COMMANDER_DB_BUSY_TIMEOUT_MS", "").strip()
+    try:
+        val = int(raw) if raw else DEFAULT_BUSY_TIMEOUT_MS
+    except ValueError:
+        val = DEFAULT_BUSY_TIMEOUT_MS
+    return val if val > 0 else DEFAULT_BUSY_TIMEOUT_MS
+
+
+# Single source of truth for how long a connection waits on a locked DB before
+# raising "database is locked" (issue #2400). Override per process with
+# COMMANDER_DB_BUSY_TIMEOUT_MS. Resolved at import time.
+DEFAULT_BUSY_TIMEOUT_MS = 30_000
+BUSY_TIMEOUT_MS = _busy_timeout_ms()
+
+
 @contextlib.contextmanager
 def get_conn() -> Iterator[sqlite3.Connection]:
-    # WAL + an explicit busy_timeout (issue #1688): the server and the sprint
-    # manager subprocess both write this file concurrently. The rollback
-    # journal (sqlite's default) serializes all writers and blocks readers
-    # during a write; WAL lets readers proceed during a writer's transaction
-    # and cuts lock-contention errors between the two processes. busy_timeout
-    # makes SQLite retry internally for up to 5s on SQLITE_BUSY before
-    # raising, on top of the sqlite3 module's own 5s connect(timeout=...)
-    # retry loop — belt and suspenders since some call sites may not go
-    # through this helper.
-    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    # The server and the sprint-manager subprocess both write this file.
+    # journal_mode=WAL is persistent in the DB file and is set ONCE in
+    # init_db() (issue #2400), not per connection. The busy timeout is set here
+    # and only here: sqlite3.connect(timeout=...) installs the same busy
+    # handler as PRAGMA busy_timeout, so one value covers both.
+    conn = sqlite3.connect(DB_PATH, timeout=BUSY_TIMEOUT_MS / 1000.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_MS)}")
     try:
         yield conn
     finally:
         conn.close()
+
+
+def begin_write(conn: sqlite3.Connection) -> None:
+    """Start a write transaction with ``BEGIN IMMEDIATE`` (issue #2400).
+
+    Use before any read-then-write sequence. A deferred transaction that reads
+    first and then upgrades to a write lock fails at once with SQLITE_BUSY when
+    another writer got in between (busy_timeout does not apply to the upgrade).
+    BEGIN IMMEDIATE takes the write lock up front, so it waits on busy_timeout
+    instead. Any transaction already open on ``conn`` is committed first.
+    """
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
 
 
 # ── Schema authority ──────────────────────────────────────────────────────────
@@ -297,6 +322,9 @@ def init_db():
         ) from exc
 
     with get_conn() as conn:
+        # WAL is persistent in the DB file: set once here, not per connection
+        # (issue #2400).
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS agents (
                 session_id  TEXT PRIMARY KEY,
@@ -1430,6 +1458,7 @@ def ingest_sprint_run_artifact(
     _project = (project or "").strip()
     with get_conn() as conn:
         _create_sprint_lifecycle_tables(conn)
+        begin_write(conn)  # read-then-write (#2400)
         if _project:
             existing = conn.execute(
                 "SELECT label FROM sprints WHERE label = ? AND project = ?",
@@ -2055,6 +2084,7 @@ def record_agent_finish(
     finished_at = finished_at or _now_iso()
     with get_conn() as conn:
         _create_agent_runs_table(conn)
+        begin_write(conn)  # read-then-write (#2400)
         if run_id is not None:
             row = conn.execute(
                 "SELECT id, started_at, log_path FROM agent_runs WHERE id = ?", (run_id,)
@@ -2132,6 +2162,7 @@ def record_manual_run_close(
         finished_at = finished_at or _now_iso()
         with get_conn() as conn:
             _create_agent_runs_table(conn)
+            begin_write(conn)  # read-then-write (#2400)
             row = conn.execute(
                 "SELECT id, started_at FROM agent_runs "
                 "WHERE session_id = ? AND finished_at IS NULL "

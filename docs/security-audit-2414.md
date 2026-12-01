@@ -75,3 +75,12 @@ output can contain secrets printed by deploy scripts; the redaction added here
 covers only the gh login flow. Recommend a follow-up to apply `redact_secrets`
 to console-stream and log-stream output, and to require the token on
 `console-stream`.
+
+## Optional read-token mode (issue #2403)
+
+Closes the "GET/SSE are open" gap for operators who want it. Opt-in via
+`COMMANDER_REQUIRE_READ_TOKEN=1`; token is `COMMANDER_READ_TOKEN` or, if unset,
+`COMMANDER_API_TOKEN`. Default OFF: behaviour unchanged. Gate: `routers/auth.py::read_auth_gate`
+(called from `bearer_auth_gate`). Exempt: `/api/health` (lookout), pages, `/static`,
+un-proxied loopback. SSE routes also accept `?token=` (EventSource cannot set headers);
+residual risk: the query token can appear in access logs/proxy logs.

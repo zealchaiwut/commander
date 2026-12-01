@@ -330,7 +330,6 @@ class TestCompleteStepStructured409:
         monkeypatch.setattr(srv, "_is_sprint_running", lambda *a, **kw: False)
         monkeypatch.setattr(srv, "_branch_has_unmerged_commits", lambda *a, **kw: True)
         monkeypatch.setattr(srv, "_sprint_branch_name", lambda lbl: f"sprint/{lbl}")
-        monkeypatch.setattr(srv, "_is_child_sprint_label", lambda lbl: False)
         monkeypatch.setattr(srv, "_project_root_path", lambda repo: Path("/tmp/fake"))
         monkeypatch.setattr(srv, "_sprint_set_conflict_blocked", lambda *a, **kw: None)
         monkeypatch.setattr(srv, "_has_rework_tickets", None)
@@ -359,7 +358,6 @@ class TestCompleteStepStructured409:
         monkeypatch.setattr(srv, "_is_sprint_running", lambda *a, **kw: False)
         monkeypatch.setattr(srv, "_branch_has_unmerged_commits", lambda *a, **kw: True)
         monkeypatch.setattr(srv, "_sprint_branch_name", lambda lbl: f"sprint/{lbl}")
-        monkeypatch.setattr(srv, "_is_child_sprint_label", lambda lbl: False)
         monkeypatch.setattr(srv, "_project_root_path", lambda repo: Path("/tmp/fake"))
         monkeypatch.setattr(srv, "_has_rework_tickets", None)
 
@@ -468,7 +466,6 @@ class TestLoopDriverContract:
         monkeypatch.setattr(srv, "_is_sprint_running", lambda *a, **kw: False)
         monkeypatch.setattr(srv, "_branch_has_unmerged_commits", lambda *a, **kw: True)
         monkeypatch.setattr(srv, "_sprint_branch_name", lambda lbl: f"sprint/{lbl}")
-        monkeypatch.setattr(srv, "_is_child_sprint_label", lambda lbl: False)
         monkeypatch.setattr(srv, "_project_root_path", lambda repo: Path("/tmp/fake"))
         monkeypatch.setattr(srv, "_sprint_set_conflict_blocked", lambda *a, **kw: None)
         monkeypatch.setattr(srv, "_has_rework_tickets", None)

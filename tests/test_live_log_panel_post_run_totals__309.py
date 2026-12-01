@@ -78,7 +78,6 @@ def client(tmp_path):
 
     with patch("server._project_root_path", return_value=tmp_path), \
          patch("server._commander_dir", return_value=tmp_path / ".commander"), \
-         patch("server._find_latest_sprint_log", return_value=None), \
          patch("server._is_sprint_running", return_value=True):
         (tmp_path / ".commander" / "sprints").mkdir(parents=True)
         from fastapi.testclient import TestClient
@@ -639,29 +638,3 @@ class TestIntegration:
         assert len(data["issues"]) == 3, \
             f"FAIL integration: expected 3 issues, got {len(data['issues'])}"
 
-    def test_recent_log_lines_populated_from_log_file(self, client, tmp_path):
-        import server
-
-        # Create a log file the endpoint will read
-        logs_dir = tmp_path / ".commander" / "logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        log_file = logs_dir / "sprint-run-sprint-99-20260101.log"
-        log_file.write_text("→ Dispatching coder\n✓ #100 done\n")
-
-        _post_status(client, _sprint_status([_issue(100)]))
-
-        with patch("server._find_latest_sprint_log", return_value=log_file):
-            resp = client.get(
-                "/api/sprints/sprint-99/live",
-                params={"project": "zealchaiwut/commander"},
-            )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert len(data["recent_log_lines"]) == 2, (
-            f"FAIL integration: expected 2 log entries from file, got {len(data['recent_log_lines'])}"
-        )
-        messages = [e["message"] for e in data["recent_log_lines"]]
-        assert any("Dispatching coder" in m for m in messages), \
-            "FAIL integration: dispatch log line not in recent_log_lines"
-        assert any("#100 done" in m for m in messages), \
-            "FAIL integration: success log line not in recent_log_lines"

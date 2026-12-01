@@ -152,26 +152,10 @@ def _finish_rework_tickets(srv, sprint_issues: list[dict]) -> list[dict]:
 
 
 def _finish_sprint_issues(srv, repo: str, label: str) -> list[dict]:
-    """Fetch the sprint issue set for *label* (own issues, or base + all children
-    when *label* is a base sprint) — shared by finish-preview, the finish POST
-    guard, and finish-bg's guard (issue #1696) so all three agree on scope.
+    """Fetch the sprint issue set for *label* — shared by finish-preview, the
+    finish POST guard, and finish-bg's guard (issue #1696) so all three agree on scope.
     """
-    base_label = srv._sprint_label_base(label)
-    is_child = srv._is_child_sprint_label(label)
-    if is_child:
-        return srv._get_sprint_issues(repo, label)
-    project_root = srv._project_root_path(repo)
-    sprint_issues = srv._get_sprint_issues(repo, base_label)
-    seen_nums: set[int] = {iss["number"] for iss in sprint_issues}
-    for child_label in srv.children_of(base_label, project_root, project=repo):
-        try:
-            for iss in srv._get_sprint_issues(repo, child_label):
-                if iss["number"] not in seen_nums:
-                    sprint_issues.append(iss)
-                    seen_nums.add(iss["number"])
-        except subprocess.CalledProcessError:
-            pass
-    return sprint_issues
+    return srv._get_sprint_issues(repo, label)
 
 
 @router.get(
@@ -213,25 +197,12 @@ def get_sprint_finish_preview(owner: str, repo_name: str, label: str):
     next_sprint_exists = next_num in existing_sprints
     conflict_error: Optional[str] = None
 
-    is_child = srv._is_child_sprint_label(label)
     try:
-        if is_child:
-            sprint_issues = srv._get_sprint_issues(repo, label)
-        else:
-            sprint_issues = srv._get_sprint_issues(repo, base_label)
-            seen_nums: set[int] = {iss["number"] for iss in sprint_issues}
-            for child_label in srv.children_of(base_label, project_root, project=repo):
-                try:
-                    for iss in srv._get_sprint_issues(repo, child_label):
-                        if iss["number"] not in seen_nums:
-                            sprint_issues.append(iss)
-                            seen_nums.add(iss["number"])
-                except subprocess.CalledProcessError:
-                    pass
+        sprint_issues = srv._get_sprint_issues(repo, base_label)
     except subprocess.CalledProcessError as e:
         raise srv._gh_error(e)
 
-    # Merge branches for this label only (child → base, or full chain on base)
+    # Merge branches for this label (sprint branch → develop)
     sprint_pr: Optional[dict] = None
     merge_branches: list[dict] = []
     for step in srv._finish_merge_steps(project_root, repo, label):
@@ -313,31 +284,10 @@ def get_sprint_bulk_complete_preview(owner: str, repo_name: str, label: str):
 
     all_labels, sprint_issues = srv._bulk_complete_collect_issues(repo, project_root, base_label)
 
-    # A base sprint with zero DB children is a clean, single-attempt sprint
-    # (no rework ever needed) — not an error state (issue #1758). Do not
-    # reject here; all_labels == [base_label] is handled fine below.
-
-    unsettled_children = srv._bulk_complete_unsettled_children(project_root, base_label, project=repo)
-    children_all_completed = not unsettled_children
-    if not children_all_completed:
-        raise HTTPException(
-            409,
-            detail=(
-                "Bulk complete requires every child sprint run to finish — "
-                f"still open: {', '.join(unsettled_children)}"
-            ),
-        )
-
     merge_steps = srv._bulk_complete_merge_steps(project_root, repo, base_label)
 
-    # Per-step Complete order: deepest child first, base last. The modal loops
-    # complete-step over this (idempotent), so already-merged-but-not-completed
-    # members still get finalised — not just the ones with unmerged commits.
-    complete_order = sorted(
-        (lbl for lbl in all_labels if lbl != base_label),
-        key=srv._sprint_label_sub_index,
-        reverse=True,
-    ) + [base_label]
+    # Complete order: just the base sprint (child sprint labels are banned, #2311).
+    complete_order = [base_label]
 
     ticket_rows = srv._bulk_complete_ticket_rows(sprint_issues)
 
@@ -349,13 +299,9 @@ def get_sprint_bulk_complete_preview(owner: str, repo_name: str, label: str):
     pending_heads = {s.get("head") for s in merge_steps}
     members = []
     for lbl in complete_order:
-        is_base = lbl == base_label
-        if is_base:
-            parent = "develop"
-            parent_branch = "develop"
-        else:
-            parent = srv._sprint_merge_parent_label(project_root, lbl, project=repo)
-            parent_branch = srv._sprint_branch_name(parent)
+        is_base = True
+        parent = "develop"
+        parent_branch = "develop"
         branch = srv._sprint_branch_name(lbl)
         completed = False
         try:
@@ -382,9 +328,7 @@ def get_sprint_bulk_complete_preview(owner: str, repo_name: str, label: str):
             "completed": completed,
         })
 
-    # Tickets grouped by the sprint that ran them (deepest child wins on reruns;
-    # leftovers fall to the base). Lets the modal break the close-list down by
-    # child sprint instead of one flat "close all N".
+    # Tickets grouped by the sprint that ran them (leftovers fall to the base).
     by_num = {t["number"]: t for t in ticket_rows}
     assigned: set[int] = set()
     tickets_by_sprint: list[dict] = []
@@ -411,7 +355,6 @@ def get_sprint_bulk_complete_preview(owner: str, repo_name: str, label: str):
         "all_tickets": ticket_rows,
         "member_labels": all_labels,
         "base_label": base_label,
-        "child_count": len(all_labels) - 1,
         "merge_steps": merge_steps,
         "complete_order": complete_order,
         "members": members,
@@ -448,8 +391,7 @@ class BulkCompleteSprintBody(BaseModel):
 async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSprintBody):
     """Merge Sprint: merge sprint branch(es), close issues, keep labels.
 
-    Child sprint (58.2): merges only that child branch into the base sprint branch.
-    Base sprint (58): merges all children into base, then base into develop.
+    Base sprint (58): merges the sprint branch into develop.
     Single human UAT sign-off — no per-ticket gate, no label stripping.
     """
     if not body.confirmed:
@@ -463,10 +405,7 @@ async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSpri
     repo = f"{owner}/{repo_name}"
     project_root = srv._project_root_path(repo)
     base_label = srv._sprint_label_base(label)
-    child_labels = srv.children_of(base_label, project_root, project=repo)
-    is_child = srv._is_child_sprint_label(label)
-    all_labels = [base_label, *child_labels]
-    finish_labels = [label] if is_child else all_labels
+    finish_labels = [base_label]
 
     for lbl in finish_labels:
         if srv._is_sprint_running(project_root, lbl):
@@ -523,7 +462,7 @@ async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSpri
 
     errors.extend(merge_errors)
 
-    # Legacy: merge a specific open PR if the client still sends one (child end-of-run PR)
+    # Legacy: merge a specific open PR if the client still sends one
     if body.merge_pr and body.sprint_pr_url:
         try:
             merge_res = subprocess.run(
@@ -573,15 +512,14 @@ async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSpri
         except Exception:
             pass
 
-    # 4. Generate sprint summary artifact (base sprint only; child finishes are intermediate)
+    # 4. Generate sprint summary artifact
     summary_issue_url: Optional[str] = None
-    if not is_child:
-        try:
-            summary_issue_url = _generate_finish_summary(
-                srv, project_root, base_label, repo, sprint_issues
-            )
-        except Exception:
-            pass
+    try:
+        summary_issue_url = _generate_finish_summary(
+            srv, project_root, base_label, repo, sprint_issues
+        )
+    except Exception:
+        pass
 
     # Invalidate caches so board refreshes
     srv.github_client.invalidate("open_issues_body:")
@@ -630,7 +568,7 @@ async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSpri
 async def bulk_complete_sprint(owner: str, repo_name: str, label: str, body: BulkCompleteSprintBody):
     """Close UAT + summary issues across a lineage and mark every member completed.
 
-    Requires the sprint branch merge chain to be complete (child → base → develop)
+    Requires the sprint branch merge chain to be complete (sprint branch → develop)
     before closing issues — run merge_steps from bulk-complete-preview first.
     """
     if not body.confirmed:
@@ -644,11 +582,6 @@ async def bulk_complete_sprint(owner: str, repo_name: str, label: str, body: Bul
     repo = f"{owner}/{repo_name}"
     project_root = srv._project_root_path(repo)
     base_label = srv._sprint_label_base(label)
-    # Cheap local child-state gate first — a 409 here avoids N+1 GitHub calls
-    # in _bulk_complete_collect_issues. Silently passes when no children exist,
-    # so collect_issues still raises its own 400 for the "no child sprints" case.
-    srv._bulk_complete_assert_children_completed(project_root, base_label, project=repo)
-
     all_labels, sprint_issues = srv._bulk_complete_collect_issues(repo, project_root, base_label)
 
     for lbl in all_labels:
@@ -813,51 +746,6 @@ class CompleteStepBody(BaseModel):
     confirmed: bool = True
 
 
-# Lineage members in these canonical states are superseded once the base branch
-# merges to develop: their own run didn't ship, but their work reached develop
-# via a descendant. Stored failed/cancelled canonicalize to needs_rework.
-_CASCADE_SOURCE_CANONICAL = frozenset({"needs_rework", "ready_to_merge", "partial_finished"})
-
-
-def _cascade_complete_lineage(
-    srv, repo: str, project_root: Path, base_label: str, exclude: str, ended_at: str,
-) -> tuple[list[str], list[str]]:
-    """After the BASE branch merged to develop, complete leftover lineage members.
-
-    Without this, superseded ancestors (e.g. sprint-1/1.1/1.2 after 1.3 shipped)
-    stay needs_rework forever and the reconcile sweep later rebrands them
-    ready_to_merge — the hermes-agent zombie-lineage bug.
-    """
-    cascaded: list[str] = []
-    errors: list[str] = []
-    for lbl in srv.children_of(base_label, project_root, project=repo):
-        if lbl == exclude:
-            continue
-        row = srv.db.get_sprint(lbl, project=repo)
-        if not row:
-            # plan.json-only orphans are handled by _terminalize_superseded_orphans
-            continue
-        canonical = srv.db.canonical_lifecycle(row.get("state") or "")
-        if canonical not in _CASCADE_SOURCE_CANONICAL:
-            continue
-        if srv._is_sprint_running(project_root, lbl):
-            continue
-        try:
-            srv._plan_json_set_state(
-                project_root, lbl, "completed", ended_at=ended_at, end_reason="superseded",
-            )
-        except Exception as exc:
-            errors.append(f"{lbl}: plan.json update failed: {exc}")
-        ok = srv._sprint_db_mark_merged_completed(
-            lbl, repo, ended_at=ended_at, end_reason="superseded",
-        )
-        if ok is False:
-            errors.append(f"{lbl}: DB transition to completed rejected by state machine")
-        else:
-            cascaded.append(lbl)
-    return cascaded, errors
-
-
 @router.post(
     "/api/projects/{owner}/{repo_name}/sprints/{label}/complete-step",
     deprecated=True,
@@ -942,80 +830,10 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
                 ),
             )
 
-    is_base = not srv._is_child_sprint_label(label)
+    is_base = True
     head = srv._sprint_branch_name(label)
-    if is_base:
-        base = "develop"
-        target_name = "develop"
-    else:
-        parent_label = srv._sprint_merge_parent_label(project_root, label, project=repo)
-        base = srv._sprint_branch_name(parent_label)
-        target_name = parent_label
-
-    # AC1 (issue #1934): when the immediate parent branch has been deleted (merged
-    # and pruned), _branch_has_unmerged_commits returns False for the missing base,
-    # producing a silent no-op while the child's commits remain stranded.  Walk up
-    # the lineage to find the next surviving ancestor branch and retarget there.
-    if not is_base and srv._gh_branch_exists(repo, head) and not srv._gh_branch_exists(repo, base):
-        _current = parent_label
-        _visited: set[str] = set()
-        _MAX_LINEAGE_DEPTH = 50
-        while True:
-            if _current in _visited or len(_visited) >= _MAX_LINEAGE_DEPTH:
-                raise HTTPException(
-                    409,
-                    detail=(
-                        f"Sprint lineage is self-referential or too deep (depth {len(_visited)}, "
-                        f"stopped at {_current!r}). The ancestry chain from {parent_label!r} "
-                        "did not converge to a base sprint within the allowed depth. "
-                        "Inspect and repair the sprint lineage manually."
-                    ),
-                )
-            _visited.add(_current)
-            if not srv._is_child_sprint_label(_current):
-                # _current is the base sprint label — check its branch
-                _base_sprint_br = srv._sprint_branch_name(_current)
-                if srv._gh_branch_exists(repo, _base_sprint_br):
-                    base = _base_sprint_br
-                    target_name = _current
-                else:
-                    base = "develop"
-                    target_name = "develop"
-                break
-            _grandparent = srv._sprint_merge_parent_label(project_root, _current, project=repo)
-            _gp_branch = srv._sprint_branch_name(_grandparent)
-            if srv._gh_branch_exists(repo, _gp_branch):
-                base = _gp_branch
-                target_name = _grandparent
-                break
-            _current = _grandparent
-
-    # AC2 (issue #1934): refuse the base complete-step while any child sprint
-    # still has a live branch (running or with unmerged commits).  A deleted child
-    # branch means its work already merged up; a live branch means it has not.
-    if is_base:
-        for _child_lbl in srv.children_of(label, project_root, project=repo):
-            _child_br = srv._sprint_branch_name(_child_lbl)
-            if srv._gh_branch_exists(repo, _child_br):
-                if srv._is_sprint_running(project_root, _child_lbl):
-                    raise HTTPException(
-                        409,
-                        detail=(
-                            f"Child sprint {_child_lbl} is still running — "
-                            f"complete {_child_lbl} before completing base {label}"
-                        ),
-                    )
-                _cp_lbl = srv._sprint_merge_parent_label(project_root, _child_lbl, project=repo)
-                _cp_br = srv._sprint_branch_name(_cp_lbl)
-                _eff_base = _cp_br if srv._gh_branch_exists(repo, _cp_br) else "develop"
-                if srv._branch_has_unmerged_commits(repo, _child_br, _eff_base):
-                    raise HTTPException(
-                        409,
-                        detail=(
-                            f"Child sprint {_child_lbl} has unmerged commits on "
-                            f"{_child_br} — run complete-step on {_child_lbl} first"
-                        ),
-                    )
+    base = "develop"
+    target_name = "develop"
 
     # 1) Merge this step (skip if already merged). Conflict → 409, stop & resume.
     merged = False
@@ -1075,17 +893,7 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
     if is_base:
         try:
             _labels, sprint_issues = srv._bulk_complete_collect_issues(repo, project_root, label)
-            # AC3 (issue #1934): skip tickets whose sprint label belongs to a child
-            # with a live branch (commits not yet in develop).  Defense-in-depth:
-            # AC2 normally prevents reaching here when children are unmerged.
-            _unmerged_child_labels: set[str] = {
-                cl for cl in srv.children_of(label, project_root, project=repo)
-                if srv._gh_branch_exists(repo, srv._sprint_branch_name(cl))
-            }
             for iss in sprint_issues:
-                _iss_label_names = {lbl["name"] for lbl in iss.get("labels", [])}
-                if _unmerged_child_labels & _iss_label_names:
-                    continue
                 try:
                     srv.github_client.close_issue(iss["number"], repo_name=repo, reason="completed")
                     closed_tickets.append(iss["number"])
@@ -1112,32 +920,6 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
             detail=f"merged {label} but the DB transition to completed was rejected by the "
                    f"state machine (illegal edge) — lifecycle left unchanged",
         )
-
-    # 5) Base step: the whole lineage's work is now in develop — complete the
-    # superseded ancestors/siblings too (never fail the request here; the merge
-    # already landed, so surface errors in the payload instead).
-    cascaded: list[str] = []
-    cascade_errors: list[str] = []
-    if is_base:
-        cascaded, cascade_errors = _cascade_complete_lineage(
-            srv, repo, project_root, label, exclude=label, ended_at=now,
-        )
-        if cascaded:
-            try:
-                srv._emit_dashboard_event(
-                    project=repo,
-                    type="sprint_lineage_superseded",
-                    target=label,
-                    detail={
-                        "base_label": label,
-                        "cascaded": cascaded,
-                        "end_reason": "superseded",
-                        "trigger": "complete_step",
-                    },
-                    action_id=str(uuid.uuid4()),
-                )
-            except Exception:
-                pass
 
     # The base step just shipped the lineage to develop: re-record the merge
     # baseline from it (issue #2405). Detached and best-effort.
@@ -1168,8 +950,6 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
         "merged": merged,
         "closed_summary": closed_summary,
         "closed_tickets": closed_tickets,
-        "cascaded_completed": cascaded,
-        "cascade_errors": cascade_errors,
     }
 
 

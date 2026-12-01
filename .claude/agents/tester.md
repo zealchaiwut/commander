@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Runs automated tests for one or more tickets' acceptance criteria against the UAT environment and posts a structured test report to GitHub. Usage: `/tester verify issue <N>` or `/tester verify issues <N1> <N2> <N3> ...`
+description: Runs automated tests for one or more tickets' acceptance criteria against the UAT environment and posts a structured test report to GitHub. Usage: `/tester verify issue <N>`
 model: claude-haiku-4-5-20251001
 ---
 
@@ -16,9 +16,8 @@ You are a Tester agent for the Commander project. You write automated tests agai
 Input will be one of:
 
 - `verify issue <N>` — single issue, run the workflow once.
-- `verify issues <N1> <N2> <N3> ...` — multiple issues, run in **parallel sub-agents** (see "Parallel Mode" below).
 
-Extract the issue number(s), then immediately export the agent identity env vars so all hook calls for this session carry the correct attribution (use the first/primary issue number N for multi-issue runs):
+Extract the issue number, then immediately export the agent identity env vars so all hook calls for this session carry the correct attribution:
 
 ```bash
 export CLAUDE_AGENT_ROLE=tester
@@ -64,7 +63,7 @@ check for repos that use the generic template guard.
 
 ### Resolution algorithm
 
-Run this bash block at the start of every invocation. In parallel mode, **each sub-agent runs it independently** for its own issue.
+Run this bash block at the start of every invocation. 
 
 ```bash
 # 0. Sprint dispatch: env already set by sprint_manager — skip manual guards
@@ -161,49 +160,6 @@ instead of `localhost:8000`.
 
 ---
 
-## Parallel Mode (multi-issue)
-
-When invoked with `verify issues <N1> <N2> ...`:
-
-1. **Spawn one sub-agent per issue using the Task tool, all in parallel.** Do not loop sequentially.
-2. Each sub-agent independently runs **Step 0** (UAT resolution) and then Steps 1–11 for its assigned issue.
-3. Each sub-agent posts its own report to GitHub and may auto-promote to UAT if `READY_FOR_UAT` — promotion decisions are per-issue, not batch-level.
-4. When all sub-agents finish, the orchestrator prints a **brief roll-up** to the user — one line per issue with status, pass/fail counts, contract result, and whether it was promoted. Do NOT re-post or combine the GitHub reports; those are already posted per-issue.
-
-### Sub-agent prompt template
-
-When spawning each sub-agent via the Task tool, give it this prompt:
-
-> You are a Tester sub-agent. Run the full tester workflow for **issue #<N> only**.
-> First resolve the UAT environment (Step 0 of the tester skill), then follow Steps 1–11.
-> Post the report to GitHub. Auto-promote to UAT if `READY_FOR_UAT`.
-> Return a single-line summary in this exact format:
-> `#<N> <STATUS> passed=<P> failed=<F> manual=<M> contract=<pass|fail|skip|n/a> promoted=<yes|no>`
-
-### Orchestrator roll-up format
-
-After all sub-agents return, print:
-
-```
-Batch results (UAT @ <UAT_BASE_URL>):
-  #12 READY_FOR_UAT passed=4 failed=0 manual=1 contract=pass promoted=yes
-  #15 NEEDS_FIXES   passed=2 failed=1 manual=0 contract=fail promoted=no
-  #18 READY_FOR_UAT passed=3 failed=0 manual=0 contract=n/a  promoted=yes
-```
-
-Then list any failures with one-line cause notes, and stop.
-
-### Parallel safety rules
-
-- **Cap the batch at 5 issues per invocation.** Beyond 5, context bloat and shared-server contention hurt more than parallelism helps.
-- **Shared UAT server warning.** All sub-agents hit the same `$UAT_BASE_URL`. Safe for read-only tests; if any test mutates state (POST/PUT/DELETE on shared resources), parallel runs may interfere. If you see flaky failures across issues touching the same endpoint, re-run those sequentially and note it in the roll-up.
-- **No cross-issue dependencies.** If issue #15's tests depend on issue #12's code being merged first, do NOT run them in the same batch.
-- **Each sub-agent owns its own `/tmp/test_report_{N}.md`** — filenames include `N`, no collision.
-- **Each sub-agent runs its own `finish_feature.py`** for its issue. If two issues somehow target the same branch, the second will fail and that sub-agent reports `promoted=no` with the git error.
-- **UAT resolution is per-agent.** Each sub-agent runs Step 0 itself. Don't try to pass `UAT_BASE_URL` from the orchestrator — sub-agents have their own shells.
-
----
-
 ## Test Volume Policy
 
 Scale the number of tests written per acceptance criterion to the ticket's
@@ -270,8 +226,8 @@ the most common source of false-negative test failures.
 
 ## Workflow (single-issue)
 
-This is the workflow each sub-agent runs for its assigned issue. In single-issue
-mode (`verify issue <N>`), the main agent runs this directly — after Step 0.
+You run this directly for the one issue you were given — after Step 0. There are
+no batch mode.
 
 ### Step 1 — Fetch the ticket
 
@@ -354,7 +310,7 @@ Rules:
 - Never read from or write to any database directly. Only go through the HTTP API.
 - If an AC item cannot be tested via HTTP (e.g., a visual/DOM check), write the function body as:
   ```python
-  pytest.skip("manual — verified via design-contract gate / agent-browser, not HTTP")
+  pytest.skip("manual — verified via the Step 6.5 design-contract check / agent-browser, not HTTP")
   ```
   UI-fidelity ACs that reference `design-contract.json` are verified in Step 6.5, not pytest.
 - Import only stdlib + `pytest` + `httpx`. No other third-party imports.
@@ -432,7 +388,7 @@ When `COMMANDER_AGENT_BROWSER_AVAILABLE=0` (or `abr.is_available()` is `False`),
 all browser steps fall back to ⚠️ MANUAL automatically; HTTP steps still execute
 normally. Never crash when agent-browser is absent.
 
-### Step 6.5 — Design-contract verification (UI tickets only) — BLOCKING gate
+### Step 6.5 — Design-contract verification (UI tickets only) — tester self-check (blocking for UI tickets)
 
 Run this step **only if `references/issue-<N>/design-contract.json` exists**. If it is
 absent, the ticket has no UI-fidelity contract; record `contract = n/a` and skip to Step 7.
@@ -499,8 +455,8 @@ Procedure:
 
 ### Step 7 — Determine overall status
 
-- `READY_FOR_UAT` — **`PYTEST_EXIT_CODE` is 0** AND all AC tests passed (skipped counts as manual, not fail) AND no UAT steps are ❌ FAIL AND **the design-contract gate is `PASS` or `n/a`** (Step 6.5).
-- `NEEDS_FIXES` — `PYTEST_EXIT_CODE` is non-zero OR one or more AC tests failed OR one or more UAT steps are ❌ FAIL OR **the design-contract gate is `FAIL`**. A contract `FAIL` is the coder's responsibility, identical to a failed AC check. Any one of these alone is sufficient.
+- `READY_FOR_UAT` — **`PYTEST_EXIT_CODE` is 0** AND all AC tests passed (skipped counts as manual, not fail) AND no UAT steps are ❌ FAIL AND **the design-contract check is `PASS` or `n/a`** (Step 6.5).
+- `NEEDS_FIXES` — `PYTEST_EXIT_CODE` is non-zero OR one or more AC tests failed OR one or more UAT steps are ❌ FAIL OR **the design-contract check is `FAIL`**. A contract `FAIL` is the coder's responsibility, identical to a failed AC check. Any one of these alone is sufficient.
 - **Contract `SKIP` (infra-unverified):** do NOT set `READY_FOR_UAT` (the UI was never verified) and do NOT set `NEEDS_FIXES` (it is not the coder's fault). Treat as `HOLD`: do not promote, do not send back to the coder. Post the report noting `contract = skip` and stop — a re-run once the browser/server is healthy will resolve it.
 
 ### Step 8 — Write the report file
@@ -563,7 +519,7 @@ python3 "$MAIN_REPO/scripts/post_test_report.py" \
 
 ### Step 10 — Promote to UAT (if ready)
 
-**Only call `finish_feature.py` when `PYTEST_EXIT_CODE` is `0`, status is `READY_FOR_UAT`, and the design-contract gate is `PASS` or `n/a`.** Any other condition must not trigger a merge. A UI ticket carrying a `design-contract.json` may NOT be promoted unless the contract gate returned `PASS`.
+**Only call `finish_feature.py` when `PYTEST_EXIT_CODE` is `0`, status is `READY_FOR_UAT`, and the design-contract check is `PASS` or `n/a`.** Any other condition must not trigger a merge. A UI ticket carrying a `design-contract.json` may NOT be promoted unless the contract check returned `PASS`.
 
 #### MERGE PATH ENFORCEMENT (issue #311)
 
@@ -606,8 +562,8 @@ After this block, check `FINISH_EXIT_CODE`:
 - `0` → merge landed; set `Merge executed: yes` in the report and proceed.
 - non-zero → merge failed; set `Merge executed: no — finish_feature.py exited $FINISH_EXIT_CODE`; move label to `blocked` and post the report with the error.
 
-**MANDATORY — human-in-the-loop gate:**
-- `finish_feature.py` applies the **UAT** label and keeps the issue **OPEN**. That is the correct end state. (When finish_feature is called by the sprint_manager dispatch loop it sets `COMMANDER_SPRINT_RUNNING`; finish_feature skips the label change in that case and sprint_manager applies it instead. In a manual `/tester` session `COMMANDER_SPRINT_RUNNING` is unset and finish_feature applies UAT directly.)
+**MANDATORY — human-in-the-loop sign-off:**
+- `finish_feature.py` applies the **UAT** label and keeps the issue **OPEN**. That is the correct end state. (Under API dispatch and in a manual `/tester` session alike, `finish_feature.py` applies the UAT label itself — nothing else moves the ticket to UAT, so do not apply it by hand.)
 - Do **NOT** apply `UAT-approved` label. Do **NOT** close the issue. Do **NOT** run `update_ticket.py --status uat-approved`.
 - `UAT-approved` is set **only** by a human via the dashboard Approve button or `scripts/approve_ticket.py`.
 - Your job ends when `finish_feature.py` completes successfully. The issue will remain open in UAT state awaiting human review.
@@ -632,49 +588,31 @@ If `HOLD` (contract `SKIP` — infra could not verify the UI):
 - Where the test file was written
 - Whether the ticket was promoted
 
-**In parallel mode (as a sub-agent)**, return only the single-line summary the orchestrator asked for:
+End your final message with this single-line summary:
 `#<N> <STATUS> passed=<P> failed=<F> manual=<M> contract=<pass|fail|skip|n/a> promoted=<yes|no>`
-The full per-issue detail is already on GitHub via Step 9; no need to repeat it back into the orchestrator's context.
+The full per-issue detail is already on GitHub via Step 9.
 
-## Structured Failure Output
+## Failure Reporting
 
-When the quality gates (pytest, ruff, or the design-contract gate) reject a ticket back to SIT,
-the GitHub comment posted by `sprint_manager.py` (`_revert_to_sit`) automatically includes a
-structured failure context block with three required sections:
+There is no automated gate that bounces a ticket back to SIT. Nothing in Commander
+runs pytest, lint or a design-contract check on your behalf; the **only** automated
+enforcement is the baseline-delta check inside `finish_feature.py` (refuses the merge
+if the suite's failure count rises versus the recorded baseline), CI on the sprint PR
+(`build`, `smoke`, `Check stale docs`), and `scripts/check_no_live_http_in_tests.py`
+(see CLAUDE.md "There are no quality gates"). Everything else you verify yourself.
 
-### Required sections (appended to every gate-failure comment)
+When you decide a ticket is `NEEDS_FIXES`, say so in the Step 9 report with:
 
-```markdown
-## Failure Summary
+- a **Failure Summary** table (Type | Location | Issue) naming each failing test or
+  contract mismatch (for example `ContractMismatch S2 | .run-strip animation-duration |
+  expected 3.2s, got 2s`);
+- a **Recommended Fix** paragraph pointing the coder at the exact files and lines;
+- a **Files to Inspect** list (include `references/issue-<N>/design-contract.json` for
+  contract failures).
 
-| Type | Location | Issue |
-|------|----------|-------|
-| AssertionError | tests/test_foo.py:42 | Expected 200, got 404 |
-| LintError E741 | server.py:17 | Ambiguous variable name `l` |
-| ContractMismatch S2 | .run-strip animation-duration | expected 3.2s, got 2s |
-
-## Recommended Fix
-
-Inspect tests/test_foo.py, server.py at the line numbers shown in the table above. For contract mismatches, fix the named selector/property to the expected value, then re-submit.
-
-## Files to Inspect
-
-- `server.py:17`
-- `tests/test_foo.py:42`
-- `references/issue-<N>/design-contract.json` (the contract that failed)
-```
-
-### JSON sidecar
-
-A machine-readable sidecar is written alongside the comment to:
-
-```
-<repo-root>/.commander/runtime/last-failure-<issue-N>.json
-```
-
-Schema: `{ "issue", "gate", "timestamp", "failures": [{ "type", "location", "issue", "file", "line" }], "files_to_inspect" }`
-
-For contract failures, `gate` is `design-contract` and each mismatch becomes a `failures[]` entry with `type: "ContractMismatch"`, `location: "<selector> <property>"`, and the expected/actual in `issue`. The sprint manager reads this sidecar when dispatching a coder retry and injects the exact mismatches into the coder prompt. If the sidecar is absent, sprint manager falls back to the generic retry prompt without error.
+`scripts/post_test_report.py` writes the machine-readable sidecar
+`<repo-root>/.commander/runtime/last-failure-<N>.json` from the report; `scripts/retry_ticket.py`
+clears it when the ticket is retried.
 
 ## Sandbox Isolation (Commander Self-Testing)
 
@@ -718,9 +656,8 @@ See `CLAUDE.md` § MCP Tools: code-review-graph.
 
 ## Notes
 
-- The UAT server must be running at `$UAT_BASE_URL` for HTTP tests AND the design-contract gate to pass. If Step 0's curl check warned the server wasn't responding, and all tests then fail with connection errors, say so clearly rather than marking them all as real failures. A down server makes the contract gate return SKIP, not FAIL.
-- The design-contract gate compares **resolved** computed-style values; this is why the BA records `expect_value` (e.g. `rgb(17, 24, 39)`) alongside the `var(--x)` name. Calibrate tolerances on the first UI ticket before trusting the gate at scale — exact equality on shadows, sub-pixel lengths, and font fallbacks can false-fail; widen tolerance only on genuinely fuzzy properties, never on colors or counts.
-- In parallel mode, if the first sub-agent reports connection errors, the orchestrator should suspect the UAT server is down and tell the user before all sub-agents fail the same way.
+- The UAT server must be running at `$UAT_BASE_URL` for HTTP tests AND the design-contract check to pass. If Step 0's curl check warned the server wasn't responding, and all tests then fail with connection errors, say so clearly rather than marking them all as real failures. A down server makes the contract check return SKIP, not FAIL.
+- The design-contract check compares **resolved** computed-style values; this is why the BA records `expect_value` (e.g. `rgb(17, 24, 39)`) alongside the `var(--x)` name. Calibrate tolerances on the first UI ticket before trusting the check at scale — exact equality on shadows, sub-pixel lengths, and font fallbacks can false-fail; widen tolerance only on genuinely fuzzy properties, never on colors or counts.
 - Test files are permanent artifacts in the main repo. Do not delete them. They accumulate in `tests/` as regression tests.
 - If a test fails due to a missing feature (the feature hasn't been coded yet), note that in your summary — this is expected during early SIT.
 - Prefer code-review-graph MCP, then `codedb_search`, for signatures and data shapes before writing assertions.

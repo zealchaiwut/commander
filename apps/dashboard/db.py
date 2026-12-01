@@ -263,6 +263,25 @@ def get_conn() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+# ── Schema authority ──────────────────────────────────────────────────────────
+# `init_db()` is the SINGLE authority for the SQLite schema (issue #2399):
+# idempotent CREATE TABLE IF NOT EXISTS plus additive, best-effort ALTERs that
+# upgrade databases from older releases in place. There are no numbered
+# migrations and no Alembic for SQLite. After init_db() succeeds the schema
+# level is stamped into `PRAGMA user_version` so it can be read with
+# `get_schema_version()` (or `sqlite3 <db> 'PRAGMA user_version'`).
+# Bump SCHEMA_VERSION whenever init_db() gains a new table/column/index.
+SCHEMA_VERSION = 1
+
+
+def get_schema_version(conn: "sqlite3.Connection | None" = None) -> int:
+    """Return the schema level recorded in the DB (0 = never stamped)."""
+    if conn is not None:
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    with get_conn() as c:
+        return int(c.execute("PRAGMA user_version").fetchone()[0])
+
+
 def init_db():
     # Integrity guard: detect corruption before DDL so we never silently
     # 500-loop on a truncated/corrupt DB (issue #1901).
@@ -389,6 +408,9 @@ def init_db():
         _create_advisor_look_ahead_table(conn)
         _create_advisor_dismissed_table(conn)
         conn.commit()
+        # Stamp the schema level (never downgrade a DB written by a newer build).
+        if get_schema_version(conn) < SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
 
 
 def _create_ticket_status_table(conn: sqlite3.Connection) -> None:
@@ -1775,9 +1797,8 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
     One row per dispatched agent. `started_at`/`finished_at` are ISO-8601 UTC
     strings; `duration_seconds` is the wall-clock duration of the run. Kept in
     its own helper so the recorder can ensure the table exists without running
-    the full init_db() migration. Mirrors the Alembic migration
-    0009_add_agent_runs so the schema is identical on SQLite and Postgres.
-    `risk_tier` and `model_used` added by issue #790 (alembic 0010).
+    the full init_db() migration.
+    `risk_tier` and `model_used` added by issue #790.
     `attempt_kind` added by issue #787 (initial/fix_round/hang_continue).
     `session_id` added by issue #2246 (manual-run recorder).
     """

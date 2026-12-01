@@ -536,27 +536,23 @@ def main():
 
     sys.stdout.write(str(f"✅  Merged {branch} into {target}") + "\n")
     sys.stdout.write(str("    Feature branch deleted locally and on origin") + "\n")
-    # Signal to sprint_manager that merge succeeded; label transitions are
-    # handled exclusively by sprint_manager via state_machine.transition().
+    # Signal to dispatch_runner that the merge succeeded.
     sys.stdout.write(str(f"FINISH_FEATURE_OUTCOME merged sha={merge_sha} branch={branch}") + "\n")
 
-    # Manual /tester path: apply UAT label here.
-    # When sprint_manager dispatches finish_feature it sets COMMANDER_SPRINT_RUNNING
-    # and handles the UAT transition itself — skip to avoid double-transition.
-    _apply_uat_if_manual(args.issue, args.repo)
+    # finish_feature is the single owner of the SIT -> UAT transition, for both a
+    # manual /tester run and API dispatch (dispatch_runner only verifies it).
+    _apply_uat(args.issue, args.repo)
 
 
-def _apply_uat_if_manual(issue_num: int, repo) -> None:
-    """Transition ticket to UAT unless the dispatch path owns the transition.
+def _apply_uat(issue_num: int, repo) -> None:
+    """Transition the ticket to UAT after a successful merge.
 
-    sprint_manager sets COMMANDER_SPRINT_RUNNING when it calls this script;
-    a non-empty value means the dispatch path will handle the UAT label.
-    When unset (manual /tester run), we apply it here so the ticket is not
-    stuck on SIT forever.
+    This is the only place the UAT label is applied: the tester prompt tells the
+    agent not to touch labels, and dispatch_runner only verifies the result
+    (ticket_verify.ticket_advanced). The old env-var skip keyed on
+    COMMANDER_SPRINT_RUNNING, which nothing sets since the orchestrator was
+    deleted (issue #2411). transition() is a no-op if already in UAT.
     """
-    if os.environ.get("COMMANDER_SPRINT_RUNNING", "").strip():
-        return
-
     try:
         from services.sprint_manager.state_machine import TicketState, transition
         transition(issue_num, TicketState.UAT, actor="finish_feature", repo=repo)

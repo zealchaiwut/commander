@@ -828,7 +828,7 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
             log_path = _find_latest_sprint_log(log_dir, sprint_label)
             if log_path:
                 break
-            # API dispatch may have no orchestrator log — don't wait the full
+            # API dispatch writes no sprint-run log — don't wait the full
             # 2s if a dispatch JSON is already active (#2355).
             if list_dispatch_runs(project_root, sprint_label=sprint_label, repo=project):
                 break
@@ -888,7 +888,7 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
             )
             dispatch_active = bool(d_runs)
 
-            # ── Tail orchestrator/dispatch log ────────────────────────────────
+            # ── Tail sprint-run log (if present) ────────────────────────────────
             if log_path:
                 try:
                     file_size = log_path.stat().st_size

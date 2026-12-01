@@ -39,7 +39,7 @@ def _setup(monkeypatch, push_results):
     monkeypatch.setattr(ff, "find_branch", lambda n: "feature/9-x")
     monkeypatch.setattr(ff, "_baseline_check_or_exit", lambda *a, **k: None)
     monkeypatch.setattr(ff, "_record_merge_accuracy", lambda *a, **k: None)
-    monkeypatch.setattr(ff, "_apply_uat_if_manual", lambda *a, **k: None)
+    monkeypatch.setattr(ff, "_apply_uat", lambda *a, **k: None)
     monkeypatch.setattr(ff.subprocess, "run", lambda *a, **k: _R())
     monkeypatch.setattr(ff.sprint_branch, "detect_sprint_branch_for_issue", lambda *a, **k: None)
     comments = []

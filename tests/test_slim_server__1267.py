@@ -1,32 +1,36 @@
 """Tests for issue #1267: Slim server.py to thin app factory (runs against UAT)"""
-import os
 from pathlib import Path
 
+import sys
 import pytest
-import httpx
 
 
 # Resolved from UAT .env at runtime; see tester skill Step 0.
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
 
-REPO_ROOT = Path(__file__).parent.parent.parent
+REPO_ROOT = Path(__file__).parent.parent
+
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # --- Acceptance Criteria ---
 
 def test_slim_server__line_count_under_400():
     """AC: server.py is under 400 lines (blank lines and comments included)"""
-    server_py = REPO_ROOT / "tester" / "apps" / "dashboard" / "server.py"
+    server_py = REPO_ROOT / "apps" / "dashboard" / "server.py"
     assert server_py.exists(), f"server.py not found at {server_py}"
 
     with open(server_py) as f:
@@ -38,7 +42,7 @@ def test_slim_server__line_count_under_400():
 
 def test_slim_server__no_route_handler_decorators():
     """AC: server.py contains no route handler implementations — only app factory, middleware, and include_router calls"""
-    server_py = REPO_ROOT / "tester" / "apps" / "dashboard" / "server.py"
+    server_py = REPO_ROOT / "apps" / "dashboard" / "server.py"
 
     with open(server_py) as f:
         content = f.read()
@@ -73,8 +77,8 @@ def test_slim_server__no_route_handler_decorators():
 
 def test_slim_server__code_moved_not_duplicated():
     """AC: All code deleted from server.py has been moved (not duplicated) into router/module files"""
-    server_py = REPO_ROOT / "tester" / "apps" / "dashboard" / "server.py"
-    startup_py = REPO_ROOT / "tester" / "apps" / "dashboard" / "startup.py"
+    server_py = REPO_ROOT / "apps" / "dashboard" / "server.py"
+    startup_py = REPO_ROOT / "apps" / "dashboard" / "startup.py"
 
     # Both files should exist
     assert server_py.exists(), f"server.py not found at {server_py}"

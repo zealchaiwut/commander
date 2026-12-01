@@ -143,7 +143,12 @@ def _changed_files_vs_target(branch: str, target: str) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
-def _run_suite_on_branch(branch: str, timeout_seconds: int, pytest_args_str: str | None = None) -> tuple[str, bool]:
+def _run_suite_on_branch(
+    branch: str,
+    timeout_seconds: int,
+    pytest_args_str: str | None = None,
+    explicit_args: list[str] | None = None,
+) -> tuple[str, bool]:
     """Run pytest against origin/<branch> in a throwaway worktree.
 
     A worktree is used rather than a checkout because finish_feature deliberately
@@ -161,7 +166,8 @@ def _run_suite_on_branch(branch: str, timeout_seconds: int, pytest_args_str: str
 
     # Default excludes live_http tests so baseline counts are stable across runs (#2339).
     # Use shlex.split so quoted expressions like -m "not live_http" parse correctly.
-    pytest_args = shlex.split(
+    # `explicit_args` (flake re-run, #2405) bypasses all scope resolution.
+    pytest_args = explicit_args or shlex.split(
         os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
         or pytest_args_str
         or 'tests/ -q -m "not live_http"'
@@ -246,6 +252,28 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
             f"re-record the baseline with the same scope.\n"
         )
 
+    # Staleness (#2405): a baseline far behind the target mixes unrelated drift
+    # into the comparison. Warn by default; COMMANDER_BASELINE_STALE_MODE=refuse
+    # turns it into a refusal.
+    if baseline is not None:
+        from services.sprint_manager.merge_baseline import baseline_staleness, staleness_mode
+
+        stale = baseline_staleness(baseline, target)
+        if stale.stale:
+            if staleness_mode() == "refuse":
+                msg = (
+                    f"⛔ **Baseline-delta check refused: stale baseline** — {stale.message}.\n\n"
+                    "Re-record with `scripts/record_test_baseline.py --worktree`, or pass "
+                    "`--override-baseline`."
+                )
+                sys.stderr.write(msg + "\n")
+                _post_comment(issue_num, msg, repo)
+                if not override:
+                    sys.exit(1)
+                _record_override(issue_num, "stale baseline", repo)
+            else:
+                sys.stderr.write(f"WARNING: stale baseline — {stale.message}.\n")
+
     sys.stdout.write(f"Running suite on origin/{branch} for baseline-delta check…\n")
     output, timed_out = _run_suite_on_branch(branch, timeout_seconds, branch_args)
 
@@ -280,6 +308,39 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
         passed_now=passed,
         collection_error=collection_failed(output),
     )
+
+    if not check.allowed and check.new_failing_tests and passed + failed > 0:
+        # Flake retry (#2405): re-run only the newly failing IDs once; an ID that
+        # passes on retry is a flake and does not count. Only IDs that fail again do.
+        from services.sprint_manager.merge_baseline import (
+            MAX_RETRY_IDS,
+            flaky_ids_after_rerun,
+            new_failure_candidates,
+        )
+
+        candidates = new_failure_candidates(parse_failed_test_ids(output), baseline)
+        if 0 < len(candidates) <= MAX_RETRY_IDS:
+            sys.stdout.write(
+                f"Re-running {len(candidates)} newly failing test(s) once to rule out flakes…\n"
+            )
+            rerun_out, rerun_timed_out = _run_suite_on_branch(
+                branch, timeout_seconds, None, ["-q", "-p", "no:cacheprovider", *candidates],
+            )
+            flaky = [] if rerun_timed_out else flaky_ids_after_rerun(candidates, rerun_out)
+            if flaky:
+                sys.stdout.write(
+                    f"{len(flaky)} test(s) passed on retry and are treated as flaky:\n"
+                    + "".join(f"  - {t}\n" for t in flaky)
+                )
+                flaky_set = set(flaky)
+                check = check_against_baseline(
+                    failed_now=max(failed - len(flaky), 0),
+                    failing_test_ids_now=[i for i in parse_failed_test_ids(output) if i not in flaky_set],
+                    baseline=baseline,
+                    changed_files=changed or None,
+                    passed_now=passed + len(flaky),
+                    collection_error=collection_failed(output),
+                )
 
     if check.allowed:
         sys.stdout.write(check.summary() + "\n")

@@ -49,7 +49,9 @@ non-HTTP flake in the remaining suite that should be investigated separately.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,6 +127,10 @@ class Baseline:
     # The pytest scope this baseline was measured with. The per-merge run must
     # use the same scope or the two numbers are not comparable (issue #2331).
     pytest_args: str = ""
+    # Full commit SHA the baseline was measured at (issue #2405). `recorded_from_ref`
+    # is often a branch name, which always resolves to the *current* tip and so
+    # cannot show staleness; the SHA can.
+    recorded_from_sha: str = ""
 
     @property
     def collected(self) -> int:
@@ -141,6 +147,7 @@ class Baseline:
             "recorded_at": self.recorded_at,
             "recorded_from_ref": self.recorded_from_ref,
             "pytest_args": self.pytest_args,
+            "recorded_from_sha": self.recorded_from_sha,
         }
 
     @classmethod
@@ -154,6 +161,7 @@ class Baseline:
             recorded_at=data.get("recorded_at", ""),
             recorded_from_ref=data.get("recorded_from_ref", ""),
             pytest_args=data.get("pytest_args", ""),
+            recorded_from_sha=data.get("recorded_from_sha", ""),
         )
 
 
@@ -338,3 +346,155 @@ def check_against_baseline(
         failed_now=failed_now,
         failed_baseline=baseline.failed,
     )
+
+
+# --- Flake retry (issue #2405) ---------------------------------------------
+
+# Above this many candidate IDs a re-run is not a flake check, it is a second
+# full-suite run; a failure set that large is a real regression.
+MAX_RETRY_IDS = 300
+
+
+def new_failure_candidates(
+    failing_ids: Iterable[str], baseline: Optional[Baseline]
+) -> list[str]:
+    """IDs that would count against the merge: failing now and not in the baseline.
+
+    A baseline without recorded IDs (count-only) cannot say which are new, so
+    every failing ID is a candidate.
+    """
+    ids = sorted(set(failing_ids or []))
+    baseline_ids = set(baseline.failed_test_ids or []) if baseline else set()
+    return [i for i in ids if i not in baseline_ids] if baseline_ids else ids
+
+
+def parse_rerun_failures(output: str) -> set[str]:
+    """IDs that failed again in a re-run (FAILED or ERROR lines)."""
+    failed = set(parse_failed_test_ids(output))
+    failed |= {
+        m.group(1)
+        for m in re.finditer(r"^ERROR\s+(\S+?)(?:\s+-\s+.*)?$", output or "", re.MULTILINE)
+        if "::" in m.group(1)
+    }
+    return failed
+
+
+def flaky_ids_after_rerun(candidates: Iterable[str], rerun_output: str) -> list[str]:
+    """Candidates that did NOT fail again — they passed on retry, so are flakes.
+
+    An ID is only called flaky when the re-run produced evidence it ran: if the
+    output holds no pass/fail summary at all (worktree failure, timeout), nothing
+    is forgiven.
+    """
+    cands = sorted(set(candidates))
+    if not re.search(r"\b\d+\s+(passed|failed)\b", rerun_output or ""):
+        return []
+    again = parse_rerun_failures(rerun_output)
+    return [c for c in cands if c not in again]
+
+
+# --- Staleness (issue #2405) -------------------------------------------------
+
+DEFAULT_MAX_COMMITS_BEHIND = 50
+
+
+@dataclass
+class Staleness:
+    stale: bool
+    message: str = ""
+    commits_behind: int = -1
+
+
+def _git(args: list[str]) -> tuple[bool, str]:
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    return r.returncode == 0, r.stdout.strip()
+
+
+def baseline_staleness(
+    baseline: Baseline,
+    target: str,
+    *,
+    max_commits: Optional[int] = None,
+    run=None,
+) -> Staleness:
+    """Is the baseline too old to compare against `target`?
+
+    Stale when the recorded commit is not an ancestor of the target, or the
+    target has moved more than `max_commits` commits past it. `run` takes a git
+    argv (without "git") and returns (ok, stdout); injectable for tests.
+    """
+    run = run or _git
+    if max_commits is None:
+        try:
+            max_commits = int(
+                os.environ.get("COMMANDER_BASELINE_MAX_COMMITS_BEHIND", DEFAULT_MAX_COMMITS_BEHIND)
+            )
+        except ValueError:
+            max_commits = DEFAULT_MAX_COMMITS_BEHIND
+    ref = baseline.recorded_from_sha or baseline.recorded_from_ref
+    if not ref:
+        return Staleness(True, "baseline records no source ref, so its age cannot be checked")
+
+    tgt = f"origin/{target}"
+    ok, _ = run(["rev-parse", "--verify", "--quiet", tgt])
+    if not ok:
+        tgt = target
+    ok, _ = run(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+    if not ok:
+        return Staleness(
+            True, f"baseline ref {ref!r} is not present in this clone, so its age cannot be checked"
+        )
+    ok, _ = run(["merge-base", "--is-ancestor", ref, tgt])
+    if not ok:
+        return Staleness(
+            True, f"baseline ref {ref!r} is not an ancestor of {target} — it was measured on a different line of history"
+        )
+    ok, out = run(["rev-list", "--count", f"{ref}..{tgt}"])
+    behind = int(out) if ok and out.isdigit() else -1
+    if behind > max_commits:
+        return Staleness(
+            True,
+            f"baseline is {behind} commits older than {target} (limit {max_commits}) — re-record it",
+            behind,
+        )
+    return Staleness(False, "", behind)
+
+
+def staleness_mode() -> str:
+    """'warn' (default) or 'refuse', from COMMANDER_BASELINE_STALE_MODE."""
+    v = os.environ.get("COMMANDER_BASELINE_STALE_MODE", "warn").strip().lower()
+    return "refuse" if v == "refuse" else "warn"
+
+
+# --- Regeneration after a sprint merge (issue #2405) -------------------------
+
+def regenerate_baseline_after_sprint_merge(
+    repo: str,
+    project_root: Path,
+    *,
+    popen=subprocess.Popen,
+) -> bool:
+    """Kick off a detached re-record of the baseline from develop.
+
+    Called after a sprint base branch merges into develop, so the baseline tracks
+    develop instead of aging until the staleness check trips. Recording takes as
+    long as the suite, so it runs detached and never blocks or fails the merge.
+    Measures in a throwaway worktree (`--worktree`), so the result is clean.
+    Opt out with COMMANDER_BASELINE_AUTO_RECORD=0. Returns True when launched.
+    """
+    if os.environ.get("COMMANDER_BASELINE_AUTO_RECORD", "1").strip() in ("0", "false", "no"):
+        return False
+    import sys
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "record_test_baseline.py"
+    try:
+        popen(
+            [sys.executable, str(script), "--repo", repo, "--ref", "develop",
+             "--repo-root", str(project_root), "--worktree", "--timeout", "1800"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except Exception:
+        return False

@@ -190,9 +190,10 @@ class TestLocalBackup:
 
 class TestWalHardening:
     def test_wal_mode_is_active(self, tmp_path, monkeypatch):
-        """get_conn sets journal_mode=WAL; PRAGMA journal_mode returns 'wal'."""
+        """init_db sets journal_mode=WAL once (#2400); it persists in the file."""
         db_path = tmp_path / "wal_test.db"
         monkeypatch.setattr(db, "DB_PATH", db_path)
+        db.init_db()
         with db.get_conn() as conn:
             mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert mode == "wal"

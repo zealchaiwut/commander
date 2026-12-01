@@ -37,6 +37,16 @@ if [ ! -f "$VENV/bin/uvicorn" ]; then
     exit 1
 fi
 
+# Fail fast on Python < 3.12 (issue #2402).
+if ! "$VENV/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+    echo "ERROR: Commander requires Python 3.12 or newer; $VENV is $("$VENV/bin/python" -V 2>&1)."
+    echo "       Recreate it: rm -rf $VENV && python3.12 -m venv $VENV && scripts/sync_deps.sh"
+    exit 1
+fi
+
+# Dependencies are NOT installed here. After changing requirements.txt or
+# constraints.txt, run scripts/sync_deps.sh as an explicit deploy step.
+
 # Check if already running
 if [ -f "$PID_FILE" ]; then
     OLD_PID=$(cat "$PID_FILE")
@@ -76,10 +86,6 @@ done
 if ! command -v claude >/dev/null 2>&1; then
     echo "WARNING: claude CLI not found in PATH — sprint dispatch will be blocked."
 fi
-
-# ── Sync pip requirements ─────────────────────────────────────────────────────
-echo "Syncing pip requirements…"
-"$VENV/bin/pip" install --quiet -r "$REPO_ROOT/requirements.txt"
 
 # ── Refuse to start when the port is already held ────────────────────────────
 # An orphaned uvicorn worker (PPID 1) can keep the port after its parent dies;

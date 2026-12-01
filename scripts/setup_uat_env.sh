@@ -60,16 +60,16 @@ else
     else
         echo "[3/6] Creating Python venv at $VENV_DIR …"
     fi
-    if ! python3.12 -m venv "$VENV_DIR" 2>/dev/null && ! python3 -m venv "$VENV_DIR" 2>/dev/null; then
+    if ! python3.12 -m venv "$VENV_DIR" 2>/dev/null; then
         echo "ERROR: Failed to create Python venv at $VENV_DIR." >&2
-        echo "       Ensure python3.12 or python3 is available and try again." >&2
+        echo "       Ensure python3.12 is available and try again." >&2
         exit 1
     fi
 fi
 
 echo "      Installing/upgrading requirements …"
 "$VENV_DIR/bin/pip" install --quiet --upgrade pip
-"$VENV_DIR/bin/pip" install --quiet -r "$UAT_DIR/requirements.txt"
+"$VENV_DIR/bin/pip" install --quiet -r "$UAT_DIR/requirements.txt" -r "$UAT_DIR/requirements-dev.txt" -c "$UAT_DIR/constraints.txt"
 
 # ── 4. Write .env ─────────────────────────────────────────────────────────────
 ENV_FILE="$UAT_DASHBOARD/.env"

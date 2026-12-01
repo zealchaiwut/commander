@@ -91,7 +91,7 @@ def main() -> None:
     venv_python = commander_dir / "venv/bin/python3"
     if not venv_python.exists():
         print(f"ERROR: venv not found at {venv_python}", file=sys.stderr)
-        print("  Create it with: python3.12 -m venv venv && venv/bin/pip install -r requirements.txt", file=sys.stderr)
+        print("  Create it with: python3.12 -m venv venv && venv/bin/pip install -r requirements.txt -c constraints.txt", file=sys.stderr)
         sys.exit(1)
 
     global_claude_dir = Path.home() / ".claude"

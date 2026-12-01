@@ -1,0 +1,10 @@
+# Dev / test / lint / browser tooling. Includes the runtime requirements.
+# Install: pip install -r requirements-dev.txt -c constraints.txt
+-r requirements.txt
+pytest>=8.0
+pytest-asyncio>=0.23
+pytest-timeout>=2.3
+pytest-xdist>=3.5
+ruff>=0.4
+selenium==4.27.1
+webdriver-manager==4.0.2

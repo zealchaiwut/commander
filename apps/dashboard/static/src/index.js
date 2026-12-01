@@ -190,14 +190,32 @@ root.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 globalThis.startDevReportAutoRefresh = startDevReportAutoRefresh;
 globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 
+// Toast + env folder browser, extracted from project.html (issue #2412).
+// Inline onclick handlers in the markup resolve these on window.
+import { showToast } from "./toast/toast.js";
+import * as folderBrowser from "./settings/folder-browser.js";
+root.showToast = showToast;
+for (const k of [
+  "openBrowser",
+  "closeBrowser",
+  "chooseFolder",
+  "goUp",
+  "_envEnterFolder",
+  "_fetchBrowserList",
+]) {
+  root[k] = folderBrowser[k];
+}
+
 // Bulk-create SSE watchdog (issue #2412)
 import {
   createSseWatchdog,
+  wireBulkStreamWatchdog,
   showSseTimeoutError,
   BC_SSE_FIRST_FRAME_MS,
   BC_SSE_IDLE_MS,
 } from "./bulk-create/sse-watchdog.js";
 root.createSseWatchdog = createSseWatchdog;
+root.wireBulkStreamWatchdog = wireBulkStreamWatchdog;
 root.showSseTimeoutError = showSseTimeoutError;
 root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
 root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;

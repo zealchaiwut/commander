@@ -3729,12 +3729,35 @@ def _count_rework_tickets(sprint_label: str, project: str) -> int:
 # ── Analytics metrics endpoint (issue #648 / ANL-3) ──────────────────────────
 
 # Per-token prices in USD (input, output). Update when model pricing changes.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing (base input/output, 2026-12).
 MODEL_PRICE_MAP: dict[str, tuple[float, float]] = {
-    "claude-haiku-4-5":              (0.80 / 1_000_000, 4.00 / 1_000_000),
-    "claude-haiku-4-5-20251001":     (0.80 / 1_000_000, 4.00 / 1_000_000),
+    "claude-haiku-4-5":              (1.00 / 1_000_000, 5.00 / 1_000_000),
+    "claude-haiku-4-5-20251001":     (1.00 / 1_000_000, 5.00 / 1_000_000),
     "claude-sonnet-4-6":             (3.00 / 1_000_000, 15.00 / 1_000_000),
-    "claude-opus-4-8":               (15.00 / 1_000_000, 75.00 / 1_000_000),
+    "claude-sonnet-5-5":             (2.00 / 1_000_000, 10.00 / 1_000_000),
+    "claude-opus-4-8":               (5.00 / 1_000_000, 25.00 / 1_000_000),
 }
+
+_UNPRICED_MODELS_LOGGED: set[str] = set()
+
+
+def lookup_model_price(model: str | None) -> tuple[float, float, bool]:
+    """Return (price_in, price_out, priced) for a model name.
+
+    Unknown models return (0.0, 0.0, False) and are logged once per process
+    so a missing MODEL_PRICE_MAP entry is visible instead of silently free.
+    """
+    key = (model or "").lower()
+    if key in MODEL_PRICE_MAP:
+        price_in, price_out = MODEL_PRICE_MAP[key]
+        return price_in, price_out, True
+    if key not in _UNPRICED_MODELS_LOGGED:
+        _UNPRICED_MODELS_LOGGED.add(key)
+        logger.warning(
+            "MODEL_PRICE_MAP has no entry for model %r; its cost is reported as unpriced ($0)",
+            model,
+        )
+    return 0.0, 0.0, False
 
 
 def _parse_iso_date(date_str: str, name: str, *, end_of_day: bool = False) -> datetime:
@@ -3990,7 +4013,7 @@ def _compute_analytics_metrics(project_root: Path,
             try:
                 role = (row.get("agent_role") or "unknown").lower()
                 model = (row.get("model_name") or "").lower()
-                price_in, price_out = MODEL_PRICE_MAP.get(model, (0.0, 0.0))
+                price_in, price_out, _priced = lookup_model_price(model)
                 in_tokens = int(row.get("total_input", 0) or 0)
                 out_tokens = int(row.get("total_output", 0) or 0)
                 tu_in += in_tokens

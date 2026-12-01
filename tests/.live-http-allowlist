@@ -5,7 +5,7 @@
 # when UAT_BASE_URL / UAT_PORT are absent, so they do not fire in CI.
 #
 # Added in bulk by issue #2312.  All entries predate that ticket.
-# max-entries: 46
+# max-entries: 41
 # The allowlist may only shrink (enforced by scripts/check_no_live_http_in_tests.py);
 # lower max-entries whenever entries are removed. Nightly runs these via -m live_http.
 #
@@ -13,7 +13,6 @@
 # TestClient(srv.app) instead (see CLAUDE.md #1746).
 
 test_1065__logs_tab_accessible_filter_chips.py
-test_1066__analytics_redesign.py
 test_1424__xl_split_suggestions_uat.py
 test_1851__analytics_status_token_tables.py
 test_1856__analytics_tab_promotion.py
@@ -44,17 +43,13 @@ test_merge_conflict_auto_resolve__1898.py
 test_milestone_support__877.py
 test_page_serving_uat__1248.py
 test_pause_polling_on_tab_hidden__1775.py
-test_rebase_recovery_worktree_restoration__1439.py
 test_redesign_home_page_with_token_based_card_grid__1046.py
 test_rerun_button__1754.py
 test_scheduled_sprint_queue__863.py
 test_seed_only_deploy_config__746.py
 test_settings_analytics_nav_fix__702.py
-test_slim_server__1267.py
 test_sprint_cline_followups__919.py
 test_sprint_history__805.py
 test_sprint_kickoff_stepper__932.py
 test_sprint_scope_project__1464.py
-test_sqlite_fd_leak__1749.py
 test_start_stop_controls__771.py
-test_token_ceiling__1943.py

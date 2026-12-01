@@ -1743,12 +1743,6 @@ export function _smgmtCardHtml(
     ? `<span class="smgmt-stale-no-tickets-notice" title="No open tickets remain on this sprint"><i class="ti ti-alert-circle"></i> stale — no tickets</span>`
     : "";
 
-  // Pre-dispatch guidance (#2356): Run Sprint hits the dispatch API; overnight
-  // / Hermes may also POST the same endpoint (or /overnight).
-  const dispatchNoteHtml = (!isRunning && !hasLedgerRun && !finished)
-    ? `<div class="smgmt-dispatch-note"><i class="ti ti-player-play" aria-hidden="true"></i> Use <strong>Run Sprint</strong> to start <code>POST /api/sprints/{label}/dispatch</code> (resolves open tickets for this label). Overnight: <code>/overnight</code> then poll status.</div>`
-    : "";
-
   return `
     <div class="smgmt-sprint-card sc-v5${outcomeCardClass}${runningClass}${collapsedClass}" id="smgmt-card-${escHtml(label)}">
       ${runningStripeHtml}
@@ -1811,7 +1805,6 @@ export function _smgmtCardHtml(
         if (!_ss) return "";
         return `<div class="sc-status-line"><i class="ti ti-clock sc-status-icon" aria-hidden="true"></i><span>${escHtml(_ss)}</span></div>`;
       })()}
-      ${dispatchNoteHtml}
       ${cancelBannerHtml}
       ${outcomeBandHtml}
       ${summaryHtml}

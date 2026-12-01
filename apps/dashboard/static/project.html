@@ -23413,6 +23413,25 @@ function _bcConnectSSE(jobId) {
   const es = new EventSource(`/api/tickets/bulk/${jobId}/stream`);
   _bcEventSource = es;
 
+  // Client timeout (issue #2412): a dead stream must not leave the UI spinning.
+  // The server sends a snapshot immediately, so the first frame is fast; later
+  // frames are sparse, hence the longer idle budget. Only armed while running.
+  const _bcWd = window.createSseWatchdog(window.BC_SSE_FIRST_FRAME_MS, () => {
+    if (_bcEventSource !== es) return;
+    es.close();
+    _bcEventSource = null;
+    window.showSseTimeoutError(
+      document.getElementById('bc-attach-banner'),
+      () => _bcConnectSSE(jobId)
+    );
+  });
+  const _bcTouch = () => {
+    const running = !_bcJobState || _bcJobState.status === 'running' || _bcPosting;
+    if (running) _bcWd.touch(window.BC_SSE_IDLE_MS); else _bcWd.stop();
+  };
+  es.addEventListener('snapshot', _bcTouch);
+  es.addEventListener('update', _bcTouch);
+
   es.addEventListener('snapshot', (e) => {
     try { _bcJobState = JSON.parse(e.data); _bcRenderStep2(); _bcUpdateBadge(); } catch (_) {}
   });

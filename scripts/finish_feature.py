@@ -274,6 +274,21 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
             else:
                 sys.stderr.write(f"WARNING: stale baseline — {stale.message}.\n")
 
+    # No baseline means check_against_baseline refuses whatever the suite
+    # reports, so refuse now instead of spending up to the timeout first (#2415).
+    if baseline is None:
+        msg = (
+            "⛔ **Baseline-delta check refused: no baseline recorded** for this project. "
+            "Record one with `scripts/record_test_baseline.py --repo owner/repo` "
+            "(or pass `--override-baseline`). The suite was not run."
+        )
+        sys.stderr.write(msg + "\n")
+        _post_comment(issue_num, msg, repo)
+        if not override:
+            sys.exit(1)
+        _record_override(issue_num, "no baseline recorded", repo)
+        return
+
     sys.stdout.write(f"Running suite on origin/{branch} for baseline-delta check…\n")
     output, timed_out = _run_suite_on_branch(branch, timeout_seconds, branch_args)
 

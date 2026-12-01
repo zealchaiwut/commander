@@ -66,6 +66,67 @@ def build_complete_preview(
     }
 
 
+def default_pr_state(pr_url: str, repo: str) -> dict:
+    """Read PR state and CI rollup via ``gh``.
+
+    Returns ``{"state": OPEN|MERGED|CLOSED, "ci": "passing"|"failing"|"pending"|"none"}``.
+    Raises on gh failure so the caller refuses rather than merging blind.
+    """
+    import json
+    import subprocess
+
+    res = subprocess.run(
+        ["gh", "pr", "view", pr_url, "--repo", repo, "--json", "state,statusCheckRollup"],
+        capture_output=True, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr.strip() or res.stdout.strip() or "gh pr view failed")
+    return summarize_pr_state(json.loads(res.stdout or "{}"))
+
+
+def summarize_pr_state(data: dict) -> dict:
+    """Collapse a ``gh pr view --json state,statusCheckRollup`` payload."""
+    checks = data.get("statusCheckRollup") or []
+    ci = "none"
+    if checks:
+        ci = "passing"
+        for c in checks:
+            status = (c.get("status") or "").upper()
+            concl = (c.get("conclusion") or c.get("state") or "").upper()
+            if status and status != "COMPLETED" and not c.get("state"):
+                ci = "pending" if ci != "failing" else ci
+            elif concl in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"):
+                ci = "failing"
+            elif concl in ("PENDING", "EXPECTED", ""):
+                ci = "pending" if ci != "failing" else ci
+    return {"state": (data.get("state") or "").upper(), "ci": ci}
+
+
+def gate_pr(pr_url: str, repo: str, pr_state_fn: Callable[[str, str], dict]) -> dict:
+    """Idempotency + safety check before merging (#2415).
+
+    An already-merged PR is a no-op success (``already_merged``); a closed PR
+    or failing/pending CI is refused rather than handed to ``gh pr merge``.
+    """
+    out: dict = {"ok": True, "already_merged": False, "errors": []}
+    try:
+        state = pr_state_fn(pr_url, repo)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "already_merged": False,
+                "errors": [f"could not read PR state: {exc}"]}
+    out["pr_state"] = state
+    status = (state.get("state") or "").upper()
+    if status == "MERGED":
+        out["already_merged"] = True
+    elif status != "OPEN":
+        out["ok"] = False
+        out["errors"].append(f"sprint PR is {status or 'in an unknown state'}, not open")
+    elif state.get("ci") in ("failing", "pending"):
+        out["ok"] = False
+        out["errors"].append(f"sprint PR CI is {state['ci']}; refusing to merge")
+    return out
+
+
 def complete_after_dispatch(
     *,
     project_root: Path,
@@ -76,6 +137,7 @@ def complete_after_dispatch(
     finish_fn: Optional[Callable[..., Any]] = None,
     merge_pr_fn: Optional[Callable[[str, str], tuple[bool, str]]] = None,
     list_uat_fn: Optional[Callable[..., list[dict]]] = None,
+    pr_state_fn: Optional[Callable[[str, str], dict]] = None,
 ) -> dict:
     """Merge the dispatch-opened sprint PR; optionally Finish/UAT-close.
 
@@ -112,6 +174,19 @@ def complete_after_dispatch(
         "errors": [],
     }
 
+    already_merged = False
+    if pr_state_fn is not None:
+        gate = gate_pr(pr["url"], repo, pr_state_fn)
+        if "pr_state" in gate:
+            result["pr_state"] = gate["pr_state"]
+        if not gate["ok"]:
+            result["ok"] = False
+            result["errors"].extend(gate["errors"])
+            return result
+        already_merged = gate["already_merged"]
+        if already_merged:
+            result["already_merged"] = True
+
     if uat_signoff:
         if finish_fn is None:
             result["ok"] = False
@@ -121,13 +196,17 @@ def complete_after_dispatch(
             sprint_label=sprint_label,
             repo=repo,
             sprint_pr_url=pr["url"],
-            merge_pr=True,
+            merge_pr=not already_merged,
         )
         result["finish_result"] = finish_result
         result["merged"] = True
         return result
 
     # Merge-only path
+    if already_merged:
+        result["merged"] = True
+        result["detail"] = "already merged"
+        return result
     if merge_pr_fn is None:
         result["ok"] = False
         result["errors"].append("merge_pr_fn not provided")

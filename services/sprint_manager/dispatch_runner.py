@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
-import sys
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -252,18 +252,62 @@ def dispatch_live_fields(run: dict) -> dict:
     }
 
 
+def pid_path(run_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"dispatch-{run_id}.pid"
+
+
+# Live agent processes by run id (this server process only) and the run the
+# current worker thread is executing, so default_spawn can register its child
+# without a spawn-signature change (custom spawns in tests stay valid).
+_ACTIVE_PROCS: dict[str, "subprocess.Popen"] = {}
+_CURRENT = threading.local()
+
+
+def _kill_group(pid: int, sig: int = signal.SIGTERM) -> bool:
+    """Signal a process group; False when it is already gone."""
+    try:
+        os.killpg(pid, sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+    except OSError:
+        return False
+
+
 def request_stop(run_id: str, repo_root: Path) -> bool:
-    """Ask a run to stop at the next step boundary. Returns False if unknown."""
+    """Ask a run to stop. Returns False if unknown.
+
+    Writes the stop flag (honoured at the next step boundary) and signals the
+    running agent's process group so a long step ends promptly (#2415).
+    """
     if load_run(run_id, repo_root) is None:
         return False
     path = stop_flag_path(run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_now(), encoding="utf-8")
+    proc = _ACTIVE_PROCS.get(run_id)
+    pid = proc.pid if proc is not None else None
+    if pid is None:
+        try:
+            pid = int(pid_path(run_id, repo_root).read_text().strip())
+        except (OSError, ValueError):
+            pid = None
+    if pid:
+        _kill_group(pid)
     return True
 
 
 def stop_requested(run_id: str, repo_root: Path) -> bool:
     return stop_flag_path(run_id, repo_root).exists()
+
+
+def clear_stop_flag(run_id: str, repo_root: Path) -> None:
+    try:
+        stop_flag_path(run_id, repo_root).unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        pass
 
 
 @dataclass
@@ -480,22 +524,58 @@ def default_spawn(
 
     env = build_agent_env(step, issue)
 
+    # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
+    # tell them apart (#2415).
+    if not Path(cwd).is_dir():
+        return False, f"{step} agent working directory does not exist: {cwd}"
+
+    run_id = getattr(_CURRENT, "run_id", None)
+    repo_root = getattr(_CURRENT, "repo_root", None)
     try:
-        proc = subprocess.run(
+        # Own session/process group so Stop can signal the whole agent tree.
+        proc = subprocess.Popen(
             [
                 claude_bin(), "-p", prompt,
                 "--dangerously-skip-permissions",
                 "--model", model,
                 "--output-format", "json",
             ],
-            cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout,
+            cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return False, f"{step} agent exceeded {timeout}s"
     except FileNotFoundError:
         return False, f"{claude_bin()} CLI not found on PATH"
 
-    return judge_agent_result(proc.returncode, proc.stdout or "", proc.stderr or "")
+    if run_id:
+        _ACTIVE_PROCS[run_id] = proc
+        if repo_root is not None:
+            try:
+                pid_path(run_id, repo_root).write_text(str(proc.pid), encoding="utf-8")
+            except OSError:
+                pass
+        # Stop may have been requested between the step-boundary check and now.
+        if repo_root is not None and stop_requested(run_id, repo_root):
+            _kill_group(proc.pid)
+    try:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            return False, f"{step} agent exceeded {timeout}s"
+    finally:
+        if run_id:
+            _ACTIVE_PROCS.pop(run_id, None)
+            if repo_root is not None:
+                try:
+                    pid_path(run_id, repo_root).unlink()
+                except OSError:
+                    pass
+
+    if run_id and repo_root is not None and stop_requested(run_id, repo_root):
+        return False, f"{step} agent stopped by operator request"
+    proc_returncode, proc_stdout, proc_stderr = proc.returncode, stdout or "", stderr or ""
+    return judge_agent_result(proc_returncode, proc_stdout, proc_stderr)
 
 
 def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, str]:
@@ -777,8 +857,14 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     """Crash-safe wrapper: an unexpected exception marks the run failed
     instead of leaving it ``running`` forever."""
     repo_root = kwargs["repo_root"]
+    _CURRENT.run_id = run.run_id
+    _CURRENT.repo_root = repo_root
     try:
-        return _execute_run_inner(run, **kwargs)
+        out = _execute_run_inner(run, **kwargs)
+        # Terminal run: a leftover flag would only be litter (#2415).
+        if out.status in ("stopped", "done", "failed"):
+            clear_stop_flag(run.run_id, repo_root)
+        return out
     except Exception as exc:  # noqa: BLE001
         run.status = "failed"
         run.current_issue = None
@@ -789,7 +875,26 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
         except Exception:  # noqa: BLE001
             pass
         save_run(run, repo_root)
+        clear_stop_flag(run.run_id, repo_root)
         return run
+    finally:
+        _CURRENT.run_id = None
+        _CURRENT.repo_root = None
+
+
+def _is_agent_process(pid: int) -> bool:
+    """True when *pid* is alive, leads its own group and looks like our agent CLI."""
+    try:
+        if os.getpgid(pid) != pid:
+            return False
+        out = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True, text=True, timeout=5, check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    from services.sprint_manager.agent_cli import claude_bin
+    return Path(claude_bin()).name in out
 
 
 def mark_stale_runs_interrupted(repo_root: Path) -> int:
@@ -807,10 +912,39 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
         if data.get("status") in ("running", "queued"):
             data["status"] = "interrupted"
             data["finished_at"] = _now()
+            # An agent the dead server spawned may still be running: terminate
+            # it when it verifiably is ours, otherwise just record the pid.
+            pidf = f.with_suffix(".pid")
+            try:
+                pid = int(pidf.read_text().strip())
+            except (OSError, ValueError):
+                pid = None
+            if pid:
+                if _is_agent_process(pid):
+                    _kill_group(pid)
+                    data["orphan_agent_pid"] = pid
+                    data["orphan_agent_action"] = "terminated"
+                else:
+                    data["orphan_agent_pid"] = pid
+                    data["orphan_agent_action"] = "not_running"
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, f)
             n += 1
+    # Pid files and stop flags that no live run owns are litter.
+    for pat in ("dispatch-*.pid", "dispatch-*.stop"):
+        for f in d.glob(pat):
+            rid = f.name[len("dispatch-"):-len(f.suffix)]
+            rj = d / f"dispatch-{rid}.json"
+            try:
+                status = json.loads(rj.read_text(encoding="utf-8")).get("status")
+            except Exception:  # noqa: BLE001
+                status = None
+            if status not in ("running", "queued"):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
     return n
 
 
@@ -880,6 +1014,15 @@ def _execute_run_inner(
 
             run.outcomes.append(StepOutcome(issue=issue, step=step, ok=ok, detail=detail))
 
+            # Stop killed the agent mid-step: that is a stop, not a failure.
+            if not ok and stop_requested(run.run_id, repo_root):
+                run.status = "stopped"
+                run.current_issue = None
+                run.current_step = None
+                run.finished_at = _now()
+                save_run(run, repo_root)
+                return run
+
             if not ok:
                 run.status = "failed"
                 run.failed_issue = issue
@@ -908,7 +1051,7 @@ def _execute_run_inner(
             if _wrapup_skipped(step):
                 run.outcomes.append(StepOutcome(
                     issue=0, step=step, ok=True,
-                    detail=f"skipped via COMMANDER_SKIP_* escape hatch",
+                    detail="skipped via COMMANDER_SKIP_* escape hatch",
                 ))
                 continue
 
@@ -925,6 +1068,14 @@ def _execute_run_inner(
                 model=_wrapup_model(step, config),
             )
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
+
+            if not ok and stop_requested(run.run_id, repo_root):
+                run.status = "stopped"
+                run.current_issue = None
+                run.current_step = None
+                run.finished_at = _now()
+                save_run(run, repo_root)
+                return run
 
             if not ok:
                 run.status = "failed"

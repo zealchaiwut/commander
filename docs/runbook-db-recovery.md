@@ -40,7 +40,7 @@ sqlite3 apps/dashboard/commander.db "PRAGMA integrity_check"
 ls -lt apps/dashboard/.commander/db-backups/*.bak 2>/dev/null | head -5
 ```
 
-Local rolling backups are written hourly and kept for 5 generations (~5 hours of coverage). If no local backups are present, check the authority-DB repo backup (see Step 4 alternative).
+Local rolling backups are written hourly and pruned with tiered retention (issue #2401): the newest backup of each of the last 24 hours, 7 days and 4 ISO weeks (about a month of coverage). Tune with `COMMANDER_BACKUP_KEEP_HOURLY`, `COMMANDER_BACKUP_KEEP_DAILY` and `COMMANDER_BACKUP_KEEP_WEEKLY`. Once a day the newest backup is restored into a temp dir and checked (`PRAGMA integrity_check`, `user_version`, row counts); the result is in `.commander/db-backups/restore_verify.json` and `GET /api/backup/local-status`, and a failure or a missing `COMMANDER_BACKUP_REPO` shows as a warning on the diagnostics page. If no local backups are present, check the authority-DB repo backup (see Step 4 alternative).
 
 ### Step 2 — Stop the server
 

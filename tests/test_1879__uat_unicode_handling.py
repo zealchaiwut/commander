@@ -4,19 +4,26 @@ Tests verify that the /api/projects/{slug}/docs/{path} endpoint returns a proper
 error response (422 or 500) when encountering non-UTF-8 files, instead of an
 unhandled UnicodeDecodeError.
 """
-import os
 
+from pathlib import Path
+import sys
 import pytest
-import httpx
 
-
-BASE_URL = os.environ.get("UAT_BASE_URL", "http://localhost:8001")
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 def test_1879__uat_endpoint_returns_422_for_non_utf8_file(client):

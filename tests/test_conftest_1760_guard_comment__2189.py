@@ -10,29 +10,32 @@ Acceptance Criteria:
 2. AC2: The inline comment contains substantive rationale keywords ('self-skip', 'BASE_URL', or 'ConnectError')
 3. AC3: The test_1760_guard_has_inline_comment function properly enforces this stricter assertion
 """
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-import httpx
 
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
 
 REPO_ROOT = Path(__file__).parent.parent
 CONFTEST_FILE = REPO_ROOT / "conftest.py"
 TEST_FILE = "tests/test_2018__conftest_1760_live_server_guard.py"
 
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
+
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # --- Acceptance Criteria Tests ---

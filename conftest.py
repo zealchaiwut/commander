@@ -233,8 +233,6 @@ _LIVE_SERVER_TEST_MODULES = frozenset({
     # module scope in pytestmark; the calls are now inside autouse fixtures (no collection-time
     # I/O), but we also guard here so a server that drops mid-suite doesn't flip these from
     # skip to fail when the socket check at collection time happened to succeed.
-    "test_modal_height_cap__1766",
-    "test_logging_rotation_guard__818",
 })
 
 # Unconditional pytest.skip() meta-tests — dead noise that never asserts anything.

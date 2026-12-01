@@ -36,7 +36,56 @@ jobs:
           COMMANDER_TEST_DB: /tmp/commander-pytest-nightly.db
         run: |
           python3 -m pytest tests/ \
-            -m "not agent_browser" \
+            -m "not agent_browser and not live_http" \
             --ignore=tests/integration \
             -n auto \
             -q --tb=line
+
+  live-http:
+    # The grandfathered tests in tests/.live-http-allowlist (marker: live_http)
+    # need a running dashboard. Start one against a throwaway DB and run them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            constraints.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
+
+      - name: Start dashboard (throwaway DB)
+        env:
+          COMMANDER_DISABLE_NEON: '1'
+          DB_PATH: /tmp/commander-live-http.db
+        working-directory: apps/dashboard
+        run: |
+          nohup python3 -m uvicorn server:app --host 127.0.0.1 --port 8001 > /tmp/dashboard.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8001/api/home > /dev/null && exit 0
+            sleep 2
+          done
+          echo "dashboard did not start" && cat /tmp/dashboard.log && exit 1
+
+      - name: Run live_http tests
+        env:
+          COMMANDER_DISABLE_NEON: '1'
+          COMMANDER_TEST_DB: /tmp/commander-pytest-live-http.db
+          UAT_BASE_URL: http://127.0.0.1:8001
+        run: |
+          python3 -m pytest tests/ -m live_http -q --tb=short -n 0 \
+            --ignore=tests/integration
+
+      - name: Dashboard log on failure
+        if: failure()
+        run: tail -n 200 /tmp/dashboard.log

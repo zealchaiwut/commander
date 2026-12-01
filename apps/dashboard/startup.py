@@ -1345,7 +1345,7 @@ def _current_commit(working_dir: str) -> Optional[str]:
             _deploy_actions.build_short_head_sha_command(),
             capture_output=True, text=True, cwd=working_dir, timeout=10,
         )
-    except (subprocess.TimeoutExpired, OSError):
+    except (subprocess.TimeoutExpired, OSError, _deploy_actions.DeployActionError):
         return None
     if result.returncode != 0:
         return None

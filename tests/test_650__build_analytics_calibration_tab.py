@@ -54,6 +54,16 @@ class TestCalibrationNavEntry:
         assert "stab-analytics-page" in html or "/analytics" in html, \
             "project.html nav must contain a link to the analytics page"
 
+    def test_analytics_route_redirects_to_failures(self):
+        """The standalone analytics page was retired: route 301-redirects to Failures."""
+        from server import app
+        from starlette.testclient import TestClient
+
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get("/project/commander/analytics", follow_redirects=False)
+        assert resp.status_code == 301
+        assert resp.headers["location"] == "/project/commander/failures"
+
 
 
 # ---------------------------------------------------------------------------

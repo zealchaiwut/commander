@@ -34,6 +34,24 @@ _GH_LOGIN_CMD = [
     "-w",
 ]
 
+# Token-bearing strings (issue #2414): classic/fine-grained PATs, OAuth/app
+# tokens, and Authorization / token= style fragments.
+_TOKEN_PREFIX_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})")
+_AUTH_HEADER_RE = re.compile(r"(?i)\b(authorization:?\s*(?:bearer|token)\s+)\S+")
+_TOKEN_KV_RE = re.compile(r"(?i)\b((?:access_)?token[=:]\s*)\S+")
+
+
+def redact_secrets(text: str, *extra: str) -> str:
+    """Scrub token material from ``text``; ``extra`` are literal secrets."""
+    out = text or ""
+    for secret in extra:
+        if secret and len(secret) >= 4:
+            out = out.replace(secret, "[REDACTED]")
+    out = _TOKEN_PREFIX_RE.sub("[REDACTED]", out)
+    out = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", out)
+    return _TOKEN_KV_RE.sub(r"\1[REDACTED]", out)
+
+
 _lock = threading.Lock()
 _job: dict[str, Any] | None = None
 
@@ -55,7 +73,7 @@ def _new_job() -> dict[str, Any]:
 
 
 def _append_line(job: dict[str, Any], text: str, *, kind: str = "") -> None:
-    line = text.rstrip()
+    line = redact_secrets(text.rstrip())
     if not line:
         return
     job["lines"].append({"text": line, "kind": kind})
@@ -158,7 +176,7 @@ def start_login() -> dict[str, Any]:
             return {"started": False, "error": job["error"], **_job_snapshot(job)}
         except OSError as exc:
             job["done"] = True
-            job["error"] = str(exc)
+            job["error"] = redact_secrets(str(exc))
             _append_line(job, f"Failed to start gh auth login: {exc}", kind="err")
             return {"started": False, "error": job["error"], **_job_snapshot(job)}
 
@@ -265,15 +283,17 @@ def login_with_token(token: str) -> dict[str, Any]:
             return {"ok": False, "error": job["error"], **_job_snapshot(job)}
 
         if proc.stdout:
-            for line in proc.stdout.splitlines():
+            for line in redact_secrets(proc.stdout, token).splitlines():
                 _append_line(job, line)
         if proc.stderr:
-            for line in proc.stderr.splitlines():
+            for line in redact_secrets(proc.stderr, token).splitlines():
                 _append_line(job, line, kind="err")
         job["done"] = True
         job["ok"] = proc.returncode == 0
         if not job["ok"]:
-            job["error"] = (proc.stderr or proc.stdout or "token login failed").strip()
+            job["error"] = redact_secrets(
+                (proc.stderr or proc.stdout or "token login failed").strip(), token
+            )
             _append_line(job, job["error"], kind="err")
         else:
             _append_line(job, "GitHub authentication succeeded.", kind="ok")

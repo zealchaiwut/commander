@@ -7,11 +7,12 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 from pydantic import BaseModel
 
+from .auth import require_config_write
 from . import deploy_progress_service as _deploy_progress
 from . import data_copy_service as _data_copy
 
@@ -805,7 +806,7 @@ def get_project_environments(slug: str):
     }
 
 
-@router.put("/api/projects/{slug}/environments")
+@router.put("/api/projects/{slug}/environments", dependencies=[Depends(require_config_write)])
 def put_project_environments(slug: str, body: _PutEnvironmentsBody):
     """Validate and persist environment paths for this project.
 

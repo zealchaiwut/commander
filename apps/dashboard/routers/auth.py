@@ -87,6 +87,39 @@ def bearer_auth_gate(request: Request) -> JSONResponse | None:
     return JSONResponse({"detail": "Unauthorized"}, status_code=401)
 
 
+def require_config_write(request: Request) -> None:
+    """FastAPI dependency for endpoints that persist shell-executed config.
+
+    Deploy config (``start_script``/``stop_script``), env-var files and
+    environment paths lead to command execution, so they are protected
+    independently of the global middleware (issue #2414):
+
+    * ``COMMANDER_API_TOKEN`` set -> same rule as ``bearer_auth_gate``.
+    * token unset                 -> only same-host, un-proxied callers; a
+      remote caller gets 403 instead of an open write.
+    """
+    from fastapi import HTTPException  # noqa: PLC0415
+
+    token = os.environ.get("COMMANDER_API_TOKEN", "").strip()
+    if token:
+        resp = bearer_auth_gate(request)
+        if resp is not None:
+            raise HTTPException(status_code=resp.status_code, detail="Unauthorized")
+        return
+    client_host = request.client.host if request.client else ""
+    proxied = any(
+        h in request.headers
+        for h in ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip")
+    )
+    # "testclient" is Starlette's in-process TestClient peer, never a real socket.
+    if client_host in (_LOCALHOST_HOSTS | {"testclient"}) and not proxied:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Config writes require COMMANDER_API_TOKEN when called remotely",
+    )
+
+
 def inject_auth_script(html: str) -> str:
     """Inject a fetch-patching <script> into served HTML (issue #1895).
 

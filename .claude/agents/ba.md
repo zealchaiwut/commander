@@ -270,7 +270,7 @@ python3 $(git rev-parse --show-toplevel)/scripts/create_ticket.py \
 
 Each attached file is copied to `references/issue-<N>/`, committed to the current branch, and linked in the issue body under an **Attachments** section. If any path does not exist, the script exits with an error before creating the issue.
 
-> Note for Path A UI tickets: attach BOTH the mock and the `design-contract.json` so the coder and tester resolve them from `references/issue-<N>/`. The contract is the shared artifact the tester's design-contract gate reads.
+> Note for Path A UI tickets: attach BOTH the mock and the `design-contract.json` so the coder and tester resolve them from `references/issue-<N>/`. The contract is the shared artifact the tester's design-contract check reads.
 
 The script prints `#<number> <url>` on success.
 

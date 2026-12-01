@@ -2,11 +2,10 @@
 
 AC coverage:
   AC1 — finish_feature.py calls state_machine.transition(..., UAT) after a
-         successful merge when COMMANDER_SPRINT_RUNNING is not set
-  AC2 — When COMMANDER_SPRINT_LABEL (COMMANDER_SPRINT_RUNNING) is set,
-         transition is NOT called (dispatch path handles UAT itself)
-  AC4 — Behavioral: guard env var unset → label moves to uat;
-         guard env var set → label unchanged
+         successful merge
+  AC2 — (issue #2411) the transition no longer depends on
+         COMMANDER_SPRINT_RUNNING, which nothing sets: it fires whether the
+         variable is unset, empty or set, so API dispatch reaches UAT too
 """
 from __future__ import annotations
 
@@ -66,7 +65,7 @@ def test_uat_transition_called_when_no_dispatch_env(monkeypatch):
             TicketState=mock_ticket_state,
         )
     }):
-        _ff._apply_uat_if_manual(issue_num=42, repo="owner/repo")
+        _ff._apply_uat(issue_num=42, repo="owner/repo")
 
     mock_transition.assert_called_once()
     _args, _kwargs = mock_transition.call_args
@@ -76,23 +75,24 @@ def test_uat_transition_called_when_no_dispatch_env(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# AC2 — transition() is NOT called when COMMANDER_SPRINT_RUNNING is set
+# AC2 — transition() is called even when COMMANDER_SPRINT_RUNNING is set
 # ---------------------------------------------------------------------------
 
-def test_uat_transition_skipped_when_dispatch_env_set(monkeypatch):
-    """AC2/AC4: dispatch path — sprint_manager owns UAT; finish_feature must skip."""
+def test_uat_transition_fires_even_when_run_lock_env_set(monkeypatch):
+    """AC2 (#2411): finish_feature owns UAT regardless of COMMANDER_SPRINT_RUNNING."""
     monkeypatch.setenv("COMMANDER_SPRINT_RUNNING", "sprint-1021")
 
-    mock_transition = MagicMock()
+    mock_transition = MagicMock(return_value=True)
 
     with patch.dict("sys.modules", {
         "services.sprint_manager.state_machine": MagicMock(
             transition=mock_transition,
+            TicketState=MagicMock(UAT="UAT_SENTINEL"),
         )
     }):
-        _ff._apply_uat_if_manual(issue_num=42, repo="owner/repo")
+        _ff._apply_uat(issue_num=42, repo="owner/repo")
 
-    mock_transition.assert_not_called()
+    mock_transition.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
@@ -113,7 +113,7 @@ def test_uat_transition_called_when_dispatch_env_empty(monkeypatch):
             TicketState=mock_ticket_state,
         )
     }):
-        _ff._apply_uat_if_manual(issue_num=99, repo="owner/repo")
+        _ff._apply_uat(issue_num=99, repo="owner/repo")
 
     mock_transition.assert_called_once()
 
@@ -136,7 +136,7 @@ def test_uat_transition_failure_is_non_fatal(monkeypatch, capsys):
         )
     }):
         # Must not raise
-        _ff._apply_uat_if_manual(issue_num=7, repo="owner/repo")
+        _ff._apply_uat(issue_num=7, repo="owner/repo")
 
     captured = capsys.readouterr()
     assert "Warning" in captured.out or "warning" in captured.out.lower()

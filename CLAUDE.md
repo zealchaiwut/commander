@@ -25,7 +25,7 @@ Commander is:
 
 - Python 3.12, FastAPI, Uvicorn
 - SQLite (`DB_PATH`, e.g. `dashboard.db`) for agent event history — tables `agents`, `events`, `token_usage`
-- Optional Neon/Postgres layer (`DATABASE_URL`, via `services/sprint_manager/sprint_repo.py`) that mirrors sprint metadata. It is **secondary** — the dashboard runs fully without it. Disable per-machine with `COMMANDER_DISABLE_NEON=1` (see below).
+- Optional Neon/Postgres export target (`DATABASE_URL`, `scripts/export_to_neon.py`); not written to by the dashboard. See "Neon/Postgres (export-only)" below.
 - Plain HTML + vanilla JS with an **esbuild bundling step** (ES modules → `static/dist/bundle.js`; no React/Vue/Svelte framework yet — see `docs/architecture/2_app-dashboard-architecture.md` §2.3)
 - Server-Sent Events for live updates
 - GitHub CLI (`gh`) for issue management
@@ -41,9 +41,14 @@ The dashboard has two deploy layers with different refresh rules:
 
 When sequencing work for a running instance you can't restart (e.g. a remote launchd dashboard), prefer HTML-only frontend tickets — they go live without a redeploy. Bundle changes need a build step in that clone.
 
-## Neon/Postgres kill switch
+## Neon/Postgres (export-only)
 
-The Neon layer is optional and currently **disabled on the local authoring machine** (its schema is unmigrated, so writes error). Setting `COMMANDER_DISABLE_NEON=1` (in `apps/dashboard/.env`, read at import time) makes the dashboard run purely off GitHub + SQLite + local JSON: no Neon reads/writes and no startup `projects` sync. Symptoms when it's *not* disabled but the schema is missing: a 500 on sprint create (`Neon write failed`) and a startup warning `relation "projects" does not exist`. Re-enable (and migrate the schema) when that work is picked up.
+Neon is **not** a live store. The dual-write was removed in #758 and
+`apps/dashboard/startup.py` has no Neon sync or per-flow write; SQLite + local
+JSON is the only live store. Neon is an optional export target reached solely
+through `scripts/export_to_neon.py`, so the dashboard runs fully without it and
+there is no startup `projects` sync to disable. Any `COMMANDER_DISABLE_NEON`
+flag only affects the remaining optional `sprint_repo.py` helpers.
 
 ## Sprint reconcile & GitHub quota
 
@@ -313,6 +318,15 @@ overrides this when set.
 **Child sprint labels** (`sprint-N.1/.2/.3`) are still banned — #2311 prohibition
 stands. A sprint *branch* is not a sprint *label*.
 
+### Who applies the UAT label
+
+`scripts/finish_feature.py` (`_apply_uat`) is the only place a ticket moves
+SIT -> UAT, for a manual `/tester` run and API dispatch alike. The tester agent
+never touches labels, and `dispatch_runner` only *verifies* the outcome
+(`ticket_verify.ticket_advanced`). `COMMANDER_SPRINT_RUNNING` is not set by
+dispatch; it remains only as an opt-in run lock in `state_machine` and
+`github_client`.
+
 ### There are no quality gates
 
 `gates.py` and `pipeline.py` were deleted with the orchestrator. The
@@ -421,6 +435,17 @@ The Issue Estimator agent reads a ticket after it is created and produces struct
   secretless script attaches it to non-GET fetches. Headless callers (Hermes) send
   `Authorization: Bearer <token>` directly. No user accounts, sessions, OAuth, or
   per-role permissions.
+  **Optional read-token mode (issue #2403, OFF by default):** set
+  `COMMANDER_REQUIRE_READ_TOKEN=1` (plus `COMMANDER_READ_TOKEN`, or it falls back to
+  `COMMANDER_API_TOKEN`) to require `Authorization: Bearer <token>` on GET/HEAD for
+  `/api/*` and `/events`. Unset = every GET/SSE route stays open, as before. Enabled
+  with no token configured fails closed (503). Exempt: `GET /api/health` (lookout
+  monitoring), HTML pages and `/static` (no data; a browser navigation cannot send a
+  header), and un-proxied 127.0.0.1/::1 callers. Browser `EventSource` cannot set
+  headers, so SSE routes (`/events`, `*/stream`, `*/console-stream`, `*/finish-stream`)
+  additionally accept `?token=<token>`; the injected script reads the token from
+  `localStorage` and adds it to same-origin `/api/` GETs and EventSource URLs. Query
+  tokens are not accepted on non-SSE routes (they leak into logs). See `routers/auth.py`.
 - DO NOT add caching layers beyond the existing 30s GitHub cache
 
 ## When in Doubt

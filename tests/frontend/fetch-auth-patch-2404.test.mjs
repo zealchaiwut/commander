@@ -81,11 +81,20 @@ test("existing Authorization is never overwritten (opts and Request)", { skip },
 
 test("GET (string or Request) and no-token calls are left untouched", { skip }, async () => {
   const { fetch, calls } = patched("tok");
-  await fetch("/api/x");
-  await fetch(new Request("http://localhost/api/x"));
+  await fetch("/static/x.js");
+  await fetch(new Request("http://localhost/static/x.js"));
   assert.equal(hdr(calls[0], "Authorization"), null);
   assert.equal(hdr(calls[1], "Authorization"), null);
   const none = patched(null);
   await none.fetch(new Request("http://localhost/api/x", { method: "POST", body: "x" }));
   assert.equal(hdr(none.calls[0], "Authorization"), null);
+});
+
+// Issue #2403: same-origin /api/ GETs carry the token (read-token mode), except /api/health.
+test("same-origin /api/ GET gets Bearer; /api/health does not", { skip }, async () => {
+  const { fetch, calls } = patched("tok");
+  await fetch("/api/x");
+  await fetch("/api/health");
+  assert.equal(hdr(calls[0], "Authorization"), "Bearer tok");
+  assert.equal(hdr(calls[1], "Authorization"), null);
 });

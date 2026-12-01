@@ -16,8 +16,11 @@ server does not exhaust disk through those two files (issue #762); see the launc
   automatically. Hard upper bound ≈ 60 MB.
 - **launchd stdout/stderr** — when run under launchd (`scripts/install_launchd.sh`), uvicorn's
   stdout/stderr (including its access log) go to `~/Library/Logs/<label>/stdout.log` and
-  `stderr.log`. **These are not rotated by the app.** Add a `newsyslog` entry (e.g. in
-  `/etc/newsyslog.d/commander.conf`) or truncate them periodically.
+  `stderr.log`. **These are not rotated by the app.** `install_launchd.sh` prints/installs a
+  `newsyslog` config (`--print-newsyslog`, `--install-newsyslog`; 10 MB x 5). The plist sets
+  `ThrottleInterval=30`, and a scheduled `doctor.py --alert` LaunchAgent (every 6h) alerts on
+  expired Claude/GH tokens and crash loops (`.commander/alerts/`). `start_prd.sh` sends shell
+  output to `prd.stdout.log`, so `prd.log` has one writer (the rotating handler).
 - **.commander/logs** — `_CommanderFileHandler` size-rotates each daily file
   (`commander-YYYY-MM-DD.log`) with the same bounds, so the agent log directory
   has a verified upper bound rather than unbounded growth.

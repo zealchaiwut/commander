@@ -542,6 +542,113 @@ def check_headless_gh_token_valid(
     )
 
 
+# ── Crash-loop detection + alerting (issue #2409) ────────────────────────────
+
+# More than this many launchd respawns between two scheduled runs counts as a
+# crash loop (ThrottleInterval=30s allows ~720 per 6h; a healthy service has ~0).
+CRASH_LOOP_RUN_DELTA = 5
+ALERT_DIR = REPO_ROOT / ".commander" / "alerts"
+
+
+def _launchd_runs(label: str, runner=_run):
+    """Return (runs, last_exit_code) from `launchctl print`, or None if absent."""
+    try:
+        res = runner(["launchctl", "print", f"gui/{os.getuid()}/{label}"])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    runs = exit_code = None
+    for line in res.stdout.splitlines():
+        line = line.strip()
+        if line.startswith("runs ="):
+            runs = int(line.split("=", 1)[1].strip())
+        elif line.startswith("last exit code ="):
+            val = line.split("=", 1)[1].strip()
+            exit_code = int(val) if val.lstrip("-").isdigit() else 0
+    if runs is None:
+        return None
+    return runs, exit_code or 0
+
+
+def check_crash_loop(
+    *, label="com.commander.dashboard", state_file=None, reader=_launchd_runs
+) -> CheckResult:
+    """FAIL when launchd respawned the service many times since the last run."""
+    name = "launchd crash loop"
+    state_path = Path(state_file) if state_file else ALERT_DIR / f"{label}.runs.json"
+    info = reader(label)
+    if info is None:
+        return _result(name, True, detail="launchd service not loaded — skipped")
+    runs, exit_code = info
+    prev = None
+    try:
+        prev = json.loads(state_path.read_text()).get("runs")
+    except (OSError, ValueError):
+        pass
+    try:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps({"runs": runs}))
+    except OSError:
+        pass
+    if prev is not None and runs - prev > CRASH_LOOP_RUN_DELTA and exit_code != 0:
+        return _result(
+            name,
+            False,
+            fix=(
+                f"{label} restarted {runs - prev} times since the last check "
+                f"(last exit code {exit_code}). Inspect "
+                f"~/Library/Logs/{label}/stderr.log and fix the crash."
+            ),
+        )
+    return _result(name, True, detail=f"runs={runs}")
+
+
+def send_alert(failures, *, alert_dir=None, notifier=None) -> Path:
+    """Persist failures as an alert JSON and raise a macOS notification."""
+    import datetime
+
+    directory = Path(alert_dir) if alert_dir else ALERT_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    ts = datetime.datetime.now(datetime.timezone.utc)
+    path = directory / f"doctor-{ts.strftime('%Y%m%dT%H%M%SZ')}.json"
+    path.write_text(json.dumps(
+        {"ts": ts.isoformat(), "failures": [to_dict(r) for r in failures]}, indent=2
+    ))
+    summary = "; ".join(r.name for r in failures)
+    if notifier is None:
+        def notifier(msg):
+            try:
+                subprocess.run(
+                    ["osascript", "-e",
+                     f'display notification "{msg}" with title "Commander doctor"'],
+                    timeout=DEFAULT_TIMEOUT, capture_output=True,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+    notifier(f"Doctor failures: {summary}")
+    return path
+
+
+def run_alert_checks(label="com.commander.dashboard") -> list:
+    """Checks for the scheduled run: Claude/GH token validity + crash loop."""
+    checks = [
+        check_claude_cli,
+        check_headless_gh_token_valid,
+        lambda: check_crash_loop(label=label),
+    ]
+    results = []
+    for check in checks:
+        try:
+            results.append(check())
+        except Exception as exc:
+            results.append(_result(
+                getattr(check, "__name__", "check"), False,
+                fix=f"Unexpected error running this check: {exc}",
+            ))
+    return results
+
+
 # ── Orchestration ────────────────────────────────────────────────────────────
 
 # Checks run in the exact order specified by the acceptance criteria.
@@ -632,7 +739,29 @@ def main(argv=None) -> int:
         action="store_true",
         help="Emit a machine-readable JSON report instead of the text report.",
     )
+    parser.add_argument(
+        "--alert",
+        action="store_true",
+        help="Scheduled mode (issue #2409): check Claude/GH token validity and "
+        "launchd crash loops; on failure write .commander/alerts/ and notify.",
+    )
+    parser.add_argument(
+        "--label",
+        default="com.commander.dashboard",
+        help="launchd label to watch for crash loops (with --alert).",
+    )
     args = parser.parse_args(argv)
+
+    if args.alert:
+        results = run_alert_checks(args.label)
+        failures = [r for r in results if not r.ok]
+        if failures:
+            send_alert(failures)
+            for r in failures:
+                print(f"[FAIL] {r.name}: {r.fix}")
+            return 1
+        print("doctor --alert: all checks passed")
+        return 0
 
     results = run_all_checks()
     failures = [r for r in results if not r.ok]

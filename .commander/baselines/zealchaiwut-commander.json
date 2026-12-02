@@ -1,7 +1,7 @@
 {
   "project": "zealchaiwut/commander",
-  "fail": 1316,
-  "pass": 7919,
+  "fail": 1324,
+  "pass": 7911,
   "skip": 282,
   "failed_test_ids": [
     "tests/test_1041__history_card_redesign.py::test_ac2_complete_card_has_no_rerun_in_header",
@@ -816,9 +816,12 @@
     "tests/test_861__plan_next_sprint_service.py::test_plan_replace_discards_then_recreates",
     "tests/test_861__plan_next_sprint_service.py::test_plan_zero_capacity_creates_nothing",
     "tests/test_862__sprint_signoff.py::test_sprint_management_exposes_signoff",
+    "tests/test_868__doctor_claude_auth.py::test_868__auth_error_distinct_from_binary_not_found",
     "tests/test_868__doctor_claude_auth.py::test_868__auth_probe_success",
     "tests/test_868__doctor_claude_auth.py::test_868__check_label_includes_auth",
+    "tests/test_868__doctor_claude_auth.py::test_868__reachability_gate_binary_present",
     "tests/test_868__doctor_claude_auth.py::test_868__reachability_gate_missing_binary",
+    "tests/test_868__doctor_claude_auth.py::test_868__unauthenticated_install_fails",
     "tests/test_876__tl_time_local_format.py::test_time_format_is_compact",
     "tests/test_876__tl_time_local_format.py::test_tl_row_uses_formatted_time",
     "tests/test_876__tl_time_local_format.py::test_tl_time_uses_formatted_time",
@@ -990,6 +993,10 @@
     "tests/test_disk_read_contradiction__1298.py::test_disk_read_contradiction__no_disk_reads_rule_present",
     "tests/test_docs_clone_root_layouts__1859.py::TestCloneRootLayouts::test_container_with_prd_subclone_resolves_to_prd",
     "tests/test_docs_clone_root_layouts__1859.py::TestCloneRootLayouts::test_flat_root_clone_beats_uat_subclone",
+    "tests/test_doctor__1586_inference_probe_documented.py::test_ac3_probe_invocation_is_preserved",
+    "tests/test_doctor__828_plist_path.py::test_plist_path_missing_claude_dir_fails_with_fix",
+    "tests/test_doctor__868_claude_auth_probe.py::test_ac2_auth_probe_uses_claude_binary",
+    "tests/test_doctor__868_claude_auth_probe.py::test_ac6_run_all_checks_reflects_auth_failure",
     "tests/test_esbuild_pipeline_logpanel__796.py::test_esbuild_pipeline_logpanel__entry_imports_logpanel",
     "tests/test_estimator_accuracy_merge__1441.py::test_estimator_accuracy_ff_returns_all_files",
     "tests/test_estimator_accuracy_merge__1441.py::test_estimator_accuracy_squash_returns_all_files",
@@ -1274,6 +1281,7 @@
     "tests/test_system_health_routes__1247.py::TestAC4RouteCountUnchanged::test_route_count_equals_baseline",
     "tests/test_token_usage__4.py::test_ac1_token_usage_columns",
     "tests/test_token_usage__4.py::test_ac1_token_usage_table_exists",
+    "tests/test_token_usage__4.py::test_ac2_hook_endpoint_accepts_post",
     "tests/test_token_usage__4.py::test_ac2_hook_exits_zero_with_usage",
     "tests/test_token_usage__4.py::test_ac2_hook_inserts_row_into_db",
     "tests/test_token_usage__4.py::test_ac7_hook_does_not_insert_when_no_usage",
@@ -1321,8 +1329,8 @@
     "tests/test_yml_docs_routing__1428.py::test_yml_routing_via_resolve_coder_model",
     "tests/test_yml_docs_routing__1428.py::test_yml_with_code_is_not_docs_only__1428_ac3"
   ],
-  "recorded_at": "2026-12-02T06:48:41.433645+00:00",
-  "recorded_from_ref": "develop",
+  "recorded_at": "2026-12-02T08:05:22.381210+00:00",
+  "recorded_from_ref": "origin/develop",
   "pytest_args": "tests/ -q -m \"not live_http\" --timeout=120",
-  "recorded_from_sha": "1c73d8ad125c9281a4899d587d25fcc7eed25289"
+  "recorded_from_sha": "3b43887281d64ccb210908fc77e77946e363321e"
 }

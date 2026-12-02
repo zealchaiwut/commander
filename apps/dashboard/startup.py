@@ -1001,7 +1001,7 @@ def _health_collect_disk() -> dict | None:
 
 def _health_collect_sprints() -> dict | None:
     try:
-        return {"running_count": len(_all_sprints_running())}
+        return {"running_count": len(_merge_dispatch_running(_all_sprints_running()))}
     except Exception:
         return None
 
@@ -3209,6 +3209,62 @@ def _all_sprints_running() -> list[dict]:
                 result.append({"project": proj["repo"], "sprint_label": label, "pid": pid})
 
     return result
+
+
+def _active_dispatch_sprints() -> list[dict]:
+    """Sprints with an active API dispatch run (queued/running).
+
+    API dispatch (``POST /api/sprints/{label}/dispatch``) records runs only in
+    ``.commander/runtime/dispatch-*.json`` — it never writes the orchestrator's
+    ``plan.json state=running`` or PID files that ``_all_sprints_running`` reads.
+    Without this the Home page, ``/api/sprints/running-all`` and health showed
+    every dispatched sprint as idle.
+
+    Entries carry ``source: "dispatch"`` and ``started_at``. Deliberately kept
+    out of ``_all_sprints_running`` itself: ``running_service`` treats that
+    list as "orchestrator sprint" and would leave its working dispatch path.
+    """
+    from services.sprint_manager.dispatch_runner import (  # noqa: PLC0415
+        _COMMANDER_ROOT,
+        list_dispatch_runs,
+    )
+
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for run in list_dispatch_runs(_COMMANDER_ROOT):
+        repo = run.get("repo") or ""
+        label = run.get("sprint_label") or ""
+        if not repo or not label or (repo, label) in seen:
+            continue
+        seen.add((repo, label))
+        out.append({
+            "project": repo,
+            "sprint_label": label,
+            "pid": None,
+            "source": "dispatch",
+            "run_id": run.get("run_id"),
+            "started_at": run.get("started_at"),
+        })
+    return out
+
+
+def _merge_dispatch_running(running: list[dict]) -> list[dict]:
+    """``running`` (from ``_all_sprints_running``) plus active API dispatch runs.
+
+    Callers pass the orchestrator list in rather than this function calling
+    ``_all_sprints_running`` itself, so a caller's ``srv._all_sprints_running``
+    (and any test patch of it) stays the source for that half.
+    """
+    running = list(running)
+    keys = {(r.get("project"), r.get("sprint_label")) for r in running}
+    try:
+        dispatch = _active_dispatch_sprints()
+    except Exception:
+        dispatch = []
+    for r in dispatch:
+        if (r["project"], r["sprint_label"]) not in keys:
+            running.append(r)
+    return running
 
 
 def _any_sprint_running(project: str | None = None) -> Optional[dict]:

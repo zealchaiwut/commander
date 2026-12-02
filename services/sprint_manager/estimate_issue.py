@@ -61,8 +61,10 @@ def _parse_ts_for_compare(s: str) -> datetime:
     try:
         dt = datetime.fromisoformat(normalized)
     except ValueError:
-        # Unrecognised format: return a sentinel that keeps the old string ordering.
-        return datetime.min.replace(tzinfo=timezone.utc)
+        # Unrecognised format: return a far-future sentinel so an unparseable
+        # record timestamp sorts as NEWER than any sync_ts, i.e. stale, which
+        # triggers a live fetch (fail-open) instead of serving mirror data.
+        return datetime.max.replace(tzinfo=timezone.utc)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
@@ -184,7 +186,11 @@ def fetch_issue(issue_num: int, repo: str, runner=None, sync_ts: Optional[str] =
             _is_fresh = True
             if sync_ts:
                 _record_ts = _mirror.get("updatedAt") or _mirror.get("updated_at") or ""
-                _is_fresh = _parse_ts_for_compare(_record_ts) <= _parse_ts_for_compare(sync_ts)
+                _rec_dt = _parse_ts_for_compare(_record_ts)
+                _is_fresh = (
+                    _rec_dt < datetime.max.replace(tzinfo=timezone.utc)
+                    and _rec_dt <= _parse_ts_for_compare(sync_ts)
+                )
             if _is_fresh:
                 _labels = _mirror.get("labels") or []
                 return {

@@ -176,6 +176,13 @@ When the ticket touches frontend/UI, before writing **any** UI code:
    `mock.html`), treat it as the **pixel/visual target** — reproduce its layout,
    colors, spacing, and typography exactly. The AC will already carry the literal
    token values extracted from the mock; match them.
+   **Canvas exports count as the mock.** When `## Design Refs` has a
+   `Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>…` line, open the
+   `<Artboard>.png` (view the image) and the `.html` for those objects and match
+   them. Put the same `data-ref="<id>"` attribute on the element you build for
+   each cited object — the tester's contract and the reviewer's visual check
+   select by it; a missing `data-ref` is a contract FAIL. Do not copy
+   placeholder data listed in `canvas.md`.
 3. **If no mock is attached**, implement against the named impeccable rules the
    AC cites (spacing scale, contrast ratio, component naming, breakpoints).
 4. Your UI output **must pass `impeccable detect` on the first try** —

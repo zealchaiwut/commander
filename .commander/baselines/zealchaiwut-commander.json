@@ -364,6 +364,7 @@
     "tests/test_2309__dead_cancel_button.py::test_2309__rerun_helpers_removed",
     "tests/test_2309__dead_cancel_button.py::test_2309__rerun_test_files_deleted",
     "tests/test_2309__dead_cancel_button.py::test_2309__smgmtcancelsprint_removed",
+    "tests/test_2405__baseline_flake_staleness_clean.py::test_regenerate_launches_detached_record_and_respects_opt_out",
     "tests/test_575__estimate_vs_actual.py::TestHappyPath::test_elapsed_uses_tester_finished_at",
     "tests/test_575__estimate_vs_actual.py::TestHappyPath::test_multiple_tickets",
     "tests/test_575__estimate_vs_actual.py::TestHappyPath::test_returns_200_with_ticket_data",
@@ -1281,7 +1282,6 @@
     "tests/test_system_health_routes__1247.py::TestAC4RouteCountUnchanged::test_route_count_equals_baseline",
     "tests/test_token_usage__4.py::test_ac1_token_usage_columns",
     "tests/test_token_usage__4.py::test_ac1_token_usage_table_exists",
-    "tests/test_token_usage__4.py::test_ac2_hook_endpoint_accepts_post",
     "tests/test_token_usage__4.py::test_ac2_hook_exits_zero_with_usage",
     "tests/test_token_usage__4.py::test_ac2_hook_inserts_row_into_db",
     "tests/test_token_usage__4.py::test_ac7_hook_does_not_insert_when_no_usage",
@@ -1329,8 +1329,8 @@
     "tests/test_yml_docs_routing__1428.py::test_yml_routing_via_resolve_coder_model",
     "tests/test_yml_docs_routing__1428.py::test_yml_with_code_is_not_docs_only__1428_ac3"
   ],
-  "recorded_at": "2026-12-02T08:05:22.381210+00:00",
+  "recorded_at": "2026-12-02T15:35:25.401311+00:00",
   "recorded_from_ref": "origin/develop",
   "pytest_args": "tests/ -q -m \"not live_http\" --timeout=120",
-  "recorded_from_sha": "3b43887281d64ccb210908fc77e77946e363321e"
+  "recorded_from_sha": "e5313eb9860fabac431f9200f636ae0d609ce1c5"
 }

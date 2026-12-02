@@ -453,6 +453,22 @@ Procedure:
    mock". Never weaken, skip, or delete a contract assertion to get a pass — if an assertion
    itself looks wrong, return FAIL with a note "suspected contract bug — BA to review."
 
+### Step 6.6 — Canvas comparison (only when Design Refs cite a canvas)
+
+If the ticket's `## Design Refs` has a `Canvas: docs/design/<slug>/…` line:
+
+1. For each cited `data-ref`, check `document.querySelectorAll('[data-ref="<id>"]').length >= 1`
+   on UAT with agent-browser. Missing → treat as a **contract FAIL** (coder did not
+   carry the `data-ref`), listed as `C-<id> missing on UAT`.
+2. Take an element screenshot of each one on UAT (1440 px viewport) and save it to
+   `/tmp/uat_<N>_<id>.png`; also crop the same `data-ref` from the canvas export
+   (`docs/design/<slug>/<Artboard>.html`, opened locally with agent-browser) to
+   `/tmp/canvas_<N>_<id>.png`.
+3. Add a `## Canvas Comparison` section to the report listing each pair of paths
+   and a one-line visible difference (or "no visible difference"). This section is
+   **informational**: only step 1 can fail the ticket; pixel differences are the
+   reviewer's call (follow-up), not a reason for NEEDS_FIXES.
+
 ### Step 7 — Determine overall status
 
 - `READY_FOR_UAT` — **`PYTEST_EXIT_CODE` is 0** AND all AC tests passed (skipped counts as manual, not fail) AND no UAT steps are ❌ FAIL AND **the design-contract check is `PASS` or `n/a`** (Step 6.5).

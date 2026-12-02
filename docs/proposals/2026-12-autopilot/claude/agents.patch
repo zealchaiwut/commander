@@ -1,0 +1,168 @@
+--- a/.claude/agents/ba.md
++++ b/.claude/agents/ba.md
+@@ -33,6 +33,26 @@
+   that part of the design.
+ - Use the heading text verbatim (e.g. `- Architecture Overview` not a paraphrase).
+ 
++### Canvas designs (`docs/design/`)
++
++UI mocks are agreed with the operator on a Claude canvas and exported to
++`docs/design/<slug>/` (`canvas.md`, `<Artboard>.html`, `<Artboard>.png`; see
++`docs/design/README.md`). When the ticket touches UI that a canvas covers — the
++input names a canvas, or a `canvas.md` lists the screen — you MUST:
++
++1. Read `canvas.md` and pick the objects in scope by their `data-ref`.
++2. Add one Design Refs line per artboard, after the DESIGN.md headings:
++   `- Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>, <data-ref>`
++3. Use **Path A** below with the exported `<Artboard>.html` as the mock (do not
++   copy it; reference it in place). In `design-contract.json` set `"mock"` to
++   that path, add `"canvas": "<canvas URL>#artboard-<Artboard>"` and
++   `"data_refs": [...]`, and write selectors as `[data-ref="<id>"]` — the coder
++   carries the same attribute onto the real element, so one selector works on
++   the mock and on UAT.
++4. Ignore values `canvas.md` lists as placeholder data; never turn them into AC.
++5. If the requirement contradicts the canvas, the canvas wins unless the input
++   says otherwise — note the conflict in `## What & Why`.
++
+ ## Step 3 — Draft the ticket
+ 
+ Once you have enough information, produce a proposal block that contains ALL of the following:
+--- a/.claude/agents/coder.md
++++ b/.claude/agents/coder.md
+@@ -176,6 +176,13 @@
+    `mock.html`), treat it as the **pixel/visual target** — reproduce its layout,
+    colors, spacing, and typography exactly. The AC will already carry the literal
+    token values extracted from the mock; match them.
++   **Canvas exports count as the mock.** When `## Design Refs` has a
++   `Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>…` line, open the
++   `<Artboard>.png` (view the image) and the `.html` for those objects and match
++   them. Put the same `data-ref="<id>"` attribute on the element you build for
++   each cited object — the tester's contract and the reviewer's visual check
++   select by it; a missing `data-ref` is a contract FAIL. Do not copy
++   placeholder data listed in `canvas.md`.
+ 3. **If no mock is attached**, implement against the named impeccable rules the
+    AC cites (spacing scale, contrast ratio, component naming, breakpoints).
+ 4. Your UI output **must pass `impeccable detect` on the first try** —
+--- a/.claude/agents/tester.md
++++ b/.claude/agents/tester.md
+@@ -453,6 +453,22 @@
+    mock". Never weaken, skip, or delete a contract assertion to get a pass — if an assertion
+    itself looks wrong, return FAIL with a note "suspected contract bug — BA to review."
+ 
++### Step 6.6 — Canvas comparison (only when Design Refs cite a canvas)
++
++If the ticket's `## Design Refs` has a `Canvas: docs/design/<slug>/…` line:
++
++1. For each cited `data-ref`, check `document.querySelectorAll('[data-ref="<id>"]').length >= 1`
++   on UAT with agent-browser. Missing → treat as a **contract FAIL** (coder did not
++   carry the `data-ref`), listed as `C-<id> missing on UAT`.
++2. Take an element screenshot of each one on UAT (1440 px viewport) and save it to
++   `/tmp/uat_<N>_<id>.png`; also crop the same `data-ref` from the canvas export
++   (`docs/design/<slug>/<Artboard>.html`, opened locally with agent-browser) to
++   `/tmp/canvas_<N>_<id>.png`.
++3. Add a `## Canvas Comparison` section to the report listing each pair of paths
++   and a one-line visible difference (or "no visible difference"). This section is
++   **informational**: only step 1 can fail the ticket; pixel differences are the
++   reviewer's call (follow-up), not a reason for NEEDS_FIXES.
++
+ ### Step 7 — Determine overall status
+ 
+ - `READY_FOR_UAT` — **`PYTEST_EXIT_CODE` is 0** AND all AC tests passed (skipped counts as manual, not fail) AND no UAT steps are ❌ FAIL AND **the design-contract check is `PASS` or `n/a`** (Step 6.5).
+--- a/.claude/agents/reviewer.md
++++ b/.claude/agents/reviewer.md
+@@ -62,6 +62,34 @@
+ - Did the ticket say "exclude `created_at` from response"? Did the code remember?
+ - Pick spec details that wouldn't show up in tester's UAT steps but are in the spec
+ 
++### Step 2.5 — Visual gap review against the canvas (UI tickets only)
++
++Run this for every merged ticket whose `## Design Refs` cites
++`Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>…`. Skip otherwise.
++
++1. **Is UAT showing this sprint?** Compare `UAT_DEPLOYED_SHA` (env, or
++   `GET $UAT_BASE_URL/api/environments` → uat commit) with `HEAD_REF`:
++   `git merge-base --is-ancestor <HEAD_REF> <uat_sha>`. If UAT does not contain
++   the sprint, or `AGENT_BROWSER` is not `1` / `agent-browser --version` fails,
++   record `Visual gap review: SKIP — <reason>` and move on. Never deploy or
++   restart anything to make it run.
++2. For each cited `data-ref`: open the page on UAT with agent-browser at a 1440 px
++   viewport, element-screenshot `[data-ref="<id>"]` → `uat-<id>.png`; open the
++   local canvas export the same way and screenshot the same selector →
++   `canvas-<id>.png`. Also read `<Artboard>.png` for context.
++3. Compare and note concrete gaps only: missing/extra element, wrong order or
++   grouping, wrong state/label/action, spacing or color clearly off the canvas
++   tokens, missing `data-ref`. Ignore placeholder data listed in `canvas.md`,
++   anti-aliasing, and font rendering differences.
++4. Classify: a missing object or wrong action = **SUGGESTION**; cosmetic drift = **NIT**.
++   Visual gaps are never BLOCKERS on their own.
++5. Each gap becomes a follow-up in Step 6 titled `[design-gap] <Artboard> › <data-ref>: <gap>`
++   with labels `follow-up`, `design-gap`, `frontend`, using the **Design-gap
++   follow-up body** template below. Group gaps on the same object into one ticket.
++   Screenshots go under `references/issue-<follow-up N>/` (`canvas-<id>.png`,
++   `uat-<id>.png`) committed with `scripts/create_ticket.py --attachment` or on a
++   `chore/design-gap-<N>` branch — never inline base64.
++
+ ### Step 3 — Sprint-level cross-cutting checks
+ 
+ After per-ticket review, look across the whole sprint diff:
+@@ -104,7 +132,7 @@
+ After posting the comment and creating follow-up tickets, exit cleanly. Print to stdout exactly one line in this format:
+ 
+ ```
+-Reviewer complete: <B> blockers, <S> suggestions, <I> nits, <F> follow-up tickets opened
++Reviewer complete: <B> blockers, <S> suggestions, <I> nits, <F> follow-up tickets opened, <G> design gaps
+ ```
+ 
+ Sprint manager parses this for the per-ticket status badge.
+@@ -113,7 +141,7 @@
+ 
+ ## Rules of Engagement
+ 
+-- **You are advisory.** You do not block, do not label `needs-rework`, do not change code, do not run the application.
++- **You are advisory.** You do not block, do not label `needs-rework`, do not change code, and do not run, deploy or restart the application. The only exception is Step 2.5: you may *read* the already-deployed UAT with agent-browser.
+ - **One comment per sprint summary.** Do not spam multiple comments. If you need to revise, edit the existing comment.
+ - **Be specific.** Every finding must reference a file path and line number (or function name) so the human can navigate to it. Vague findings like "code quality could be better" are not allowed.
+ - **Be conservative with BLOCKER.** When in doubt, classify as SUGGESTION. Reserve BLOCKER for issues a reasonable senior reviewer would also flag as a blocker.
+@@ -158,6 +186,7 @@
+ - Read access to the repo working directory
+ - No write access to source code (you cannot make commits)
+ - No ability to run the application (you cannot start servers, run tests, etc.) — that's the tester's lane
++- `agent-browser` (read-only, Step 2.5 only) against `UAT_BASE_URL` and local `docs/design/` exports
+ 
+ ---
+ 
+@@ -239,6 +268,34 @@
+ 
+ ## Severity
+ <suggestion | nit>
++```
++
++---
++
++## Design-gap Follow-up Body Template
++
++```
++## Context
++Visual gap review of sprint-N (sprint summary: #<SPRINT_SUMMARY_ISSUE>), original ticket #<N>.
++Canvas: <canvas URL>#artboard-<Artboard>  ·  Export: docs/design/<slug>/<Artboard>.html
++Object: `<data-ref>` — <what it is, from canvas.md>
++
++## Gap
++| Canvas | UAT (<uat_sha>) |
++|---|---|
++| ![canvas](references/issue-<this N>/canvas-<id>.png) | ![uat](references/issue-<this N>/uat-<id>.png) |
++
++- <concrete difference 1>
++- <concrete difference 2>
++
++## Acceptance Criteria
++- [ ] `[data-ref="<id>"]` on <page> matches docs/design/<slug>/<Artboard>.png for: <the differences above>
++
++## Design Refs
++- Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>
++
++## Severity
++<suggestion | nit>
+ ```
+ 
+ ---

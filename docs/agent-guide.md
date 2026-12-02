@@ -17,20 +17,27 @@ approved ones. The estimator runs automatically per ticket after posting.
 
 ### Step 1 — Submit the bulk job (202 Accepted)
 
+The endpoint takes **multipart form fields**, not JSON:
+
 ```
 POST /api/tickets/bulk
-Content-Type: application/json
+Content-Type: multipart/form-data
 
-{
-  "project": "owner/repo",
-  "prompt": "Create tickets for <feature description>"
-}
+repo=owner/repo
+prompts=["<requirement 1>", "<requirement 2>"]      # JSON array string, max 25
+default_labels=["enhancement"]                      # optional JSON array string
+concurrency=3                                       # optional
+sprint_label=                                       # optional: "", "NEW" or "sprint-N"
+files=<attachments>                                 # optional .png/.jpg/.md/.html/.pdf
 ```
 
 Response body:
 ```json
-{"job_id": "<uuid>", "status": "running"}
+{"job_id": "<uuid>"}
 ```
+
+Only send requirements an agent can finish end-to-end — see
+`.claude/skills/commander-bulk-create/SKILL.md` (feasibility gate).
 
 ### Step 2 — Poll the job status
 
@@ -39,8 +46,8 @@ GET /api/tickets/bulk/{job_id}
 ```
 
 Key response fields:
-- `status` — `"running"` | `"done"` | `"failed"`
-- `tickets` — array of draft ticket objects with `title`, `body`, `size`
+- `status` — `"running"` | `"drafts_ready"` | `"done"` | `"stopped"` | `"failed"`
+- `tickets[]` — `index`, `state` (`pending` | `drafting` | `draft_ready` | `failed` | `skipped`), `title`, `body`, `suggested_labels`, `error`
 
 Or stream events via SSE:
 
@@ -54,7 +61,7 @@ GET /api/tickets/bulk/{job_id}/stream
 POST /api/tickets/bulk/{job_id}/post-selected
 Content-Type: application/json
 
-{"selected_indices": [0, 1, 2]}
+{"tickets": [{"index": 0}, {"index": 2, "labels": ["frontend"]}], "sprint_label": null}
 ```
 
 The estimator fires automatically for each posted ticket.

@@ -329,6 +329,10 @@ class ProjectDispatchConfig:
     coder_model: Optional[str] = None
     reviewer_model: Optional[str] = None
     documentor_model: Optional[str] = None
+    # Interpreter for the project's own test suite (sprint.yaml ``tests.python``).
+    # The sprint-PR gate must not run a target project's tests with commander's
+    # venv — the project's dependencies are not installed there.
+    test_python: Optional[str] = None
 
     def prompt_for(self, step: str, issue_url: str) -> str:
         template = self.coder_prompt if step == "coder" else self.tester_prompt
@@ -403,7 +407,56 @@ def load_project_config(project_root: Path) -> ProjectDispatchConfig:
         coder_model=agent_config.get("coder_model"),
         reviewer_model=agent_config.get("reviewer_model"),
         documentor_model=agent_config.get("documentor_model"),
+        test_python=((data.get("tests") or {}).get("python") or None),
     )
+
+
+def resolve_test_python(config: Optional["ProjectDispatchConfig"]) -> Optional[str]:
+    """Interpreter for running a project's suite, or None for ``sys.executable``.
+
+    Order: sprint.yaml ``tests.python``; then ``venv/bin/python`` or
+    ``.venv/bin/python`` in the coder worktree; else None (commander's own
+    interpreter, which is right for commander itself).
+    """
+    if config is None:
+        return None
+    if config.test_python:
+        return str(Path(config.test_python).expanduser())
+    for rel in ("venv/bin/python", ".venv/bin/python"):
+        cand = config.coder_worktree / rel
+        if cand.exists():
+            return str(cand)
+    return None
+
+
+def sprint_branch_instructions(step: str, sprint_branch: str) -> str:
+    """Branch rules appended to coder/tester prompts when a sprint branch is active.
+
+    Projects other than commander have no ``start_feature.py`` /
+    ``finish_feature.py`` to auto-detect ``sprint/sprint-N``; their prompts and
+    CLAUDE.md say "develop". Without this, tickets landed straight on develop and
+    the sprint→develop PR was empty (#2329 model, cross-project).
+    """
+    if step == "coder":
+        return (
+            f"SPRINT BRANCH: this sprint integrates on `{sprint_branch}`, not develop. "
+            f"Create your feature branch from it: `git fetch origin && git checkout -b "
+            f"feature/<N>-<slug> origin/{sprint_branch}`. If the feature branch already "
+            f"exists, make sure it is based on `{sprint_branch}`. This overrides any "
+            "'branch off develop' wording above or in CLAUDE.md."
+        )
+    if step == "tester":
+        return (
+            f"SPRINT BRANCH: this sprint integrates on `{sprint_branch}`, not develop. "
+            f"On pass, merge the feature branch into `{sprint_branch}` "
+            f"(`git fetch origin && git checkout {sprint_branch} && git pull --ff-only origin "
+            f"{sprint_branch} && git merge --no-ff <feature-branch> && git push origin "
+            f"{sprint_branch}`), never into develop, and compare test results against "
+            f"`{sprint_branch}`. Do not open a PR — dispatch opens the single "
+            f"{sprint_branch} → develop PR when the sprint finishes. This overrides any "
+            "'merge to develop' wording above or in CLAUDE.md."
+        )
+    return ""
 
 
 def build_agent_env(step: str, issue: int) -> dict:
@@ -619,7 +672,8 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
 
 
 def _gate_sprint_pr(
-    *, sprint_branch: str, target: str = "develop", repo: str, cwd: Path, **kw
+    *, sprint_branch: str, target: str = "develop", repo: str, cwd: Path,
+    python: Optional[str] = None, **kw
 ) -> tuple[bool, str]:
     """Baseline-delta check for the sprint → develop PR (AC #2316 + #2329).
 
@@ -697,7 +751,8 @@ def _gate_sprint_pr(
                 f"{(add.stderr or add.stdout).strip()[:300]}"
             )
         try:
-            result = run_pytest(pytest_args, cwd=wt, timeout=timeout)
+            py_kw = {"python": python} if python else {}
+            result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
             output = (result.stdout or "") + (result.stderr or "")
         except subprocess.TimeoutExpired:
             return False, f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
@@ -733,7 +788,9 @@ def _gate_sprint_pr(
     return check.allowed, check.summary()
 
 
-def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
+def _open_sprint_pr(
+    run: DispatchRun, *, cwd: Path, python: Optional[str] = None
+) -> Optional[int]:
     """Open a PR from sprint/sprint-N into develop (issue #2329).
 
     Runs the baseline-delta check (_gate_sprint_pr) against develop first so
@@ -748,7 +805,7 @@ def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
         return None
 
     gate_ok, gate_msg = _gate_sprint_pr(
-        sprint_branch=branch, target="develop", repo=repo, cwd=cwd,
+        sprint_branch=branch, target="develop", repo=repo, cwd=cwd, python=python,
     )
     if not gate_ok:
         run.sprint_pr_error = f"baseline gate refused: {gate_msg}"
@@ -994,6 +1051,10 @@ def _execute_run_inner(
                 config.prompt_for(step, f"https://github.com/{run.repo}/issues/{issue}")
                 if config else None
             )
+            if step_prompt and run.sprint_branch:
+                extra = sprint_branch_instructions(step, run.sprint_branch)
+                if extra:
+                    step_prompt = step_prompt.rstrip() + "\n\n" + extra
             step_model = config.model_for(step) if config else None
 
             ok, detail = spawn(
@@ -1098,7 +1159,9 @@ def _execute_run_inner(
     # after reviewer + documentor succeed (or are skipped) — #2343.
     if run.sprint_branch:
         step_cwd = config.worktree_for("coder") if config else cwd
-        pr_num = _open_sprint_pr(run, cwd=step_cwd)
+        test_python = resolve_test_python(config)
+        pr_kwargs = {"python": test_python} if test_python else {}
+        pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)
         run.sprint_pr_number = pr_num
 
     save_run(run, repo_root)

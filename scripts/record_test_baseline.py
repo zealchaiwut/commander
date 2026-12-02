@@ -131,6 +131,20 @@ def main() -> None:
         help="measure --ref in a throwaway detached git worktree (always clean) "
              "instead of --repo-root/cwd",
     )
+    p.add_argument(
+        "--python",
+        default=None,
+        help="interpreter to run the suite with (default: this one). Use the "
+        "target project's venv python for non-commander repos — the sprint-PR "
+        "gate resolves the same interpreter",
+    )
+    p.add_argument(
+        "--commander-dir",
+        default=None,
+        help="the .commander dir to write the baseline into (default: this "
+        "repo's). For another project pass ~/dev/<project>/.commander, where "
+        "the sprint-PR gate looks",
+    )
     p.add_argument("--dry-run", action="store_true", help="measure and print, write nothing")
     args = p.parse_args()
 
@@ -197,6 +211,7 @@ def _record(args, run_root: Path, label_ref: str | None = None) -> None:
             shlex.split(args.pytest_args),
             cwd=run_root,
             timeout=args.timeout,
+            python=args.python,
         )
     except subprocess.TimeoutExpired:
         print(
@@ -261,12 +276,18 @@ def _record(args, run_root: Path, label_ref: str | None = None) -> None:
         pytest_args=args.pytest_args,
     )
 
+    _cdir = (
+        Path(args.commander_dir).expanduser()
+        if args.commander_dir
+        else REPO_ROOT / ".commander"
+    )
+
     if args.dry_run:
         print("\n--dry-run: nothing written. Would write to:")
-        print(f"  {baseline_path(args.repo, REPO_ROOT / '.commander')}")
+        print(f"  {baseline_path(args.repo, _cdir)}")
         return
 
-    path = save_baseline(baseline, REPO_ROOT / ".commander")
+    path = save_baseline(baseline, _cdir)
     print(f"\nWrote baseline to {path}")
 
 

@@ -31,6 +31,7 @@ def run_pytest(
     timeout: Optional[float] = None,
     env: Optional[Mapping[str, str]] = None,
     isolate_db: bool = True,
+    python: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
     """Run ``python -m pytest <args>`` and kill the whole process group on timeout.
 
@@ -50,7 +51,9 @@ def run_pytest(
         run_env["COMMANDER_TEST_DB"] = db_path
         run_env["DB_PATH"] = db_path
 
-    cmd = [sys.executable, "-m", "pytest", *list(args)]
+    # ``python``: the target project's interpreter. Defaults to this process's,
+    # which is only right when the suite being run is commander's own.
+    cmd = [python or sys.executable, "-m", "pytest", *list(args)]
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),

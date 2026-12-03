@@ -8,7 +8,6 @@ injected into this module's namespace so ``_server().<helper>`` calls work.
 import asyncio
 import importlib.util as _importlib_util
 import logging
-from fastapi.responses import JSONResponse
 import subprocess
 import sys
 import time
@@ -344,20 +343,9 @@ app.include_router(brain_router)
 
 # ── Middleware ────────────────────────────────────────────────────────────────
 
-@app.middleware("http")
-async def _contain_unhandled_errors(request: Request, call_next):
-    """Innermost layer: turn any unhandled error (e.g. ResponseValidationError
-    during response serialization) into a 500 for this request only, so it
-    cannot propagate through the nested BaseHTTPMiddleware stack and take the
-    worker down (issue #2229)."""
-    try:
-        return await call_next(request)
-    except Exception:  # noqa: BLE001
-        logging.getLogger(__name__).exception(
-            "Unhandled error serving %s %s", request.method, request.url.path
-        )
-        return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+from error_containment import contain_unhandled_errors  # noqa: E402
 
+app.middleware("http")(contain_unhandled_errors)  # first => innermost (#2229)
 
 @app.middleware("http")
 async def _bearer_auth(request: Request, call_next):

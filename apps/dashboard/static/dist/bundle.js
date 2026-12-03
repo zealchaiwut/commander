@@ -3075,7 +3075,6 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     const state = (s.lifecycle_state || "").toLowerCase();
     const lbl = escHtml(s.label || "");
-    const rawLabel = s.label || "";
     const reconcileBtn = `<button type="button" class="hist-head-btn hist-head-btn--reconcile"
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">

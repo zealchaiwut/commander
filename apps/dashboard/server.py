@@ -343,6 +343,10 @@ app.include_router(brain_router)
 
 # ── Middleware ────────────────────────────────────────────────────────────────
 
+from error_containment import contain_unhandled_errors  # noqa: E402
+
+app.middleware("http")(contain_unhandled_errors)  # first => innermost (#2229)
+
 @app.middleware("http")
 async def _bearer_auth(request: Request, call_next):
     from routers.auth import bearer_auth_gate  # noqa: PLC0415

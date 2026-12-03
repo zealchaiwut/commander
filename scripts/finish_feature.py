@@ -556,10 +556,13 @@ def main():
 
     # finish_feature is the single owner of the SIT -> UAT transition, for both a
     # manual /tester run and API dispatch (dispatch_runner only verifies it).
-    _apply_uat(args.issue, args.repo)
+    # The merge already landed, so a failed transition exits non-zero only after
+    # the merged marker: callers can tell "merged but stuck on SIT" from success.
+    if _apply_uat(args.issue, args.repo) is False:
+        sys.exit(1)
 
 
-def _apply_uat(issue_num: int, repo) -> None:
+def _apply_uat(issue_num: int, repo) -> bool:
     """Transition the ticket to UAT after a successful merge.
 
     This is the only place the UAT label is applied: the tester prompt tells the
@@ -572,8 +575,11 @@ def _apply_uat(issue_num: int, repo) -> None:
         from services.sprint_manager.state_machine import TicketState, transition
         transition(issue_num, TicketState.UAT, actor="finish_feature", repo=repo)
         sys.stdout.write(str(f"Label transitioned to UAT for issue #{issue_num}\n"))
+        return True
     except Exception as exc:
         sys.stdout.write(str(f"Warning: UAT transition failed for #{issue_num}: {exc}\n"))
+        sys.stdout.write(f"FINISH_FEATURE_OUTCOME uat_transition_failed issue={issue_num}\n")
+        return False
 
 
 if __name__ == "__main__":

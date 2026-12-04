@@ -25,8 +25,9 @@ def test_dead_frontend_tests_removed():
 def test_route_table_has_no_duplicates_and_no_hardcoded_count():
     sys.path.insert(0, str(ROOT / "apps" / "dashboard"))
     import server
+    from route_utils import flat_routes
     seen = set()
-    for r in server.app.routes:
+    for r in flat_routes(server.app):
         for m in getattr(r, "methods", None) or ["WS"]:
             key = (m, r.path)
             assert key not in seen

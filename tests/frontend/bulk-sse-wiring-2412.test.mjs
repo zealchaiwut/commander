@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as wd from '../../apps/dashboard/static/src/bulk-create/sse-watchdog.js';
+import { connectBulkSse } from '../../apps/dashboard/static/src/bulk-create/sse-connect.js';
 
 const html = fs.readFileSync(new URL('../../apps/dashboard/static/project.html', import.meta.url), 'utf8');
 const start = html.indexOf('function _bcConnectSSE(jobId) {');
@@ -44,6 +45,9 @@ function makeSandbox() {
   sb.clearTimeout = (t) => { t.cleared = true; };
   sb.createSseWatchdog = (ms, cb) => wd.createSseWatchdog(ms, cb, sb);
   sb.wireBulkStreamWatchdog = (es, ctx) => wd.wireBulkStreamWatchdog(es, ctx, sb, doc);
+  // The page exposes the #2483 module as window.connectBulkSse; use the real one,
+  // handing it the sandbox's fake EventSource.
+  sb.connectBulkSse = (jobId, ctx) => connectBulkSse(jobId, ctx, sb.EventSource);
   sb.BC_SSE_FIRST_FRAME_MS = wd.BC_SSE_FIRST_FRAME_MS;
   sb.BC_SSE_IDLE_MS = wd.BC_SSE_IDLE_MS;
   sb.showSseTimeoutError = wd.showSseTimeoutError;

@@ -10,7 +10,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_ROOT / "scripts"
@@ -156,16 +155,7 @@ def test_remove_neon_dualwrite__readme_documents_optional_export():
     assert "export_to_neon.py" in readme, "README does not reference the export script"
 
 
-def test_remove_neon_dualwrite__alembic_and_models_intact():
-    # AC: Alembic migrations and SQLAlchemy models remain intact.
-    versions = REPO_ROOT / "alembic" / "versions"
-    assert versions.is_dir(), "alembic/versions missing"
-    migrations = list(versions.glob("0*.py"))
-    assert len(migrations) >= 8, f"expected >=8 alembic migrations, found {len(migrations)}"
+def test_remove_neon_dualwrite__alembic_retired_models_intact():
+    # AC: Alembic is retired (issue #2399); SQLAlchemy models remain for the export.
+    assert not (REPO_ROOT / "alembic").exists(), "alembic/ should be retired"
     assert (SM / "models.py").exists(), "SQLAlchemy models.py missing"
-
-
-def test_remove_neon_dualwrite__alembic_pointed_at_database_url():
-    # AC: models/migrations point at the configured DB (DATABASE_URL), not hardcoded.
-    env_py = (REPO_ROOT / "alembic" / "env.py").read_text()
-    assert "DATABASE_URL" in env_py, "alembic env.py no longer reads DATABASE_URL"

@@ -13,7 +13,30 @@ import sys
 from pathlib import Path
 
 
+MIN_PYTHON = (3, 12)
+
+
+def check_python_version(version_info=None) -> None:
+    """Exit with a clear message when running on Python < 3.12 (issue #2402)."""
+    vi = tuple(version_info or sys.version_info)[:2]
+    if vi < MIN_PYTHON:
+        need = ".".join(map(str, MIN_PYTHON))
+        have = ".".join(map(str, vi))
+        sys.exit(
+            f"ERROR: Commander requires Python {need} or newer (running {have}). "
+            f"Recreate the venv with python{need}: "
+            f"python{need} -m venv venv && scripts/sync_deps.sh"
+        )
+
+
+def resolve_uvicorn(repo_root: Path) -> str:
+    """Return the shared repo venv's uvicorn (same venv as start_prd.sh/launchd)."""
+    venv_uvicorn = repo_root / "venv" / "bin" / "uvicorn"
+    return str(venv_uvicorn) if venv_uvicorn.exists() else "uvicorn"
+
+
 def main() -> None:
+    check_python_version()
     here = Path(__file__).parent
 
     # Install size-rotating logging for prd.log before launching (issue #762).
@@ -26,13 +49,8 @@ def main() -> None:
     except Exception:
         pass
 
-    venv_uvicorn = here / "venv" / "bin" / "uvicorn"
     port = os.environ.get("PORT", "8000")
-
-    if venv_uvicorn.exists():
-        uvicorn_cmd = str(venv_uvicorn)
-    else:
-        uvicorn_cmd = "uvicorn"
+    uvicorn_cmd = resolve_uvicorn(repo_root)
 
     cmd = [uvicorn_cmd, "server:app", "--host", "0.0.0.0", "--port", port]
     print(f"Starting Commander dashboard on port {port} ...")

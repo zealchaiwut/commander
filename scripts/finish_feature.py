@@ -143,7 +143,12 @@ def _changed_files_vs_target(branch: str, target: str) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
-def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
+def _run_suite_on_branch(
+    branch: str,
+    timeout_seconds: int,
+    pytest_args_str: str | None = None,
+    explicit_args: list[str] | None = None,
+) -> tuple[str, bool]:
     """Run pytest against origin/<branch> in a throwaway worktree.
 
     A worktree is used rather than a checkout because finish_feature deliberately
@@ -151,13 +156,21 @@ def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
     worktree, where git would refuse.
 
     Returns (combined_output, timed_out).
+
+    Uses a process-group kill on timeout (issue #2345) so nested pytest
+    grandchildren spawned by meta-tests cannot survive as PPID-1 orphans.
     """
     import tempfile
 
+    from services.sprint_manager.pytest_runner import run_pytest
+
     # Default excludes live_http tests so baseline counts are stable across runs (#2339).
     # Use shlex.split so quoted expressions like -m "not live_http" parse correctly.
-    pytest_args = shlex.split(
-        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS", 'tests/ -q -m "not live_http"')
+    # `explicit_args` (flake re-run, #2405) bypasses all scope resolution.
+    pytest_args = explicit_args or shlex.split(
+        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
+        or pytest_args_str
+        or 'tests/ -q -m "not live_http"'
     )
     tmpdir = tempfile.mkdtemp(prefix="commander-baseline-")
     wt = str(Path(tmpdir) / "wt")
@@ -166,9 +179,8 @@ def _run_suite_on_branch(branch: str, timeout_seconds: int) -> tuple[str, bool]:
         if not ok:
             return (f"could not create worktree for origin/{branch}: {out}", False)
         try:
-            proc = subprocess.run(
-                [sys.executable, "-m", "pytest", *pytest_args],
-                cwd=wt, capture_output=True, text=True, timeout=timeout_seconds,
+            proc = run_pytest(
+                pytest_args, cwd=wt, timeout=timeout_seconds,
             )
             return ((proc.stdout or "") + (proc.stderr or ""), False)
         except subprocess.TimeoutExpired as exc:
@@ -227,7 +239,13 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
     # recorded over `tests/ -q` cannot be compared against a scoped branch run
     # (issue #2331); warn loudly rather than compare incomparable numbers.
     # Default excludes live_http tests so baseline and per-merge run are comparable (#2339).
-    branch_args = os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS", 'tests/ -q -m "not live_http"')
+    # Default to the args the baseline was recorded with so the two sides always
+    # measure the same scope (otherwise the warning below fires on every merge).
+    branch_args = (
+        os.environ.get("COMMANDER_BASELINE_PYTEST_ARGS")
+        or (baseline.pytest_args if baseline is not None and baseline.pytest_args else "")
+        or 'tests/ -q -m "not live_http"'
+    )
     if baseline is not None and baseline.pytest_args and baseline.pytest_args != branch_args:
         sys.stderr.write(
             f"WARNING: baseline was recorded with pytest args {baseline.pytest_args!r} "
@@ -235,8 +253,45 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
             f"re-record the baseline with the same scope.\n"
         )
 
+    # Staleness (#2405): a baseline far behind the target mixes unrelated drift
+    # into the comparison. Warn by default; COMMANDER_BASELINE_STALE_MODE=refuse
+    # turns it into a refusal.
+    if baseline is not None:
+        from services.sprint_manager.merge_baseline import baseline_staleness, staleness_mode
+
+        stale = baseline_staleness(baseline, target)
+        if stale.stale:
+            if staleness_mode() == "refuse":
+                msg = (
+                    f"⛔ **Baseline-delta check refused: stale baseline** — {stale.message}.\n\n"
+                    "Re-record with `scripts/record_test_baseline.py --worktree`, or pass "
+                    "`--override-baseline`."
+                )
+                sys.stderr.write(msg + "\n")
+                _post_comment(issue_num, msg, repo)
+                if not override:
+                    sys.exit(1)
+                _record_override(issue_num, "stale baseline", repo)
+            else:
+                sys.stderr.write(f"WARNING: stale baseline — {stale.message}.\n")
+
+    # No baseline means check_against_baseline refuses whatever the suite
+    # reports, so refuse now instead of spending up to the timeout first (#2415).
+    if baseline is None:
+        msg = (
+            "⛔ **Baseline-delta check refused: no baseline recorded** for this project. "
+            "Record one with `scripts/record_test_baseline.py --repo owner/repo` "
+            "(or pass `--override-baseline`). The suite was not run."
+        )
+        sys.stderr.write(msg + "\n")
+        _post_comment(issue_num, msg, repo)
+        if not override:
+            sys.exit(1)
+        _record_override(issue_num, "no baseline recorded", repo)
+        return
+
     sys.stdout.write(f"Running suite on origin/{branch} for baseline-delta check…\n")
-    output, timed_out = _run_suite_on_branch(branch, timeout_seconds)
+    output, timed_out = _run_suite_on_branch(branch, timeout_seconds, branch_args)
 
     if timed_out:
         msg = (
@@ -272,6 +327,39 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
         errored_now=errored,
         erroring_test_ids_now=parse_errored_test_ids(output),
     )
+
+    if not check.allowed and check.new_failing_tests and passed + failed > 0:
+        # Flake retry (#2405): re-run only the newly failing IDs once; an ID that
+        # passes on retry is a flake and does not count. Only IDs that fail again do.
+        from services.sprint_manager.merge_baseline import (
+            MAX_RETRY_IDS,
+            flaky_ids_after_rerun,
+            new_failure_candidates,
+        )
+
+        candidates = new_failure_candidates(parse_failed_test_ids(output), baseline)
+        if 0 < len(candidates) <= MAX_RETRY_IDS:
+            sys.stdout.write(
+                f"Re-running {len(candidates)} newly failing test(s) once to rule out flakes…\n"
+            )
+            rerun_out, rerun_timed_out = _run_suite_on_branch(
+                branch, timeout_seconds, None, ["-q", "-p", "no:cacheprovider", *candidates],
+            )
+            flaky = [] if rerun_timed_out else flaky_ids_after_rerun(candidates, rerun_out)
+            if flaky:
+                sys.stdout.write(
+                    f"{len(flaky)} test(s) passed on retry and are treated as flaky:\n"
+                    + "".join(f"  - {t}\n" for t in flaky)
+                )
+                flaky_set = set(flaky)
+                check = check_against_baseline(
+                    failed_now=max(failed - len(flaky), 0),
+                    failing_test_ids_now=[i for i in parse_failed_test_ids(output) if i not in flaky_set],
+                    baseline=baseline,
+                    changed_files=changed or None,
+                    passed_now=passed + len(flaky),
+                    collection_error=collection_failed(output),
+                )
 
     if check.allowed:
         sys.stdout.write(check.summary() + "\n")
@@ -348,9 +436,18 @@ def main():
         or os.environ.get("COMMANDER_MERGE_TARGET", "").strip()
     )
     if not _explicit_target:
-        detected = sprint_branch.detect_sprint_branch_for_issue(
-            args.issue, repo_name=args.repo,
-        )
+        try:
+            detected = sprint_branch.detect_sprint_branch_for_issue(
+                args.issue, repo_name=args.repo, strict=True,
+            )
+        except sprint_branch.SprintBranchLookupError as exc:
+            # Fail closed: falling back to develop would merge a sprint ticket
+            # straight into develop on a transient GitHub error.
+            sys.stderr.write(
+                f"ERROR: cannot determine sprint branch for issue #{args.issue}: {exc}\n"
+                "Refusing to fall back to develop. Retry, or pass --target-branch.\n"
+            )
+            sys.exit(2)
         if detected:
             target = detected
 
@@ -427,7 +524,28 @@ def main():
     if merge_sha:
         _record_merge_accuracy(args.issue, merge_sha, _REPO_ROOT, target)
 
-    _run("git", "push", "origin", target)
+    # A concurrent merge into the same target can reject this push. Pull the new
+    # remote tip (merging it into our merge commit) and retry once; if it still
+    # fails, undo the unpushed local merge so the next run does not start from a
+    # diverged target. ORIG_HEAD-style rollback is limited to the merge commit
+    # created above (merge_sha) — nothing else is touched.
+    pushed = _try("git", "push", "origin", target)[0]
+    if not pushed:
+        _try("git", "pull", "--no-rebase", "--no-edit", "origin", target)
+        pushed = _try("git", "push", "origin", target)[0]
+    if not pushed:
+        if merge_sha:
+            _try("git", "reset", "--hard", f"{merge_sha}^1")
+        msg = (
+            f"❌ **Push of `{target}` rejected** after retry — the merge of `{branch}` was "
+            f"rolled back locally and nothing was pushed. Re-run the tester step."
+        )
+        sys.stderr.write(msg + "\n")
+        try:
+            github_client.add_comment(args.issue, msg, repo_name=args.repo)
+        except Exception:
+            pass
+        sys.exit(1)
     sys.stdout.write(str(f"Pushed {target}.") + "\n")
 
     # Clean up feature branch — use -D (force) since the branch may be checked
@@ -437,33 +555,35 @@ def main():
 
     sys.stdout.write(str(f"✅  Merged {branch} into {target}") + "\n")
     sys.stdout.write(str("    Feature branch deleted locally and on origin") + "\n")
-    # Signal to sprint_manager that merge succeeded; label transitions are
-    # handled exclusively by sprint_manager via state_machine.transition().
+    # Signal to dispatch_runner that the merge succeeded.
     sys.stdout.write(str(f"FINISH_FEATURE_OUTCOME merged sha={merge_sha} branch={branch}") + "\n")
 
-    # Manual /tester path: apply UAT label here.
-    # When sprint_manager dispatches finish_feature it sets COMMANDER_SPRINT_RUNNING
-    # and handles the UAT transition itself — skip to avoid double-transition.
-    _apply_uat_if_manual(args.issue, args.repo)
+    # finish_feature is the single owner of the SIT -> UAT transition, for both a
+    # manual /tester run and API dispatch (dispatch_runner only verifies it).
+    # The merge already landed, so a failed transition exits non-zero only after
+    # the merged marker: callers can tell "merged but stuck on SIT" from success.
+    if _apply_uat(args.issue, args.repo) is False:
+        sys.exit(1)
 
 
-def _apply_uat_if_manual(issue_num: int, repo) -> None:
-    """Transition ticket to UAT unless the dispatch path owns the transition.
+def _apply_uat(issue_num: int, repo) -> bool:
+    """Transition the ticket to UAT after a successful merge.
 
-    sprint_manager sets COMMANDER_SPRINT_RUNNING when it calls this script;
-    a non-empty value means the dispatch path will handle the UAT label.
-    When unset (manual /tester run), we apply it here so the ticket is not
-    stuck on SIT forever.
+    This is the only place the UAT label is applied: the tester prompt tells the
+    agent not to touch labels, and dispatch_runner only verifies the result
+    (ticket_verify.ticket_advanced). The old env-var skip keyed on
+    COMMANDER_SPRINT_RUNNING, which nothing sets since the orchestrator was
+    deleted (issue #2411). transition() is a no-op if already in UAT.
     """
-    if os.environ.get("COMMANDER_SPRINT_RUNNING", "").strip():
-        return
-
     try:
         from services.sprint_manager.state_machine import TicketState, transition
         transition(issue_num, TicketState.UAT, actor="finish_feature", repo=repo)
         sys.stdout.write(str(f"Label transitioned to UAT for issue #{issue_num}\n"))
+        return True
     except Exception as exc:
         sys.stdout.write(str(f"Warning: UAT transition failed for #{issue_num}: {exc}\n"))
+        sys.stdout.write(f"FINISH_FEATURE_OUTCOME uat_transition_failed issue={issue_num}\n")
+        return False
 
 
 if __name__ == "__main__":

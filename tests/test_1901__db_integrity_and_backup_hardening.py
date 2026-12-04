@@ -156,7 +156,9 @@ class TestLocalBackup:
         backup_dir = tmp_path / "backups"
 
         for _ in range(3):
-            backup.backup_db_local(db_path, backup_dir)
+            # explicit n_keep = flat retention; the default is tiered (#2401)
+            # and would collapse same-hour backups into one.
+            backup.backup_db_local(db_path, backup_dir, n_keep=5)
             time.sleep(0.01)
 
         listed = backup.list_local_backups(backup_dir)
@@ -190,9 +192,10 @@ class TestLocalBackup:
 
 class TestWalHardening:
     def test_wal_mode_is_active(self, tmp_path, monkeypatch):
-        """get_conn sets journal_mode=WAL; PRAGMA journal_mode returns 'wal'."""
+        """init_db sets journal_mode=WAL once (#2400); it persists in the file."""
         db_path = tmp_path / "wal_test.db"
         monkeypatch.setattr(db, "DB_PATH", db_path)
+        db.init_db()
         with db.get_conn() as conn:
             mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert mode == "wal"

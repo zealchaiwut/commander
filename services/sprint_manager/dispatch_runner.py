@@ -25,8 +25,8 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import signal
 import subprocess
-import sys
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -36,9 +36,14 @@ from typing import Callable, Optional
 
 RUNTIME_DIRNAME = "runtime"
 STEPS = ("coder", "tester")
+# Once-per-sprint wrap-up after every ticket's tester step succeeds, before the
+# sprint→develop PR opens (issue #2343). Not part of the per-ticket loop.
+WRAPUP_STEPS = ("reviewer", "documentor")
 
-DEFAULT_MODEL = os.environ.get("COMMANDER_DISPATCH_MODEL", "sonnet")
+DEFAULT_MODEL = os.environ.get("COMMANDER_DISPATCH_MODEL", "claude-sonnet-5-5")
 DEFAULT_AGENT_TIMEOUT = int(os.environ.get("COMMANDER_DISPATCH_AGENT_TIMEOUT", "3600"))
+DEFAULT_REVIEWER_MODEL = "claude-haiku-4-5"
+DEFAULT_DOCUMENTOR_MODEL = "claude-sonnet-5-5"
 
 # Appended to every agent prompt. With the gate pipeline deleted, the
 # instructions given to an agent are most of the quality bar that remains, so
@@ -86,11 +91,14 @@ class DispatchRun:
     current_issue: Optional[int] = None
     current_step: Optional[str] = None
     failed_issue: Optional[int] = None
+    failed_step: Optional[str] = None  # set on wrap-up failure (#2343)
     outcomes: list[StepOutcome] = field(default_factory=list)
     started_at: str = ""
     finished_at: str = ""
     sprint_branch: Optional[str] = None  # sprint/sprint-N when branch model is active (#2329)
     sprint_pr_number: Optional[int] = None  # PR opened from sprint branch → develop
+    sprint_pr_error: Optional[str] = None  # why the sprint PR was not opened
+    error: Optional[str] = None  # runner-level crash message
 
     def to_dict(self) -> dict:
         return {
@@ -102,17 +110,23 @@ class DispatchRun:
             "current_issue": self.current_issue,
             "current_step": self.current_step,
             "failed_issue": self.failed_issue,
+            "failed_step": self.failed_step,
             "outcomes": [o.to_dict() for o in self.outcomes],
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "remaining": self.remaining(),
             "sprint_branch": self.sprint_branch,
             "sprint_pr_number": self.sprint_pr_number,
+            "sprint_pr_error": self.sprint_pr_error,
+            "error": self.error,
         }
 
     def remaining(self) -> list[int]:
         done = {o.issue for o in self.outcomes if o.step == "tester" and o.ok}
         return [t for t in self.tickets if t not in done]
+
+
+_COMMANDER_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def runtime_dir(repo_root: Path) -> Path:
@@ -130,7 +144,10 @@ def stop_flag_path(run_id: str, repo_root: Path) -> Path:
 def save_run(run: DispatchRun, repo_root: Path) -> Path:
     path = run_path(run.run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
+    # Atomic write: a concurrent poll must never read a partial file.
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
+    os.replace(tmp, path)
     return path
 
 
@@ -144,18 +161,154 @@ def load_run(run_id: str, repo_root: Path) -> Optional[dict]:
         return None
 
 
+_ACTIVE_DISPATCH_STATUSES = frozenset({"queued", "running"})
+
+
+def list_dispatch_runs(
+    repo_root: Path,
+    *,
+    statuses: Optional[set[str] | frozenset[str]] = None,
+    sprint_label: Optional[str] = None,
+    repo: Optional[str] = None,
+) -> list[dict]:
+    """Load ``dispatch-*.json`` records under ``.commander/runtime`` (#2355).
+
+    Local files only — no GitHub. ``statuses`` defaults to active
+    (``queued`` / ``running``). Matching is exact on ``sprint_label`` when
+    given; ``repo`` matches the stored ``repo`` field (owner/repo) when given.
+    """
+    wanted = statuses if statuses is not None else _ACTIVE_DISPATCH_STATUSES
+    # Dispatch writes run files under the *Commander* repo root, but callers
+    # pass the target project's root (cross-project dispatch). Scan both so a
+    # run is found wherever it was written; de-duplicate by run_id.
+    roots = [runtime_dir(repo_root)]
+    commander_rt = runtime_dir(_COMMANDER_ROOT)
+    if commander_rt not in roots:
+        roots.append(commander_rt)
+    paths: list[Path] = []
+    for root in roots:
+        if root.is_dir():
+            paths.extend(sorted(root.glob("dispatch-*.json")))
+    if not paths:
+        return []
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    for path in paths:
+        if path.name.endswith(".stop"):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        rid = data.get("run_id")
+        if rid in seen_ids:
+            continue
+        if rid:
+            seen_ids.add(rid)
+        if wanted is not None and data.get("status") not in wanted:
+            continue
+        if sprint_label is not None and data.get("sprint_label") != sprint_label:
+            continue
+        if repo is not None:
+            run_repo = data.get("repo") or ""
+            if run_repo and run_repo != repo and not _repo_aliases_match(run_repo, repo):
+                continue
+        out.append(data)
+    return out
+
+
+def _repo_aliases_match(a: str, b: str) -> bool:
+    """True when owner/repo and bare slug refer to the same project."""
+    a = (a or "").strip()
+    b = (b or "").strip()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return a.split("/")[-1] == b.split("/")[-1]
+
+
+def dispatch_live_fields(run: dict) -> dict:
+    """Compact dispatch block for Running / live snapshots (#2355).
+
+    Clients that need tick-level progress should poll
+    ``GET /api/sprints/dispatch/{run_id}`` — SSE may also emit ``dispatch``
+    events when the JSON file changes, but polling is the supported contract.
+    """
+    run_id = run.get("run_id")
+    return {
+        "run_id": run_id,
+        "status": run.get("status"),
+        "current_issue": run.get("current_issue"),
+        "current_step": run.get("current_step"),
+        "failed_issue": run.get("failed_issue"),
+        "tickets": list(run.get("tickets") or []),
+        "remaining": list(run.get("remaining") or []),
+        "outcomes": list(run.get("outcomes") or [])[-10:],
+        "started_at": run.get("started_at"),
+        "finished_at": run.get("finished_at"),
+        "poll_url": f"/api/sprints/dispatch/{run_id}" if run_id else None,
+    }
+
+
+def pid_path(run_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"dispatch-{run_id}.pid"
+
+
+# Live agent processes by run id (this server process only) and the run the
+# current worker thread is executing, so default_spawn can register its child
+# without a spawn-signature change (custom spawns in tests stay valid).
+_ACTIVE_PROCS: dict[str, "subprocess.Popen"] = {}
+_CURRENT = threading.local()
+
+
+def _kill_group(pid: int, sig: int = signal.SIGTERM) -> bool:
+    """Signal a process group; False when it is already gone."""
+    try:
+        os.killpg(pid, sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+    except OSError:
+        return False
+
+
 def request_stop(run_id: str, repo_root: Path) -> bool:
-    """Ask a run to stop at the next step boundary. Returns False if unknown."""
+    """Ask a run to stop. Returns False if unknown.
+
+    Writes the stop flag (honoured at the next step boundary) and signals the
+    running agent's process group so a long step ends promptly (#2415).
+    """
     if load_run(run_id, repo_root) is None:
         return False
     path = stop_flag_path(run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_now(), encoding="utf-8")
+    proc = _ACTIVE_PROCS.get(run_id)
+    pid = proc.pid if proc is not None else None
+    if pid is None:
+        try:
+            pid = int(pid_path(run_id, repo_root).read_text().strip())
+        except (OSError, ValueError):
+            pid = None
+    if pid:
+        _kill_group(pid)
     return True
 
 
 def stop_requested(run_id: str, repo_root: Path) -> bool:
     return stop_flag_path(run_id, repo_root).exists()
+
+
+def clear_stop_flag(run_id: str, repo_root: Path) -> None:
+    try:
+        stop_flag_path(run_id, repo_root).unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        pass
 
 
 @dataclass
@@ -175,13 +328,32 @@ class ProjectDispatchConfig:
     coder_worktree: Path
     tester_worktree: Path
     coder_model: Optional[str] = None
+    reviewer_model: Optional[str] = None
+    documentor_model: Optional[str] = None
+    # Interpreter for the project's own test suite (sprint.yaml ``tests.python``).
+    # The sprint-PR gate must not run a target project's tests with commander's
+    # venv — the project's dependencies are not installed there.
+    test_python: Optional[str] = None
 
     def prompt_for(self, step: str, issue_url: str) -> str:
         template = self.coder_prompt if step == "coder" else self.tester_prompt
         return template.replace("{issue_url}", issue_url)
 
     def worktree_for(self, step: str) -> Path:
+        # Wrap-up steps (reviewer/documentor) run against the coder worktree —
+        # that is where the sprint branch tip lives for the sprint→develop PR.
+        if step in ("reviewer", "documentor"):
+            return self.coder_worktree
         return self.coder_worktree if step == "coder" else self.tester_worktree
+
+    def model_for(self, step: str) -> Optional[str]:
+        if step == "coder":
+            return self.coder_model
+        if step == "reviewer":
+            return self.reviewer_model
+        if step == "documentor":
+            return self.documentor_model
+        return None
 
 
 class DispatchConfigError(RuntimeError):
@@ -234,7 +406,58 @@ def load_project_config(project_root: Path) -> ProjectDispatchConfig:
         coder_worktree=Path(worktrees["coder"]),
         tester_worktree=Path(worktrees["tester"]),
         coder_model=agent_config.get("coder_model"),
+        reviewer_model=agent_config.get("reviewer_model"),
+        documentor_model=agent_config.get("documentor_model"),
+        test_python=((data.get("tests") or {}).get("python") or None),
     )
+
+
+def resolve_test_python(config: Optional["ProjectDispatchConfig"]) -> Optional[str]:
+    """Interpreter for running a project's suite, or None for ``sys.executable``.
+
+    Order: sprint.yaml ``tests.python``; then ``venv/bin/python`` or
+    ``.venv/bin/python`` in the coder worktree; else None (commander's own
+    interpreter, which is right for commander itself).
+    """
+    if config is None:
+        return None
+    if config.test_python:
+        return str(Path(config.test_python).expanduser())
+    for rel in ("venv/bin/python", ".venv/bin/python"):
+        cand = config.coder_worktree / rel
+        if cand.exists():
+            return str(cand)
+    return None
+
+
+def sprint_branch_instructions(step: str, sprint_branch: str) -> str:
+    """Branch rules appended to coder/tester prompts when a sprint branch is active.
+
+    Projects other than commander have no ``start_feature.py`` /
+    ``finish_feature.py`` to auto-detect ``sprint/sprint-N``; their prompts and
+    CLAUDE.md say "develop". Without this, tickets landed straight on develop and
+    the sprint→develop PR was empty (#2329 model, cross-project).
+    """
+    if step == "coder":
+        return (
+            f"SPRINT BRANCH: this sprint integrates on `{sprint_branch}`, not develop. "
+            f"Create your feature branch from it: `git fetch origin && git checkout -b "
+            f"feature/<N>-<slug> origin/{sprint_branch}`. If the feature branch already "
+            f"exists, make sure it is based on `{sprint_branch}`. This overrides any "
+            "'branch off develop' wording above or in CLAUDE.md."
+        )
+    if step == "tester":
+        return (
+            f"SPRINT BRANCH: this sprint integrates on `{sprint_branch}`, not develop. "
+            f"On pass, merge the feature branch into `{sprint_branch}` "
+            f"(`git fetch origin && git checkout {sprint_branch} && git pull --ff-only origin "
+            f"{sprint_branch} && git merge --no-ff <feature-branch> && git push origin "
+            f"{sprint_branch}`), never into develop, and compare test results against "
+            f"`{sprint_branch}`. Do not open a PR — dispatch opens the single "
+            f"{sprint_branch} → develop PR when the sprint finishes. This overrides any "
+            "'merge to develop' wording above or in CLAUDE.md."
+        )
+    return ""
 
 
 def build_agent_env(step: str, issue: int) -> dict:
@@ -255,8 +478,9 @@ def build_agent_env(step: str, issue: int) -> dict:
 
     Returns a copy; the parent process environment is never modified.
     """
-    env = dict(os.environ)
-    env.pop("ANTHROPIC_API_KEY", None)
+    from services.sprint_manager.agent_cli import agent_env
+
+    env = agent_env()
     # Hook telemetry attributes the session from these; without them a run lands
     # unattributed and the Running view cannot show it.
     env["CLAUDE_AGENT_ROLE"] = step
@@ -347,27 +571,65 @@ def default_spawn(
             "guess. Check the project's .commander/sprint.yaml."
         )
 
-    model = model or DEFAULT_MODEL
+    from services.sprint_manager.agent_cli import agent_model, claude_bin
+
+    model = agent_model(model or DEFAULT_MODEL)
     prompt = prompt.rstrip() + "\n\n" + AGENT_PREAMBLE.format(baseline_note=baseline_note)
 
     env = build_agent_env(step, issue)
 
+    # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
+    # tell them apart (#2415).
+    if not Path(cwd).is_dir():
+        return False, f"{step} agent working directory does not exist: {cwd}"
+
+    run_id = getattr(_CURRENT, "run_id", None)
+    repo_root = getattr(_CURRENT, "repo_root", None)
     try:
-        proc = subprocess.run(
+        # Own session/process group so Stop can signal the whole agent tree.
+        proc = subprocess.Popen(
             [
-                "claude", "-p", prompt,
+                claude_bin(), "-p", prompt,
                 "--dangerously-skip-permissions",
                 "--model", model,
                 "--output-format", "json",
             ],
-            cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout,
+            cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return False, f"{step} agent exceeded {timeout}s"
     except FileNotFoundError:
-        return False, "claude CLI not found on PATH"
+        return False, f"{claude_bin()} CLI not found on PATH"
 
-    return judge_agent_result(proc.returncode, proc.stdout or "", proc.stderr or "")
+    if run_id:
+        _ACTIVE_PROCS[run_id] = proc
+        if repo_root is not None:
+            try:
+                pid_path(run_id, repo_root).write_text(str(proc.pid), encoding="utf-8")
+            except OSError:
+                pass
+        # Stop may have been requested between the step-boundary check and now.
+        if repo_root is not None and stop_requested(run_id, repo_root):
+            _kill_group(proc.pid)
+    try:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            return False, f"{step} agent exceeded {timeout}s"
+    finally:
+        if run_id:
+            _ACTIVE_PROCS.pop(run_id, None)
+            if repo_root is not None:
+                try:
+                    pid_path(run_id, repo_root).unlink()
+                except OSError:
+                    pass
+
+    if run_id and repo_root is not None and stop_requested(run_id, repo_root):
+        return False, f"{step} agent stopped by operator request"
+    proc_returncode, proc_stdout, proc_stderr = proc.returncode, stdout or "", stderr or ""
+    return judge_agent_result(proc_returncode, proc_stdout, proc_stderr)
 
 
 def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, str]:
@@ -411,7 +673,8 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
 
 
 def _gate_sprint_pr(
-    *, sprint_branch: str, target: str = "develop", repo: str, cwd: Path, **kw
+    *, sprint_branch: str, target: str = "develop", repo: str, cwd: Path,
+    python: Optional[str] = None, **kw
 ) -> tuple[bool, str]:
     """Baseline-delta check for the sprint → develop PR (AC #2316 + #2329).
 
@@ -463,19 +726,49 @@ def _gate_sprint_pr(
     # and read as a refusal.
     timeout = int(os.environ.get("COMMANDER_BASELINE_TIMEOUT", "1800"))
 
+    # Process-group kill on timeout so nested pytest grandchildren cannot
+    # survive as PPID-1 orphans (issue #2345).
+    from services.sprint_manager.pytest_runner import run_pytest
+
+    # Measure origin/<sprint_branch> in a throwaway worktree. The coder
+    # worktree may sit on a stale feature branch (the tester merges and pushes
+    # from its own clone), so running in ``cwd`` would test the wrong code.
+    import shutil
+    import tempfile
+
+    tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
+    wt = str(Path(tmpdir) / "wt")
     try:
-        result = subprocess.run(
-            # sys.executable, not "python3": the system python3 is 3.9 on
-            # zeal-server and cannot even import this codebase. finish_feature.py
-            # already does this.
-            [sys.executable, "-m", "pytest"] + pytest_args,
-            cwd=str(cwd), capture_output=True, text=True, timeout=timeout,
+        subprocess.run(
+            ["git", "fetch", "origin", sprint_branch],
+            cwd=str(cwd), capture_output=True, text=True, timeout=120,
         )
-        output = (result.stdout or "") + (result.stderr or "")
-    except subprocess.TimeoutExpired:
-        return False, f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
-    except Exception as exc:
-        return False, f"baseline-delta check could not run: {exc}"
+        add = subprocess.run(
+            ["git", "worktree", "add", "--detach", wt, f"origin/{sprint_branch}"],
+            cwd=str(cwd), capture_output=True, text=True, timeout=120,
+        )
+        if add.returncode != 0:
+            return False, (
+                f"could not create worktree for origin/{sprint_branch}: "
+                f"{(add.stderr or add.stdout).strip()[:300]}"
+            )
+        try:
+            py_kw = {"python": python} if python else {}
+            result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
+            output = (result.stdout or "") + (result.stderr or "")
+        except subprocess.TimeoutExpired:
+            return False, f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
+        except Exception as exc:
+            return False, f"baseline-delta check could not run: {exc}"
+    finally:
+        try:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", wt],
+                cwd=str(cwd), capture_output=True, text=True, timeout=60,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     failed_ids = parse_failed_test_ids(output)
     error_ids = parse_errored_test_ids(output)
@@ -503,7 +796,9 @@ def _gate_sprint_pr(
     return check.allowed, check.summary()
 
 
-def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
+def _open_sprint_pr(
+    run: DispatchRun, *, cwd: Path, python: Optional[str] = None
+) -> Optional[int]:
     """Open a PR from sprint/sprint-N into develop (issue #2329).
 
     Runs the baseline-delta check (_gate_sprint_pr) against develop first so
@@ -517,11 +812,25 @@ def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
     if not branch or not repo:
         return None
 
-    gate_ok, _gate_msg = _gate_sprint_pr(
-        sprint_branch=branch, target="develop", repo=repo, cwd=cwd,
+    gate_ok, gate_msg = _gate_sprint_pr(
+        sprint_branch=branch, target="develop", repo=repo, cwd=cwd, python=python,
     )
     if not gate_ok:
+        run.sprint_pr_error = f"baseline gate refused: {gate_msg}"
         return None
+
+    # Re-dispatch after a rerun: the PR may already exist; reuse it.
+    try:
+        existing = subprocess.run(
+            ["gh", "pr", "list", "--repo", repo, "--head", branch,
+             "--base", "develop", "--state", "open",
+             "--json", "number", "--jq", ".[0].number"],
+            capture_output=True, text=True, cwd=str(cwd), timeout=60,
+        )
+        if existing.returncode == 0 and existing.stdout.strip().isdigit():
+            return int(existing.stdout.strip())
+    except Exception:  # noqa: BLE001
+        pass
 
     try:
         label = run.sprint_label
@@ -545,13 +854,166 @@ def _open_sprint_pr(run: DispatchRun, *, cwd: Path) -> Optional[int]:
             # gh pr create prints the PR URL; extract the number from the tail.
             url = result.stdout.strip().splitlines()[-1].strip()
             m = __import__("re").search(r"/pull/(\d+)$", url)
-            return int(m.group(1)) if m else None
-    except Exception:
-        pass
+            if m:
+                return int(m.group(1))
+            run.sprint_pr_error = f"could not parse PR url: {url!r}"
+            return None
+        run.sprint_pr_error = (
+            f"gh pr create failed: {(result.stderr or result.stdout).strip()[:300]}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        run.sprint_pr_error = f"gh pr create raised: {exc}"
     return None
 
 
-def execute_run(
+def _env_flag_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _wrapup_skipped(step: str) -> bool:
+    """Escape hatches from issue #2343 AC5."""
+    if step == "reviewer":
+        return _env_flag_truthy("COMMANDER_SKIP_REVIEW")
+    if step == "documentor":
+        return _env_flag_truthy("COMMANDER_SKIP_DOCS")
+    return False
+
+
+def build_wrapup_prompt(step: str, run: DispatchRun) -> str:
+    """Prompt for a once-per-sprint wrap-up agent (reviewer / documentor)."""
+    branch = run.sprint_branch or "(no sprint branch)"
+    tickets = ", ".join(f"#{n}" for n in run.tickets) or "(none)"
+    if step == "reviewer":
+        return (
+            f"You are the sprint reviewer for {run.repo} / {run.sprint_label}.\n"
+            f"Sprint branch: {branch}\n"
+            f"Tickets in this dispatch (order preserved): {tickets}\n\n"
+            "Run the equivalent of `/rev` against the sprint branch: review the "
+            "merged ticket diffs vs their specs, post a structured review comment "
+            "on the sprint summary (or open follow-up tickets for non-blockers), "
+            "then exit. Do not open the sprint→develop PR — dispatch owns that.\n"
+        )
+    if step == "documentor":
+        return (
+            f"You are the sprint documentor for {run.repo} / {run.sprint_label}.\n"
+            f"Sprint branch: {branch}\n"
+            f"Tickets in this dispatch (order preserved): {tickets}\n\n"
+            "Run the documenter agent against the sprint branch: update README / "
+            "CHANGELOG / architecture docs for what shipped, commit on the sprint "
+            "branch so the docs ride in the same sprint→develop PR. Do not open "
+            "that PR — dispatch owns that.\n"
+        )
+    raise ValueError(f"unknown wrap-up step: {step!r}")
+
+
+def _wrapup_model(step: str, config: Optional[ProjectDispatchConfig]) -> str:
+    if config is not None:
+        configured = config.model_for(step)
+        if configured:
+            return configured
+    if step == "reviewer":
+        return DEFAULT_REVIEWER_MODEL
+    if step == "documentor":
+        return DEFAULT_DOCUMENTOR_MODEL
+    return DEFAULT_MODEL
+
+
+def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
+    """Crash-safe wrapper: an unexpected exception marks the run failed
+    instead of leaving it ``running`` forever."""
+    repo_root = kwargs["repo_root"]
+    _CURRENT.run_id = run.run_id
+    _CURRENT.repo_root = repo_root
+    try:
+        out = _execute_run_inner(run, **kwargs)
+        # Terminal run: a leftover flag would only be litter (#2415).
+        if out.status in ("stopped", "done", "failed"):
+            clear_stop_flag(run.run_id, repo_root)
+        return out
+    except Exception as exc:  # noqa: BLE001
+        run.status = "failed"
+        run.current_issue = None
+        run.current_step = None
+        run.finished_at = _now()
+        try:
+            run.error = f"runner crashed: {type(exc).__name__}: {exc}"
+        except Exception:  # noqa: BLE001
+            pass
+        save_run(run, repo_root)
+        clear_stop_flag(run.run_id, repo_root)
+        return run
+    finally:
+        _CURRENT.run_id = None
+        _CURRENT.repo_root = None
+
+
+def _is_agent_process(pid: int) -> bool:
+    """True when *pid* is alive, leads its own group and looks like our agent CLI."""
+    try:
+        if os.getpgid(pid) != pid:
+            return False
+        out = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True, text=True, timeout=5, check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    from services.sprint_manager.agent_cli import claude_bin
+    return Path(claude_bin()).name in out
+
+
+def mark_stale_runs_interrupted(repo_root: Path) -> int:
+    """Startup sweep: runs left ``running``/``queued`` by a dead process are
+    marked ``interrupted``. Returns the number of runs changed."""
+    n = 0
+    d = runtime_dir(repo_root)
+    if not d.exists():
+        return 0
+    for f in d.glob("dispatch-*.json"):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if data.get("status") in ("running", "queued"):
+            data["status"] = "interrupted"
+            data["finished_at"] = _now()
+            # An agent the dead server spawned may still be running: terminate
+            # it when it verifiably is ours, otherwise just record the pid.
+            pidf = f.with_suffix(".pid")
+            try:
+                pid = int(pidf.read_text().strip())
+            except (OSError, ValueError):
+                pid = None
+            if pid:
+                if _is_agent_process(pid):
+                    _kill_group(pid)
+                    data["orphan_agent_pid"] = pid
+                    data["orphan_agent_action"] = "terminated"
+                else:
+                    data["orphan_agent_pid"] = pid
+                    data["orphan_agent_action"] = "not_running"
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.replace(tmp, f)
+            n += 1
+    # Pid files and stop flags that no live run owns are litter.
+    for pat in ("dispatch-*.pid", "dispatch-*.stop"):
+        for f in d.glob(pat):
+            rid = f.name[len("dispatch-"):-len(f.suffix)]
+            rj = d / f"dispatch-{rid}.json"
+            try:
+                status = json.loads(rj.read_text(encoding="utf-8")).get("status")
+            except Exception:  # noqa: BLE001
+                status = None
+            if status not in ("running", "queued"):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+    return n
+
+
+def _execute_run_inner(
     run: DispatchRun,
     *,
     repo_root: Path,
@@ -567,8 +1029,9 @@ def execute_run(
     tickets are never attempted after a failure — continuing past one is how a
     broken ticket poisons the ones that build on it.
 
-    When a sprint branch is active (``run.sprint_branch`` is set), opens a PR
-    from ``sprint/sprint-N`` into ``develop`` after all tickets succeed (#2329).
+    When a sprint branch is active (``run.sprint_branch`` is set), runs the
+    once-per-sprint reviewer then documentor steps (issue #2343) and opens a PR
+    from ``sprint/sprint-N`` into ``develop`` after they succeed (#2329).
     """
     spawn = spawn or default_spawn
     run.status = "running"
@@ -596,7 +1059,11 @@ def execute_run(
                 config.prompt_for(step, f"https://github.com/{run.repo}/issues/{issue}")
                 if config else None
             )
-            step_model = config.coder_model if (config and step == "coder") else None
+            if step_prompt and run.sprint_branch:
+                extra = sprint_branch_instructions(step, run.sprint_branch)
+                if extra:
+                    step_prompt = step_prompt.rstrip() + "\n\n" + extra
+            step_model = config.model_for(step) if config else None
 
             ok, detail = spawn(
                 step, issue, run.repo,
@@ -616,9 +1083,72 @@ def execute_run(
 
             run.outcomes.append(StepOutcome(issue=issue, step=step, ok=ok, detail=detail))
 
+            # Stop killed the agent mid-step: that is a stop, not a failure.
+            if not ok and stop_requested(run.run_id, repo_root):
+                run.status = "stopped"
+                run.current_issue = None
+                run.current_step = None
+                run.finished_at = _now()
+                save_run(run, repo_root)
+                return run
+
             if not ok:
                 run.status = "failed"
                 run.failed_issue = issue
+                run.failed_step = step
+                run.current_issue = None
+                run.current_step = None
+                run.finished_at = _now()
+                save_run(run, repo_root)
+                return run
+
+            save_run(run, repo_root)
+
+    # Once-per-sprint wrap-up before the sprint→develop PR (issue #2343).
+    # Skipped when there is no sprint branch — there is nothing to review/doc
+    # against, and no PR to gate.
+    if run.sprint_branch:
+        for step in WRAPUP_STEPS:
+            if stop_requested(run.run_id, repo_root):
+                run.status = "stopped"
+                run.current_issue = None
+                run.current_step = None
+                run.finished_at = _now()
+                save_run(run, repo_root)
+                return run
+
+            if _wrapup_skipped(step):
+                run.outcomes.append(StepOutcome(
+                    issue=0, step=step, ok=True,
+                    detail="skipped via COMMANDER_SKIP_* escape hatch",
+                ))
+                continue
+
+            run.current_issue = None
+            run.current_step = step
+            save_run(run, repo_root)
+
+            step_cwd = config.worktree_for(step) if config else cwd
+            ok, detail = spawn(
+                step, 0, run.repo,
+                cwd=step_cwd,
+                baseline_note=baseline_note,
+                prompt=build_wrapup_prompt(step, run),
+                model=_wrapup_model(step, config),
+            )
+            run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
+
+            if not ok and stop_requested(run.run_id, repo_root):
+                run.status = "stopped"
+                run.current_issue = None
+                run.current_step = None
+                run.finished_at = _now()
+                save_run(run, repo_root)
+                return run
+
+            if not ok:
+                run.status = "failed"
+                run.failed_step = step
                 run.current_issue = None
                 run.current_step = None
                 run.finished_at = _now()
@@ -633,10 +1163,13 @@ def execute_run(
     run.finished_at = _now()
 
     # Sprint-branch model: all tickets merged into sprint/sprint-N.  Open
-    # the one PR that brings the sprint into develop (#2329).
+    # the one PR that brings the sprint into develop (#2329). Only reached
+    # after reviewer + documentor succeed (or are skipped) — #2343.
     if run.sprint_branch:
         step_cwd = config.worktree_for("coder") if config else cwd
-        pr_num = _open_sprint_pr(run, cwd=step_cwd)
+        test_python = resolve_test_python(config)
+        pr_kwargs = {"python": test_python} if test_python else {}
+        pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)
         run.sprint_pr_number = pr_num
 
     save_run(run, repo_root)

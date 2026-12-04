@@ -601,14 +601,6 @@ def test_sprint_run_endpoint_validates_against_response(isolated_db, tmp_path):
                   return_value=[101])
         )
         stack.enter_context(
-            patch("routers.llm_provider_service.get_provider",
-                  return_value={"provider": "anthropic"})
-        )
-        stack.enter_context(
-            patch("routers.llm_provider_service.validate_provider",
-                  return_value=None)
-        )
-        stack.enter_context(
             patch("routers.board_cache.invalidate_board", return_value=None)
         )
         stack.enter_context(
@@ -771,7 +763,6 @@ def test_sprint_live_response_model_extra_fields_preserved():
         "complete_count": 2,
         "est_remaining_minutes": 15,
         "issues": [],
-        "llm_provider": "anthropic",
         "fix_round_max": 3,
         # running_metrics() extras
         "agent_runs_present": True,

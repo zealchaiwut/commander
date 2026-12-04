@@ -63,11 +63,11 @@ class TransitionError(Exception):
 def run_lock_active() -> bool:
     """True when a sprint run holds the label lock.
 
-    The orchestrator sets COMMANDER_SPRINT_RUNNING to the *sprint label*
-    (e.g. "sprint-94"), not the literal "1" — an exact "1" comparison here
-    made this guard inert in manager subprocesses (issue #1689). Any
-    non-empty value counts as locked, matching scripts/update_ticket.py's
-    `if sprint_label := os.environ.get("COMMANDER_SPRINT_RUNNING")` check.
+    Opt-in guard: nothing in-tree sets COMMANDER_SPRINT_RUNNING any more (the
+    autonomous orchestrator that did was deleted; API dispatch does not), so
+    this is False in normal operation. If an operator or external runner does
+    set it, any non-empty value counts as locked (issue #1689), matching
+    scripts/update_ticket.py's `if sprint_label := os.environ.get(...)` check.
     """
     return bool(os.environ.get(_RUN_LOCK_ENV, "").strip())
 

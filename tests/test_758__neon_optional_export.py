@@ -223,12 +223,9 @@ def test_ac5_readme_describes_neon_as_optional_export_target():
 
 # ── AC6: migrations + models intact, app on SQLite ───────────────────────────
 
-def test_ac6_alembic_migrations_intact():
-    versions = REPO_ROOT / "alembic" / "versions"
-    files = sorted(p.name for p in versions.glob("0*.py"))
-    # The #757 lifecycle migration and the original init must still be present.
-    assert any(f.startswith("0001_") for f in files), "0001 init migration missing (AC6)"
-    assert any(f.startswith("0008_") for f in files), "0008 lifecycle migration missing (AC6)"
+def test_ac6_alembic_retired():
+    # Alembic was retired in issue #2399; init_db is the SQLite schema authority.
+    assert not (REPO_ROOT / "alembic").exists()
 
 
 def test_ac6_sqlalchemy_models_intact():

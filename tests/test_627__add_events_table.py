@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -337,26 +336,6 @@ class TestDetailJsonRoundTrip:
 # ── AC-7: schema uses cross-compatible types ──────────────────────────────────
 
 class TestSchemaCompatibility:
-    def test_alembic_migration_file_exists(self):
-        migration = REPO_ROOT / "alembic" / "versions" / "0006_add_events_table.py"
-        assert migration.exists(), "Alembic migration 0006_add_events_table.py not found"
-
-    def test_migration_uses_sqlalchemy_types_not_raw_ddl(self):
-        migration = REPO_ROOT / "alembic" / "versions" / "0006_add_events_table.py"
-        src = migration.read_text()
-        assert "import sqlalchemy as sa" in src or "from sqlalchemy" in src, (
-            "Migration must use SQLAlchemy types for cross-DB compatibility"
-        )
-        assert "op.create_table" in src, "Migration must use op.create_table"
-
-    def test_migration_no_sqlite_autoincrement_keyword(self):
-        """AUTOINCREMENT is SQLite-only; migrations must use sa.Integer() autoincrement."""
-        migration = REPO_ROOT / "alembic" / "versions" / "0006_add_events_table.py"
-        src = migration.read_text()
-        assert "AUTOINCREMENT" not in src, (
-            "Migration must not use SQLite-only AUTOINCREMENT keyword"
-        )
-
     def test_db_py_events_table_no_sqlite_only_types(self):
         """The events table DDL in db.py must not use AUTOINCREMENT (SQLite-only)."""
         db_src = (REPO_ROOT / "apps" / "dashboard" / "db.py").read_text()

@@ -106,7 +106,6 @@ def _default_settings(**overrides) -> dict:
 
 from apps.dashboard.routers import timeline_service  # noqa: E402
 
-
 # ── fixtures ──────────────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -128,7 +127,7 @@ def patch_timeline(monkeypatch):
         monkeypatch.setattr(
             timeline_service,
             "_get_agent_runs",
-            lambda label: agent_runs or [],
+            lambda label, project=None: agent_runs or [],
         )
         eff_settings = _default_settings(**(settings or {}))
         monkeypatch.setattr(
@@ -139,7 +138,7 @@ def patch_timeline(monkeypatch):
         monkeypatch.setattr(
             timeline_service,
             "_get_sprint_row",
-            lambda label: sprint_row or {
+            lambda label, project=None: sprint_row or {
                 "label": "sprint-99",
                 "started_at": _iso(_BASE),
                 "state": "running",

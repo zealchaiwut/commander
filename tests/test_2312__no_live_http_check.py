@@ -21,7 +21,6 @@ import sys
 import textwrap
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "check_no_live_http_in_tests.py"
@@ -377,3 +376,26 @@ def test_ac7_allowlisted_file_is_skipped(tmp_path):
     assert result.returncode == 0, (
         f"Allowlisted file must be skipped. stderr:\n{result.stderr}"
     )
+
+
+# ---------------------------------------------------------------------------
+# #2407 — the allowlist may only shrink
+# ---------------------------------------------------------------------------
+
+
+def test_allowlist_above_ceiling_fails(tmp_path):
+    """#2407: more entries than `# max-entries:` fails; stale entries fail."""
+    (tmp_path / "test_a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "test_b.py").write_text("x = 1\n", encoding="utf-8")
+    al = tmp_path / ".live-http-allowlist"
+    al.write_text("# max-entries: 1\ntest_a.py\ntest_b.py\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode == 1 and "ceiling" in r.stderr
+
+    al.write_text("# max-entries: 2\ntest_a.py\ntest_gone.py\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode == 1 and "stale" in r.stderr
+
+    al.write_text("# max-entries: 2\ntest_a.py\ntest_b.py\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode == 0

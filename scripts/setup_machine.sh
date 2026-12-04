@@ -95,16 +95,15 @@ setup_venv() {
             run_step rm -rf "$VENV_DIR"
         fi
         echo "[venv] Creating Python venv at $VENV_DIR …"
-        run_step python3.12 -m venv "$VENV_DIR" \
-            || run_step python3 -m venv "$VENV_DIR"
+        run_step python3.12 -m venv "$VENV_DIR"
     fi
 
     if [ "${SETUP_MACHINE_SKIP_PIP:-}" = "1" ]; then
         echo "[venv] SETUP_MACHINE_SKIP_PIP=1 — skipping pip install."
     else
-        echo "[venv] Installing requirements (pip install -r requirements.txt) …"
+        echo "[venv] Installing requirements (pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt) …"
         run_step "$VENV_DIR/bin/pip" install --quiet --upgrade pip
-        run_step "$VENV_DIR/bin/pip" install --quiet -r "$REPO_ROOT/requirements.txt"
+        run_step "$VENV_DIR/bin/pip" install --quiet -r "$REPO_ROOT/requirements.txt" -r "$REPO_ROOT/requirements-dev.txt" -c "$REPO_ROOT/constraints.txt"
     fi
 }
 

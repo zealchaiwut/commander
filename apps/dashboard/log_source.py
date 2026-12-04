@@ -8,7 +8,6 @@ Public API
 ----------
 read_log(kind, project_root, label=None, issue_num=None, tail_lines=200)
     → {"found": bool, "path": str, "tail": str, "mtime": str}
-      | {"found": False, "searched_dir": str, "tail": ""}          (kind="dispatch")
       | {"found": False, "candidate_paths": [str, ...], "tail": ""}(kind="issue")
 """
 
@@ -56,7 +55,6 @@ def read_log(
     Parameters
     ----------
     kind:
-        ``"dispatch"`` — most-recent ``sprint-run-{label}-*.log``
         ``"issue"``    — ``sprint-issue-{issue_num}.log``
     project_root:
         Absolute path to the project root (one level above ``.commander/``).
@@ -71,21 +69,13 @@ def read_log(
     -------
     dict with at minimum ``found`` (bool) and ``tail`` (str).
     When found:  ``path`` (str) and ``mtime`` (str, ISO-8601).
-    When not found (dispatch): ``searched_dir`` (str).
     When not found (issue):    ``candidate_paths`` (list[str]).
     """
     tail_lines = max(1, min(tail_lines, 2000))
 
     commander_logs = project_root / ".commander" / "logs"
 
-    if kind == "dispatch":
-        return _read_dispatch_log(
-            project_root=project_root,
-            label=label,
-            tail_lines=tail_lines,
-            log_dir=commander_logs,
-        )
-    elif kind == "issue":
+    if kind == "issue":
         return _read_issue_log(
             project_root=project_root,
             label=label,
@@ -100,49 +90,6 @@ def read_log(
 # ---------------------------------------------------------------------------
 # Kind-specific helpers
 # ---------------------------------------------------------------------------
-
-def _read_dispatch_log(
-    *,
-    project_root: Path,
-    label: str | None,
-    tail_lines: int,
-    log_dir: Path,
-) -> dict:
-    """Return the tail of the most-recent sprint-run-{label}-*.log."""
-    not_found: dict = {"found": False, "searched_dir": str(log_dir), "tail": ""}
-
-    if not log_dir.exists():
-        return not_found
-
-    pattern = f"sprint-run-{label}-*.log"
-    candidates = sorted(
-        log_dir.glob(pattern),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    if not candidates:
-        return not_found
-
-    log_path = candidates[0]
-
-    # Path-traversal guard
-    try:
-        _assert_within(log_path, log_dir)
-    except ValueError:
-        return not_found
-
-    try:
-        tail = _safe_tail(log_path, tail_lines)
-    except OSError as exc:
-        return {**not_found, "error": str(exc)}
-
-    return {
-        "found": True,
-        "path": str(log_path),
-        "tail": tail,
-        "mtime": _mtime_iso(log_path),
-    }
-
 
 def _read_issue_log(
     *,

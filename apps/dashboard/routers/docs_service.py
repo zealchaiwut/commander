@@ -34,16 +34,9 @@ def resolve_clone_root(slug: str) -> Path:
     a bare container directory (e.g. ~/dev/commander holding prd/, uat/, coder/)
     would otherwise serve an orphaned stale docs/ tree.
     """
-    # Normalise owner/repo → bare slug (issue #2064 — accept canonical format).
-    slug = slug.strip().split("/")[-1] if "/" in slug else slug.strip()
-    import projects as _projects  # noqa: PLC0415 — lazy to avoid circular imports
-    projs = _projects.load_projects()
-    proj = next(
-        (p for p in projs if p.get("repo", "").split("/")[-1].lower() == slug.lower()),
-        None,
-    )
-    if proj is None:
-        raise HTTPException(status_code=404, detail=f"Project '{slug}' not found")
+    from project_resolver import resolve_project_repo  # noqa: PLC0415 — lazy, avoids circular imports
+    repo = resolve_project_repo(slug)
+    slug = repo.split("/")[-1]
     project_root = _PROJECTS_BASE / slug
     # Nested layout: prefer uat (develop branch, most current docs) over main/prd
     # (master branch, lags behind until sprint PR merges).  Brain feeds docs into

@@ -1,0 +1,8 @@
+tests/frontend/activity-grouping.test.mjs
+tests/frontend/dragdrop.smoke.test.mjs
+tests/frontend/home-refresh.test.mjs
+tests/frontend/home-triage.test.mjs
+tests/frontend/logs-error-badge.test.mjs
+tests/frontend/logs-tab-init-no-refererr-1991.test.mjs
+tests/frontend/logs-view-controls.test.mjs
+tests/frontend/sse-parser.test.mjs

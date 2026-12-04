@@ -92,6 +92,7 @@ function makeLoadReportFactory() {
     'fetch', 'document', 'esc', 'todayIso',
     '_renderEmpty', '_renderReport', '_buildProjBySlug',
     `
+    var _loadDeployPills = function () {};
     var _projBySlug = {};
     var _homeLoaded = false;
     ${showFetchErrorFn}

@@ -142,7 +142,9 @@ function _fsHandleError(snap) {
 }
 
 /** Connect an EventSource to /finish-stream and drive the progress view. */
-function _fsConnectStream(owner, repoName, label) {
+const _FS_MAX_RECONNECTS = 5;
+
+function _fsConnectStream(owner, repoName, label, attempt = 0) {
   const url = `/api/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/sprints/${encodeURIComponent(label)}/finish-stream`;
   const es = new EventSource(url);
   if (_fsActiveJob) _fsActiveJob.es = es;
@@ -154,6 +156,7 @@ function _fsConnectStream(owner, repoName, label) {
     } catch {
       return;
     }
+    attempt = 0;  // healthy frame: reset the reconnect budget
     if (snap.ping) return;
     if (_fsActiveJob) _fsActiveJob.snapshot = snap;
     if (snap.status === "done") {
@@ -171,7 +174,22 @@ function _fsConnectStream(owner, repoName, label) {
 
   es.onerror = () => {
     es.close();
-    if (_fsActiveJob) _fsActiveJob.es = null;
+    if (!_fsActiveJob) return;
+    _fsActiveJob.es = null;
+    // The job state lives server-side, so reconnecting resumes from the
+    // current snapshot. Back off, and surface an error once retries run out
+    // instead of leaving the modal frozen on the last frame.
+    if (attempt < _FS_MAX_RECONNECTS) {
+      const job = _fsActiveJob;
+      setTimeout(() => {
+        if (_fsActiveJob === job) _fsConnectStream(owner, repoName, label, attempt + 1);
+      }, Math.min(1000 * 2 ** attempt, 15000));
+    } else {
+      _fsHandleError({
+        status: "error",
+        error: "Lost connection to the server. Reload the page to check the sprint's status.",
+      });
+    }
   };
 }
 

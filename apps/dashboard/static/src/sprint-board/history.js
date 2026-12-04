@@ -493,7 +493,6 @@ export function _histVerbsHtml(s) {
   if (_histIsLocked(s.lifecycle_state)) return "";
   const state = (s.lifecycle_state || "").toLowerCase();
   const lbl = escHtml(s.label || "");
-  const rawLabel = s.label || "";
   let html = "";
   if (state === "completed" || state === "ready_to_merge") {
     html += `<button class="hist-verb hist-verb--finish" onclick="smgmtFinishSprint('${lbl}')">
@@ -595,7 +594,6 @@ export function _histHeadActionsHtml(s) {
   const state = (s.lifecycle_state || "").toLowerCase();
   if (!_histIsLocked(s.lifecycle_state) && state !== "running") {
     const lbl = escHtml(s.label || "");
-    const rawLabel = s.label || "";
     html += `<button type="button" class="hist-head-btn hist-head-btn--reconcile"
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">
@@ -1790,7 +1788,6 @@ function _histRecoveryBtnHtml(s) {
   if (_histIsLocked(s.lifecycle_state)) return "";
   const state = (s.lifecycle_state || "").toLowerCase();
   const lbl = escHtml(s.label || "");
-  const rawLabel = s.label || "";
   // Reconcile against GitHub truth — available on every actionable (non-locked)
   // History card so a zombie (e.g. needs_rework after a mid-run restart orphaned
   // a finished sprint) can be corrected here instead of curling the reconcile

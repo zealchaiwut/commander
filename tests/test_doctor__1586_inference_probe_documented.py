@@ -58,7 +58,7 @@ def test_ac3_probe_invocation_is_preserved():
         return subprocess.CompletedProcess(cmd, 0, stdout="1.0.0", stderr="")
 
     doctor.check_claude_cli(which=lambda _n: "/usr/local/bin/claude", runner=_recording)
-    assert ["claude", "-p", "", "--output-format", "json"] in calls, (
+    assert ["claude", "-p", "ok", "--output-format", "json"] in calls, (
         f"Gate-2 must invoke the auth probe unchanged; saw: {calls!r}"
     )
 
@@ -89,7 +89,7 @@ def test_ac3_passfail_logic_unchanged():
 def test_ac4_probe_not_switched_to_authonly_flag_and_note_remains():
     src = inspect.getsource(doctor.check_claude_cli)
     # Still uses the inference probe, not some (nonexistent) auth-only flag.
-    assert '"-p", ""' in src or "'-p', ''" in src
+    assert '"-p", "ok"' in src
     # The quota note is still present because no auth-only flag is available.
     assert "quota" in src.lower()
 

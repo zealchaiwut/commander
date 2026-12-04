@@ -119,8 +119,6 @@ def _run_sse_test(tmp_path: Path, sprint_label: str = "sprint-100",
     """Run the SSE stream in a test context, collecting the first N chunks."""
     project = "owner/repo"
     srv_mock, commander = _make_mock_server(tmp_path, sprint_label)
-    log_file = commander / "logs" / f"sprint-run-{sprint_label}-20260709.log"
-    log_file.write_text("Dispatching coder for #10\n")
 
     disconnect_calls = {"n": 0}
 
@@ -139,6 +137,12 @@ def _run_sse_test(tmp_path: Path, sprint_label: str = "sprint-100",
             patch.object(sprint_live, "_server", return_value=srv_mock),
             patch("live_metrics._fetch_sprint_agent_run_rows", return_value=[]),
             patch("github_client.cached_open_issues_with_body", return_value=[]),
+            # The stream is gated on an active dispatch run (the orchestrator
+            # sprint-run-*.log no longer exists).
+            patch(
+                "services.sprint_manager.dispatch_runner.list_dispatch_runs",
+                return_value=[{"run_id": None}],
+            ),
         ):
             resp = await sprint_live.get_sprint_live_stream(
                 sprint_label, project, fake_req

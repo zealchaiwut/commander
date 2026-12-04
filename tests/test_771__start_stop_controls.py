@@ -21,9 +21,10 @@ AC coverage:
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -36,7 +37,6 @@ sys.path.insert(0, str(DASHBOARD_DIR))
 
 from services.sprint_manager import deploy_actions as da  # noqa: E402
 from services.sprint_manager import deploy_config_schema as dcs  # noqa: E402
-
 
 # ── unit: command builders / validators (AC3/AC4/AC7/AC9) ─────────────────────
 
@@ -172,6 +172,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)
@@ -202,19 +203,19 @@ def _completed(cmd, stdout="", returncode=0, stderr=""):
 
 def test_start_route_registered(client_ctx):
     client, srv, _ = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/start" in paths
 
 
 def test_stop_route_registered(client_ctx):
     client, srv, _ = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/stop" in paths
 
 
 def test_run_state_route_registered(client_ctx):
     client, srv, _ = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/run-state" in paths
 
 

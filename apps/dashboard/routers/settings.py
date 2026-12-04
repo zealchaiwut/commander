@@ -23,10 +23,11 @@ Out of this wave (pinned to backup cluster):
 """
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from . import settings_service
+from .auth import require_config_write
 
 router = APIRouter(tags=["settings"])
 
@@ -95,7 +96,7 @@ def get_project_deploy_config(slug: str):
     return settings_service.get_project_deploy_config(slug)
 
 
-@router.put("/api/projects/{slug}/deploy-config")
+@router.put("/api/projects/{slug}/deploy-config", dependencies=[Depends(require_config_write)])
 def put_project_deploy_config(slug: str, body: dict):
     """Persist a per-environment deploy config override."""
     return settings_service.put_project_deploy_config(slug, body)
@@ -119,7 +120,7 @@ def get_env_vars(slug: str, env: str):
     return settings_service.get_env_vars(slug, env)
 
 
-@router.put("/api/projects/{slug}/environments/{env}/env-vars")
+@router.put("/api/projects/{slug}/environments/{env}/env-vars", dependencies=[Depends(require_config_write)])
 def put_env_vars(slug: str, env: str, body: _PutEnvVarsBody):
     """Write env-var changes back to the environment's .env file."""
     pairs: list[tuple[str, str]] = []

@@ -22,11 +22,9 @@ import importlib
 import os
 import sqlite3
 import sys
-import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
-import httpx
 
 
 _REPO_ROOT = Path(__file__).parent.parent
@@ -36,17 +34,22 @@ for _p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
         sys.path.insert(0, _p)
 
 # Resolved from UAT .env at runtime; see tester skill Step 0.
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
+
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 def _reload_db(monkeypatch, tmp_path):
@@ -350,15 +353,14 @@ class TestAC4NoRegression:
         assert len(rows) == 1
         assert rows[0]["title"] == "v1"
 
-    def test_sqlite_fd_leak__commit_and_rollback_unchanged(self):
+    def test_sqlite_fd_leak__commit_and_rollback_unchanged(self, tmp_path):
         """UAT: commit/rollback behavior unchanged — full db round-trip."""
         from apps.dashboard import db
 
-        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-            test_db = f.name
+        test_db = str(tmp_path / "commit_rollback.db")
 
         try:
-            with patch.object(db, 'DB_PATH', test_db):
+            with patch.object(db, 'DB_PATH', Path(test_db)):
                 db.init_db()
 
                 with db.get_conn() as conn:

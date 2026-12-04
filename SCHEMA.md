@@ -2,12 +2,29 @@
 
 Commander uses two persistence layers:
 
-- **SQLite** (`apps/dashboard/commander.db`) — local agent event history for the dashboard
-- **Neon (Postgres)** — sprint state, ticket state, and project registry; managed via Alembic
+- **SQLite** (the file named by `DB_PATH`, e.g. `commander.db` / `commander-uat.db`) — agent event
+  history for the dashboard. Its schema is created and migrated by `init_db()` in
+  `apps/dashboard/db.py` at server startup (`CREATE TABLE IF NOT EXISTS` + additive `ALTER`).
+- **Neon (Postgres)** — optional, export-only mirror of sprint state, ticket state, and project
+  registry. Tables are created by `scripts/archive/export_to_neon.py` from the SQLAlchemy models
+  (`Base.metadata.create_all`).
+
+## Schema authority (issue #2399)
+
+`init_db()` in `apps/dashboard/db.py` is the **single authority** for the SQLite schema. To change
+the schema, edit `init_db()` (or the `_create_*_table` helpers it calls): add `CREATE TABLE IF NOT
+EXISTS` for new tables and a guarded `ALTER TABLE ... ADD COLUMN` for new columns, so older DBs
+upgrade in place at startup with no data loss. Then bump `SCHEMA_VERSION`.
+
+- **Schema level:** after `init_db()` succeeds it stamps `PRAGMA user_version = SCHEMA_VERSION`.
+  Read it with `sqlite3 <db> 'PRAGMA user_version'` or `db.get_schema_version()`. A DB at `0` has
+  never been stamped (pre-#2399 or never initialised).
+- **No numbered migrations and no Alembic.** The former `alembic/` directory and `alembic.ini` were
+  removed; do not run `alembic upgrade head` — it targets nothing.
 
 ## Neon Tables (Postgres)
 
-Run `alembic upgrade head` to apply all migrations.
+These tables are created on the Neon side by the export script; there is no migration tool.
 
 ### sprints
 
@@ -97,26 +114,15 @@ The Project To-Dos feature was removed in favour of a hand-maintained
 `docs/todo.md`. The `ProjectTodo` ORM model, the `todo_repo.py` /
 `todo_attachment_repo.py` stores, and the local JSON fallback
 (`.commander/project_todos_store.json`) are gone, and the `/api/projects/{project}/todos*`
-endpoints no longer exist. The historical migration
-(`k1l2m3n4o5p6`) is retained below; no live path reads or writes the table.
+endpoints no longer exist. No live path reads or writes the table.
 
-## Migrations
+## Migrations (retired)
 
-| Revision | Description |
-|---|---|
-| `a1b2c3d4e5f6` | Init (no-op baseline) |
-| `b2c3d4e5f6a1` | Add `sprints` and `sprint_tickets` tables |
-| `c3d4e5f6a1b2` | Add `projects` table, seeded from `projects.json` |
-| `d4e5f6a1b2c3` | Add `project_environments` table, seeded from `projects.json` |
-| `e5f6a1b2c3d4` | Add `actual_elapsed_seconds` (renamed) and `total_tokens` to `sprint_tickets` |
-| `f6a7b8c9d0e1` | Add `events` table for structured log events |
-| `g7h8i9j0k1l2` | Add `settings` KV table; add `estimated_size` to `sprint_tickets`; seed global estimation row |
-| `h8i9j0k1l2m3` | Add `state` / `ended_at` / `end_reason` / `parent_label` to `sprints`; add `failed` to `sprint_status_enum`; add `sprint_ticket_order` table (issue #757) |
-| `i9j0k1l2m3n4` | Add `agent_runs` table for per-agent duration tracking (portable Integer/Text columns; SQLite + Postgres) (issue #764) |
-| `j0k1l2m3n4o5` | Add `risk_tier` and `model_used` columns to `agent_runs` (issue #790) |
-| `k1l2m3n4o5p6` | Add `project_todos` table for per-project to-do lists (portable Integer/Text/Boolean columns; SQLite + Postgres) (issue #843) |
+The Alembic revision history (`a1b2c3d4e5f6` ... `k1l2m3n4o5p6`) was removed in issue #2399. The
+Neon tables above are created by the export script from the SQLAlchemy models; SQLite is governed by
+`init_db()` (see "Schema authority").
 
-> **Neon is now an optional export target only (issue #758).** The dashboard and sprint manager run entirely off SQLite + local JSON; nothing writes to Neon in live paths. The Alembic migrations and SQLAlchemy models above remain so `scripts/export_to_neon.py` can push a snapshot on demand (`DATABASE_URL=… python scripts/export_to_neon.py`).
+> **Neon is now an optional export target only (issue #758).** The dashboard and sprint manager run entirely off SQLite + local JSON; nothing writes to Neon in live paths. The SQLAlchemy models above remain so `scripts/export_to_neon.py` can push a snapshot on demand (`DATABASE_URL=… python scripts/export_to_neon.py`).
 
 ## SQLite Tables (local dashboard)
 
@@ -219,8 +225,8 @@ Indexes: `(project, created_at DESC)`, `(project, target)`, `(action_id)`.
 One row per dispatched agent per ticket, recorded at dispatch and finalized when
 the agent finishes. Replaces ticket-level timing that only captured the whole
 wall-clock span and lost per-agent resolution. Created identically on SQLite
-(`_create_agent_runs_table` in `apps/dashboard/db.py`) and Postgres (Alembic
-`0009_add_agent_runs`) using portable Integer/Text columns.
+(`_create_agent_runs_table` in `apps/dashboard/db.py`) and Postgres
+(export script) using portable Integer/Text columns.
 
 | Column | Type | Description |
 |---|---|---|
@@ -240,7 +246,7 @@ wall-clock span and lost per-agent resolution. Created identically on SQLite
 | `base_sha` | text | Git SHA of the expected base branch at dispatch; nullable (issue #788) |
 | `attempt_kind` | text | Dispatch type: `initial`, `redispatch`, `continuation`; nullable (issue #787) |
 | `log_path` | text | Absolute path to the issue log file for this run; nullable (issue #783) |
-| `provider` | text | LLM provider identifier for this run (e.g. `ICA`); set from the role's `CCPROXY_PROFILE` at dispatch; nullable (issue #1673) |
+| `provider` | text | LLM provider identifier for this run; nullable (issue #1673). The legacy `is_ica` column is no longer written |
 | `session_id` | text | Hook-driven session key for manual runs; used to pair `record_manual_run_open` / `record_manual_run_close`; nullable (issue #2246) |
 
 Indexes: `(issue_number, agent)`, `(sprint_label)`.
@@ -252,12 +258,6 @@ tool_use of a session, and `record_manual_run_close` finalizes it on agent_stop.
 `agent_runs_for_sprint` folds these NULL-sprint runs back into a sprint's history
 by joining the issues mirror on the sprint label (issue #2247), and
 `GET /api/manual/live` exposes the currently-open ones.
-
-The `provider` column drives the **`caching: reduced`** indicator on the live
-board (`project.html`): when an agent run's
-provider is `ICA`, the proxy strips prompt-caching headers (full context is
-re-sent each turn), so a yellow badge flags the higher token cost. It surfaces in
-the live snapshot as `coder_provider` and in `/api/runs` as `provider`.
 
 ### sprint_history (issue #805)
 
@@ -383,19 +383,6 @@ Returns ordered per-issue segment data sourced from DB `agent_runs` (no render-t
 > **Contract note (issue #671):** Before this change the endpoint returned HTTP 404 for the `no_data` case.
 > It now always returns HTTP 200. Clients must check `state`, not the HTTP status code.
 > See `docs/features/api.md` for the full response shape reference.
-
-### Settings — LLM provider toggle (issue #1667)
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/settings/provider` | Returns `{"provider": "anthropic"\|"ica"}` — the currently active backend (from the global `app_config.llmProvider` setting, default `anthropic`). |
-| `POST` | `/api/settings/provider` | Switches the global LLM provider. Body `{"provider": "anthropic"\|"ica"}`. Validates the value (HTTP 400 if unknown), calls the claude-proxy profile endpoint, then persists `llmProvider`. Returns `{"provider": ..., "ok": true}`. |
-
-**Mechanism.** `POST /api/settings/provider` calls `POST {COMMANDER_PROXY_URL}/profile` with `{"name": "<provider>"}` (default `COMMANDER_PROXY_URL=http://localhost:9090`) to instruct the local claude-proxy to activate the named profile. The new value is persisted to the global `app_config` settings key **only after** the proxy confirms. If the proxy is unreachable or returns non-2xx, the endpoint raises HTTP 503 and does **not** persist — no silent fallback. In-flight agent sessions keep their existing proxy connections; only newly dispatched agents inherit the changed profile. Service logic lives in `apps/dashboard/routers/llm_provider_service.py`.
-
-`llmProvider` is a proxy-controlled field: `PUT /api/settings` rejects it with HTTP 422 (`_PROXY_CONTROLLED_FIELDS` in `settings_service.py`) so the value can only change through the proxy-aware endpoint above. It is registered in `KNOWN_FIELDS` (`services/sprint_manager/settings_schema.py`) as `{"secret": False, "default": "anthropic"}`.
-
-The active provider at sprint start is captured on `SprintState.llm_provider` (read from `app_config.llmProvider`, falling back to `anthropic`), persisted in `state.json`, and exposed in the live snapshot as `llm_provider` so historical/running run views show the provider that was actually in use for that run rather than the current global setting (issue #1670).
 
 ### Sprint file maintenance (issue #735)
 

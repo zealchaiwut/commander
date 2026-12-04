@@ -35,17 +35,116 @@ _LOCALHOST_HOSTS = frozenset({"127.0.0.1", "::1"})
 _TOKEN_STORAGE_KEY = "commander_api_token"
 
 
+def warn_if_open() -> bool:
+    """Log a loud warning at startup when write endpoints are unauthenticated."""
+    if os.environ.get("COMMANDER_API_TOKEN", "").strip():
+        return False
+    import logging
+    logging.getLogger(__name__).warning(
+        "COMMANDER_API_TOKEN is not set: ALL write endpoints (dispatch, project "
+        "init/delete, gh login) are open to anyone who can reach this port. "
+        "Set a token, or COMMANDER_REQUIRE_TOKEN=1 to refuse writes without one."
+    )
+    return True
+
+
+_READ_METHODS = frozenset({"GET", "HEAD"})
+# Always reachable in read-token mode: monitoring (lookout) polls this without
+# credentials, and it exposes only coarse status/uptime/DB state (issue #2403).
+_READ_EXEMPT_PATHS = frozenset({"/api/health"})
+# SSE endpoints the browser opens with EventSource, which cannot set headers.
+# Only these may authenticate with ``?token=`` (issue #2403).
+_SSE_PATH_SUFFIXES = ("/stream", "/console-stream", "/finish-stream")
+_SSE_EXACT_PATHS = frozenset({"/events"})
+_TRUTHY = ("1", "true", "yes", "on")
+
+
+def read_token_enabled() -> bool:
+    """Opt-in read gate (issue #2403). OFF unless COMMANDER_REQUIRE_READ_TOKEN is truthy."""
+    return os.environ.get("COMMANDER_REQUIRE_READ_TOKEN", "").strip().lower() in _TRUTHY
+
+
+def _read_token() -> str:
+    """COMMANDER_READ_TOKEN, falling back to COMMANDER_API_TOKEN."""
+    return (
+        os.environ.get("COMMANDER_READ_TOKEN", "").strip()
+        or os.environ.get("COMMANDER_API_TOKEN", "").strip()
+    )
+
+
+def _is_sse_path(path: str) -> bool:
+    return path in _SSE_EXACT_PATHS or path.endswith(_SSE_PATH_SUFFIXES)
+
+
+def _is_proxied(request: Request) -> bool:
+    return any(
+        h in request.headers
+        for h in ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip")
+    )
+
+
+def read_auth_gate(request: Request) -> JSONResponse | None:
+    """Optional bearer check on GET/HEAD data + SSE routes (issue #2403).
+
+    No-op unless ``COMMANDER_REQUIRE_READ_TOKEN`` is truthy. Scope is ``/api/*``
+    and ``/events``; HTML pages and ``/static`` stay open (a browser navigation
+    cannot send a header, and they carry no data). ``/api/health`` is exempt.
+    SSE routes also accept ``?token=<token>`` because EventSource cannot set
+    headers. Un-proxied 127.0.0.1/::1 callers are exempt, as for writes.
+    Fails closed (503) when enabled but no token is configured.
+    """
+    if not read_token_enabled() or request.method.upper() not in _READ_METHODS:
+        return None
+    path = request.url.path
+    if path in _READ_EXEMPT_PATHS or not (path.startswith("/api/") or path == "/events"):
+        return None
+    token = _read_token()
+    if not token:
+        return JSONResponse(
+            {"detail": "COMMANDER_REQUIRE_READ_TOKEN is set but no read/API token is configured"},
+            status_code=503,
+        )
+    client_host = request.client.host if request.client else ""
+    if client_host in _LOCALHOST_HOSTS and not _is_proxied(request):
+        return None
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer ") and hmac.compare_digest(auth_header[7:], token):
+        return None
+    if _is_sse_path(path):
+        q = request.query_params.get("token", "")
+        if q and hmac.compare_digest(q, token):
+            return None
+    return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+
+
 def bearer_auth_gate(request: Request) -> JSONResponse | None:
     """Return a 401 JSONResponse if auth fails, or None to pass through."""
+    if (denied := read_auth_gate(request)) is not None:
+        return denied
     token = os.environ.get("COMMANDER_API_TOKEN", "").strip()
+    is_write = request.method.upper() in _WRITE_METHODS
     if not token:
+        # Opt-in hardening: refuse writes outright when no token is configured
+        # instead of leaving every write endpoint open.
+        if is_write and os.environ.get("COMMANDER_REQUIRE_TOKEN", "").strip().lower() in ("1", "true", "yes", "on"):
+            return JSONResponse(
+                {"detail": "COMMANDER_REQUIRE_TOKEN is set but COMMANDER_API_TOKEN is not configured"},
+                status_code=503,
+            )
         return None
 
-    if request.method.upper() not in _WRITE_METHODS:
+    if not is_write:
         return None
 
     client_host = request.client.host if request.client else ""
-    if client_host in _LOCALHOST_HOSTS:
+    # A same-host reverse proxy (tailscale serve, nginx) makes every remote
+    # request look like 127.0.0.1. Hooks never send forwarding headers, so a
+    # request that carries them came through a proxy and is not exempt.
+    proxied = any(
+        h in request.headers
+        for h in ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip")
+    )
+    if client_host in _LOCALHOST_HOSTS and not proxied:
         return None
 
     auth_header = request.headers.get("Authorization", "")
@@ -57,6 +156,39 @@ def bearer_auth_gate(request: Request) -> JSONResponse | None:
             return None
 
     return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+
+
+def require_config_write(request: Request) -> None:
+    """FastAPI dependency for endpoints that persist shell-executed config.
+
+    Deploy config (``start_script``/``stop_script``), env-var files and
+    environment paths lead to command execution, so they are protected
+    independently of the global middleware (issue #2414):
+
+    * ``COMMANDER_API_TOKEN`` set -> same rule as ``bearer_auth_gate``.
+    * token unset                 -> only same-host, un-proxied callers; a
+      remote caller gets 403 instead of an open write.
+    """
+    from fastapi import HTTPException  # noqa: PLC0415
+
+    token = os.environ.get("COMMANDER_API_TOKEN", "").strip()
+    if token:
+        resp = bearer_auth_gate(request)
+        if resp is not None:
+            raise HTTPException(status_code=resp.status_code, detail="Unauthorized")
+        return
+    client_host = request.client.host if request.client else ""
+    proxied = any(
+        h in request.headers
+        for h in ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip")
+    )
+    # "testclient" is Starlette's in-process TestClient peer, never a real socket.
+    if client_host in (_LOCALHOST_HOSTS | {"testclient"}) and not proxied:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Config writes require COMMANDER_API_TOKEN when called remotely",
+    )
 
 
 def inject_auth_script(html: str) -> str:
@@ -82,14 +214,30 @@ def inject_auth_script(html: str) -> str:
         "};"
         "var _f=window.fetch;"
         "window.fetch=function(u,o){"
+        "var r=(u&&typeof u==='object'&&typeof u.method==='string'&&u.headers)?u:null;"
         "o=o||{};"
-        "var m=(o.method||'GET').toUpperCase();"
-        "if(m!=='GET'&&m!=='HEAD'&&m!=='OPTIONS'){"
+        "var m=(o.method||(r&&r.method)||'GET').toUpperCase();"
+        "var us=(r&&r.url)||(typeof u==='string'?u:(u&&u.href)||'');"
+        "var rd=(m==='GET'||m==='HEAD')&&(us.indexOf('/api/')===0||(typeof location==='object'&&us.indexOf(location.origin+'/api/')===0))&&us.indexOf('/api/health')!==0;"
+        "if((m!=='GET'&&m!=='HEAD'&&m!=='OPTIONS')||rd){"
         "var t=null;try{t=localStorage.getItem(K);}catch(e){}"
-        "if(t){o.headers=Object.assign({},o.headers,{'Authorization':'Bearer '+t});}"
+        "if(t){"
+        "var h=new Headers(o.headers||(r&&r.headers)||undefined);"
+        "if(!h.has('Authorization')){h.set('Authorization','Bearer '+t);}"
+        "o=Object.assign({},o,{headers:h});"
+        "}"
         "}"
         "return _f.call(this,u,o);"
         "};"
+        "var _E=window.EventSource;"
+        "if(_E){window.EventSource=function(u,c){"
+        "try{var t=localStorage.getItem(K);"
+        "var a=new URL(u,location.href);"
+        "if(t&&a.origin===location.origin&&!a.searchParams.has('token')){a.searchParams.set('token',t);u=a.pathname+a.search;}"
+        "}catch(e){}"
+        "return new _E(u,c);};"
+        "window.EventSource.prototype=_E.prototype;"
+        "window.EventSource.CONNECTING=0;window.EventSource.OPEN=1;window.EventSource.CLOSED=2;}"
         "}());</script>"
     )
     return html.replace("</head>", script + "</head>", 1)

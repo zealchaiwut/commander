@@ -66,7 +66,7 @@ git clone https://github.com/zealchaiwut/commander.git ~/dev/commander/prd
 cd ~/dev/commander/prd
 python3.12 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt -c constraints.txt   # runtime only: requirements.txt
 npm install && npm run build            # esbuild frontend bundle
 cp apps/dashboard/.env.example apps/dashboard/.env
 ```

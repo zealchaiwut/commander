@@ -61,8 +61,10 @@ def _parse_ts_for_compare(s: str) -> datetime:
     try:
         dt = datetime.fromisoformat(normalized)
     except ValueError:
-        # Unrecognised format: return a sentinel that keeps the old string ordering.
-        return datetime.min.replace(tzinfo=timezone.utc)
+        # Unrecognised format: return a far-future sentinel so an unparseable
+        # record timestamp sorts as NEWER than any sync_ts, i.e. stale, which
+        # triggers a live fetch (fail-open) instead of serving mirror data.
+        return datetime.max.replace(tzinfo=timezone.utc)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
@@ -184,7 +186,11 @@ def fetch_issue(issue_num: int, repo: str, runner=None, sync_ts: Optional[str] =
             _is_fresh = True
             if sync_ts:
                 _record_ts = _mirror.get("updatedAt") or _mirror.get("updated_at") or ""
-                _is_fresh = _parse_ts_for_compare(_record_ts) <= _parse_ts_for_compare(sync_ts)
+                _rec_dt = _parse_ts_for_compare(_record_ts)
+                _is_fresh = (
+                    _rec_dt < datetime.max.replace(tzinfo=timezone.utc)
+                    and _rec_dt <= _parse_ts_for_compare(sync_ts)
+                )
             if _is_fresh:
                 _labels = _mirror.get("labels") or []
                 return {
@@ -292,13 +298,11 @@ Output ONLY the JSON object. No other text."""
     # credit balance, so leaving it set makes claude exit non-zero with
     # "Credit balance is too low" — surfaced upstream as a bogus model_error.
     # Matches how the dashboard strips the key for coder/tester subprocesses.
-    _agent_env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    from services.sprint_manager.model_routing import apply_provider_env
-    _estimator_model = apply_provider_env(
-        _agent_env, "claude-haiku-4-5-20251001", repo=project, role="estimator",
-    )
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    _agent_env = agent_env()
+    _estimator_model = agent_model("claude-haiku-4-5")
     cmd = [
-        "claude",
+        claude_bin(),
         "--model", _estimator_model,
         "--dangerously-skip-permissions",
         "--no-session-persistence",

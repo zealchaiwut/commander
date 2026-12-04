@@ -28,8 +28,14 @@ from typing import Any, Optional
 # The settings key under which deploy config is stored (scope='project').
 DEPLOY_CONFIG_KEY = "deploy_config"
 
-# Only these two environments are in scope.
-SUPPORTED_ENVS: tuple[str, ...] = ("prd", "uat")
+# These three environments are in scope. ``local`` is a third slot for a
+# project whose ``prd`` already means something else (e.g. perf-coach's ``prd``
+# is real Render production) but that also has an always-on local mirror the
+# operator wants to see/control from this tab — see issue discussion in the
+# Deploy-tab-extension milestone. Projects with no cloud production just use
+# ``prd`` directly for their local instance; ``local`` is only needed to avoid
+# a naming collision.
+SUPPORTED_ENVS: tuple[str, ...] = ("prd", "uat", "local")
 
 # Valid host values for an environment entry.
 SUPPORTED_HOSTS: tuple[str, ...] = ("local", "render")
@@ -79,6 +85,22 @@ SEED_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
             "start_script": "bash scripts/deploy-start.sh",
             "stop_script": "bash scripts/deploy-stop.sh",
         },
+        # Local sandbox compute-worker instance (repurposed from an earlier
+        # always-on "prd mirror" — real production is Render via the `prd`
+        # entry above; a local web mirror was redundant with that, so this
+        # slot now runs backend.worker_app instead, on the WORKER_PORT already
+        # reserved in this clone's .env. Distinct from the real worker
+        # (com.perfcoach.worker, port 9100, perf-coach/worker/) which keeps
+        # running untouched — this is a sandbox for developing worker-side
+        # changes (e.g. moving admin routes onto the worker).
+        "local": {
+            "host": "local",
+            "launchd_label": "com.perfcoach.workerlocal",
+            "launchd_plist": "/Users/zeal-server/Library/LaunchAgents/com.perfcoach.workerlocal.plist",
+            "branch": "master",
+            "port": 9101,
+            "working_dir": "/Users/zeal-server/dev/perf-coach/main",
+        },
     },
     "vector-search-demo": {
         "prd": {
@@ -97,6 +119,32 @@ SEED_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
         },
     },
 }
+
+
+# Per-project "Copy PRD → UAT" data-copy strategy (Deploy-tab-copy-prd-to-uat
+# milestone). Each entry describes how to overwrite this project's UAT data
+# store with a fresh copy of PRD's. A project absent here gets no "Copy
+# PRD→UAT" button on its Deploy card — same convention as start_stop_supported.
+#
+#   sqlite_file      → db_filename, resolved against each env's working_dir.
+#   json_dir         → dir_name, resolved against each env's working_dir.
+#   postgres_rowcopy → working_dir + copy_script: a project-owned script
+#                       (generalizes that project's own user_copy.py-style
+#                       tooling) run from working_dir with its .env sourced.
+#                       Commander does not know this project's schema —
+#                       the copy logic lives in the project's own repo.
+COPY_STRATEGIES: dict[str, dict[str, Any]] = {
+    "perf-coach": {
+        "strategy": "postgres_rowcopy",
+        "working_dir": "/Users/zeal-server/dev/perf-coach/uat",
+        "copy_script": ".venv/bin/python scripts/copy_prd_to_uat.py",
+    },
+}
+
+
+def copy_strategy_for(slug: str) -> Optional[dict[str, Any]]:
+    """Return the copy-strategy config for *slug*, or None if unsupported."""
+    return COPY_STRATEGIES.get(slug)
 
 
 def seed_for(slug: str) -> dict[str, dict[str, Any]]:
@@ -141,6 +189,10 @@ def overview_entries_for(
         # has no clean stop equivalent through this dashboard, so the UI hides the
         # Start/Stop buttons (not disables them) and shows a tooltip instead.
         e["start_stop_supported"] = host == "local"
+        # Deploy-tab-copy-prd-to-uat milestone — "Copy PRD→UAT" only ever
+        # appears on the uat card (direction is hard-locked PRD→UAT), and only
+        # for projects with a registered copy strategy.
+        e["copy_from_prd_supported"] = env == "uat" and copy_strategy_for(slug) is not None
         if host == "local":
             e["branch"] = entry.get("branch") or branch_default(env)
             # issue #769 — surface the run folder + port on the card. working_dir

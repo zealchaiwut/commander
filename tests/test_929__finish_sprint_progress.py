@@ -332,7 +332,6 @@ def _make_mock_server(close_error=None):
     srv._sprint_label_base.return_value = "sprint-73"
     srv._merge_sprint_branches_for_label.return_value = ([], None)
     srv._project_root_path.return_value = Path("/tmp/test-project")
-    srv.children_of.return_value = []
     srv._plan_json_set_state.return_value = None
 
     gh = MagicMock()
@@ -477,7 +476,6 @@ def test_service_merge_errors_abort_without_completing():
         ["sprint/sprint-73 -> develop: merge conflict"],
         None,
     )
-    srv._is_child_sprint_label.return_value = False
     key = "sprint-73@owner/repo-merge"
 
     async def run():

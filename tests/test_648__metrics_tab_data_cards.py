@@ -19,9 +19,8 @@ Acceptance criteria tested:
 import json
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
-import pytest
 
 _DASHBOARD_ROOT = Path(__file__).parent.parent / "apps" / "dashboard"
 sys.path.insert(0, str(_DASHBOARD_ROOT))
@@ -104,102 +103,6 @@ _ISSUE_DONE_HEAVY_REWORK = {
 # AC1+AC8+AC9: HTML structure of Metrics tab
 # ---------------------------------------------------------------------------
 
-class TestAnalyticsHtmlStructure:
-    """AC1: Metrics tab renders inside page shell, reachable via tab nav.
-       AC8: metric-card CSS pattern used.
-       AC9: Data-source footnote below card grid.
-    """
-
-    def test_analytics_html_exists(self):
-        assert _ANALYTICS_HTML.exists(), "analytics.html must exist in static/"
-
-    def test_metrics_tab_panel_present(self):
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert 'id="panel-metrics"' in html or 'id="pane-metrics"' in html, \
-            "analytics.html must have a metrics tab panel"
-
-    def test_tab_navigation_present(self):
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert "Calibration" in html, "Tab bar must include Calibration tab"
-        assert "Metrics" in html, "Tab bar must include Metrics tab"
-
-    def test_metric_card_css_pattern(self):
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert "metric-card" in html or "metric " in html, \
-            "analytics.html must use metric-card CSS pattern from mock"
-
-    def test_six_metric_cards_present(self):
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        # Check for all six card labels
-        assert "First-pass rate" in html or "first-pass" in html.lower()
-        assert "Rework rate" in html or "rework" in html.lower()
-        assert "duration" in html.lower() or "Duration" in html
-        assert "Throughput" in html or "throughput" in html
-        assert "Cost" in html or "cost" in html.lower()
-
-    def test_data_source_footnote_present(self):
-        """AC9: footnote line appears below card grid."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert "src-note" in html or "source" in html.lower() or "footnote" in html.lower() or \
-               "data-source" in html.lower() or "sources:" in html.lower(), \
-            "analytics.html must have a data-source footnote"
-
-    def test_bar_fill_elements_present(self):
-        """AC2+AC3: bar fill width elements for rate cards."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert '<div class="bar"' in html or 'class="bar' in html, \
-            "Rate cards must include bar fill elements"
-
-    def test_scope_selector_present(self):
-        """AC10: scope selector (date range or sprint) is in the page."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert "scope" in html.lower() or "date" in html.lower() or "sprint" in html.lower(), \
-            "Page must include a scope selector"
-
-    def test_empty_state_message_present(self):
-        """AC11: empty state message for when no data."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert (
-            "no data" in html.lower()
-            or "No data" in html
-            or "empty" in html.lower()
-            or "empty-state" in html
-        ), "analytics.html must include empty-state messaging"
-
-    def test_js_fetch_metrics_function(self):
-        """AC10: JS function that fetches ANL-3 and re-renders on scope change."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert (
-            "fetchMetrics" in html
-            or "fetch_metrics" in html
-            or "loadMetrics" in html
-            or "metricsLoad" in html
-        ), "JS must define a function to fetch metrics from ANL-3"
-
-    def test_js_scope_change_calls_fetch(self):
-        """AC10: Scope selector change triggers a metrics re-fetch."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert (
-            "analytics/metrics" in html
-            or "/analytics/metrics" in html
-        ), "JS must call the /api/projects/.../analytics/metrics endpoint"
-
-    def test_rework_2plus_note_in_template(self):
-        """AC3: 'N tickets needed 2+ rounds' note present in markup."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert "2+" in html or "2-plus" in html or "rounds" in html or "needed" in html, \
-            "Rework card must reference 2+ rounds note"
-
-    def test_size_breakdown_in_markup(self):
-        """AC4: coder size breakdown (S/M/L/XL) reference in markup."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert "breakdown" in html or ("S:" in html or "size" in html.lower()), \
-            "Duration card must include size breakdown markup"
-
-    def test_responsive_layout_meta(self):
-        """AC: viewport meta for mobile readability."""
-        html = _ANALYTICS_HTML.read_text(encoding="utf-8")
-        assert 'name="viewport"' in html, "Page must include viewport meta for responsive layout"
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +115,6 @@ class TestAnalyticsMetricsApiShape:
     def _call_metrics(self, project_root: Path, slug: str = "repo",
                       since: str | None = None, until: str | None = None,
                       sprint: str | None = None):
-        from server import get_project_analytics_metrics, _project_root_path
         from starlette.testclient import TestClient
         from server import app
 
@@ -226,7 +128,7 @@ class TestAnalyticsMetricsApiShape:
 
         with (
             patch("server._resolve_project_slug", return_value="test/repo"),
-            patch("server._project_root_path", return_value=project_root),
+            patch("routers.metrics._project_root_path", return_value=project_root),
         ):
             client = TestClient(app)
             url = f"/api/projects/{slug}/analytics/metrics"

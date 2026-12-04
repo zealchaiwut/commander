@@ -137,7 +137,7 @@ def home_project_data(
     if proj_running:
         r0 = proj_running[0]
         status_data = sprint_statuses.get((r0["project"], r0["sprint_label"]), {})
-        start_ts = status_data.get("start_timestamp")
+        start_ts = status_data.get("start_timestamp") or r0.get("started_at")
         elapsed_sec = 0
         if start_ts:
             try:

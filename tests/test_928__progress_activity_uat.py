@@ -3,17 +3,25 @@
 Tests the ProgressActivity component API and integration with the running-sprint board.
 Component visual rendering is verified via browser-based UAT steps (issue #710).
 """
-import os
-import httpx
+from pathlib import Path
+import sys
 import pytest
 
-BASE_URL = os.environ.get("UAT_BASE_URL", "http://localhost:8001")
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # AC1: Bar mode renders with fraction, label, counts, est-remaining

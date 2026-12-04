@@ -176,11 +176,19 @@ When the ticket touches frontend/UI, before writing **any** UI code:
    `mock.html`), treat it as the **pixel/visual target** — reproduce its layout,
    colors, spacing, and typography exactly. The AC will already carry the literal
    token values extracted from the mock; match them.
+   **Canvas exports count as the mock.** When `## Design Refs` has a
+   `Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>…` line, open the
+   `<Artboard>.png` (view the image) and the `.html` for those objects and match
+   them. Put the same `data-ref="<id>"` attribute on the element you build for
+   each cited object — the tester's contract and the reviewer's visual check
+   select by it; a missing `data-ref` is a contract FAIL. Do not copy
+   placeholder data listed in `canvas.md`.
 3. **If no mock is attached**, implement against the named impeccable rules the
    AC cites (spacing scale, contrast ratio, component naming, breakpoints).
-4. Your UI output **must pass the `impeccable detect` gate on the first try** —
+4. Your UI output **must pass `impeccable detect` on the first try** —
    run `npx impeccable detect <path>` locally and fix any anti-patterns before
-   committing, so the design gate does not bounce the ticket back to SIT.
+   committing. Nothing re-runs this for you at dispatch time (it exists only in CI),
+   so you must self-verify it.
 
 ## Sprint skills (always apply — headless dispatch does not auto-load skills)
 
@@ -201,6 +209,17 @@ Headless runs do not invoke slash skills — follow this workflow explicitly:
 
 See `CLAUDE.md` § MCP Tools: code-review-graph.
 
+## What is actually enforced
+
+Dispatch runs no quality gates. After you push, the only automated checks are the
+baseline-delta check in `finish_feature.py` (the tester's merge is refused if the
+suite's failure count rises versus the recorded baseline), CI on the sprint PR
+(`build`, `smoke`, `Check stale docs`) and `scripts/check_no_live_http_in_tests.py`.
+Nothing runs pytest, ruff, a test-edit guard or a fix loop for you, so before you
+push: run the tests for the code you touched, run `ruff` on changed files, do not
+edit existing tests to make them pass, and never add live HTTP to tests. See
+CLAUDE.md "There are no quality gates".
+
 ## Rules
 
 - Work only on the feature branch — never commit directly to `develop` or `main`.
@@ -213,9 +232,9 @@ See `CLAUDE.md` § MCP Tools: code-review-graph.
 
 New endpoints must go in `apps/dashboard/routers/<area>.py` and be mounted on
 the app via `app.include_router(...)`. **Adding routes directly to
-`apps/dashboard/server.py` is forbidden.** The `COMMANDER_GATE_MONOLITH` gate
-fails any diff that increases `server.py`'s line count, so a new route added to
-the monolith will be rejected and the ticket bounced back to SIT. Put the route
+`apps/dashboard/server.py` is forbidden.** The monolith size check exists only in
+CI, not in dispatch, so nothing will stop you locally — keep `server.py`'s line
+count from growing yourself. Put the route
 in (or create) the appropriate router module, keep service logic in a sibling
 module, and import the router from `routers/__init__.py`.
 

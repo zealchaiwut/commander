@@ -76,6 +76,38 @@ def _git_describe_ref(root: Path) -> str:
         return ""
 
 
+def _git_out(root: Path, *args: str) -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            ["git", *args], cwd=str(root), capture_output=True, text=True, timeout=60,
+        )
+    except Exception as exc:
+        return False, str(exc)
+    return proc.returncode == 0, (proc.stdout or "").strip()
+
+
+def dirty_paths(root: Path) -> list[str]:
+    """Paths with uncommitted changes or untracked files under `root` (issue #2405).
+
+    A dirty clone mixes environment-dependent failures into the baseline, which
+    then leak into every merge comparison. `.commander/baselines/` is ignored
+    because recording writes there.
+    """
+    ok, inside = _git_out(root, "rev-parse", "--is-inside-work-tree")
+    if not ok or inside != "true":
+        return []  # not a git work tree: nothing to compare against
+    ok, out = _git_out(root, "status", "--porcelain")
+    if not ok:
+        return ["<git status failed>"]
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    return [ln for ln in lines if ".commander/baselines/" not in ln]
+
+
+def _head_sha(root: Path) -> str:
+    ok, out = _git_out(root, "rev-parse", "HEAD")
+    return out if ok else ""
+
+
 def main() -> None:
     p = argparse.ArgumentParser(
         description="Record the test baseline used by the merge check.",
@@ -98,17 +130,73 @@ def main() -> None:
     )
     p.add_argument("--timeout", type=int, default=900, help="seconds before giving up")
     p.add_argument("--repo-root", default=None, help="repo to run the suite in (default: cwd)")
+    p.add_argument(
+        "--worktree",
+        action="store_true",
+        help="measure --ref in a throwaway detached git worktree (always clean) "
+             "instead of --repo-root/cwd",
+    )
+    p.add_argument(
+        "--python",
+        default=None,
+        help="interpreter to run the suite with (default: this one). Use the "
+        "target project's venv python for non-commander repos — the sprint-PR "
+        "gate resolves the same interpreter",
+    )
+    p.add_argument(
+        "--commander-dir",
+        default=None,
+        help="the .commander dir to write the baseline into (default: this "
+        "repo's). For another project pass ~/dev/<project>/.commander, where "
+        "the sprint-PR gate looks",
+    )
     p.add_argument("--dry-run", action="store_true", help="measure and print, write nothing")
     args = p.parse_args()
 
     run_root = Path(args.repo_root) if args.repo_root else Path.cwd()
+
+    if args.worktree:
+        import tempfile
+
+        tmp = tempfile.mkdtemp(prefix="commander-record-baseline-")
+        wt = Path(tmp) / "wt"
+        ok, out = _git_out(run_root, "worktree", "add", "--detach", str(wt), args.ref)
+        if not ok:
+            import shutil
+
+            shutil.rmtree(tmp, ignore_errors=True)
+            print(f"ERROR: could not create worktree for {args.ref}: {out}", file=sys.stderr)
+            sys.exit(1)
+        try:
+            _record(args, wt, label_ref=args.ref)
+        finally:
+            import shutil
+
+            _git_out(run_root, "worktree", "remove", "--force", str(wt))
+            shutil.rmtree(tmp, ignore_errors=True)
+        return
+
+    dirty = dirty_paths(run_root)
+    if dirty:
+        print(
+            f"ERROR: {run_root} has uncommitted changes — a baseline recorded from a "
+            f"dirty tree mixes environment-dependent failures into the merge gate "
+            f"(issue #2405). Commit/stash them, or pass --worktree to measure "
+            f"{args.ref} in a throwaway worktree.\n  " + "\n  ".join(dirty[:10]),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    _record(args, run_root)
+
+
+def _record(args, run_root: Path, label_ref: str | None = None) -> None:
 
     # `--ref` is a label, not a checkout: this script measures whatever is in
     # run_root. Recording the claimed ref rather than the measured one produced a
     # baseline stamped `develop` that was actually measured on a feature branch —
     # precisely the "a branch sets its own baseline" case merge_baseline.py warns
     # about. Record what was really measured, and say so when they differ.
-    measured_ref = _git_describe_ref(run_root) or args.ref
+    measured_ref = label_ref or _git_describe_ref(run_root) or args.ref
     if measured_ref != args.ref:
         print(
             f"NOTE: --ref says {args.ref!r} but {run_root} is on {measured_ref!r}. "
@@ -119,10 +207,16 @@ def main() -> None:
 
     print(f"Measuring {args.repo} @ {measured_ref} in {run_root}…")
 
+    # Process-group kill on timeout so nested pytest grandchildren cannot
+    # survive as PPID-1 orphans (issue #2345).
+    from services.sprint_manager.pytest_runner import run_pytest
+
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "pytest", *shlex.split(args.pytest_args)],
-            cwd=run_root, capture_output=True, text=True, timeout=args.timeout,
+        proc = run_pytest(
+            shlex.split(args.pytest_args),
+            cwd=run_root,
+            timeout=args.timeout,
+            python=args.python,
         )
     except subprocess.TimeoutExpired:
         print(
@@ -198,15 +292,22 @@ def main() -> None:
         errored_test_ids=error_ids,
         recorded_at=datetime.now(timezone.utc).isoformat(),
         recorded_from_ref=measured_ref,
+        recorded_from_sha=_head_sha(run_root),
         pytest_args=args.pytest_args,
+    )
+
+    _cdir = (
+        Path(args.commander_dir).expanduser()
+        if args.commander_dir
+        else REPO_ROOT / ".commander"
     )
 
     if args.dry_run:
         print("\n--dry-run: nothing written. Would write to:")
-        print(f"  {baseline_path(args.repo, REPO_ROOT / '.commander')}")
+        print(f"  {baseline_path(args.repo, _cdir)}")
         return
 
-    path = save_baseline(baseline, REPO_ROOT / ".commander")
+    path = save_baseline(baseline, _cdir)
     print(f"\nWrote baseline to {path}")
 
 

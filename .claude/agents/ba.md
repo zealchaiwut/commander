@@ -33,6 +33,26 @@ Rules:
   that part of the design.
 - Use the heading text verbatim (e.g. `- Architecture Overview` not a paraphrase).
 
+### Canvas designs (`docs/design/`)
+
+UI mocks are agreed with the operator on a Claude canvas and exported to
+`docs/design/<slug>/` (`canvas.md`, `<Artboard>.html`, `<Artboard>.png`; see
+`docs/design/README.md`). When the ticket touches UI that a canvas covers — the
+input names a canvas, or a `canvas.md` lists the screen — you MUST:
+
+1. Read `canvas.md` and pick the objects in scope by their `data-ref`.
+2. Add one Design Refs line per artboard, after the DESIGN.md headings:
+   `- Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>, <data-ref>`
+3. Use **Path A** below with the exported `<Artboard>.html` as the mock (do not
+   copy it; reference it in place). In `design-contract.json` set `"mock"` to
+   that path, add `"canvas": "<canvas URL>#artboard-<Artboard>"` and
+   `"data_refs": [...]`, and write selectors as `[data-ref="<id>"]` — the coder
+   carries the same attribute onto the real element, so one selector works on
+   the mock and on UAT.
+4. Ignore values `canvas.md` lists as placeholder data; never turn them into AC.
+5. If the requirement contradicts the canvas, the canvas wins unless the input
+   says otherwise — note the conflict in `## What & Why`.
+
 ## Step 3 — Draft the ticket
 
 Once you have enough information, produce a proposal block that contains ALL of the following:
@@ -270,7 +290,7 @@ python3 $(git rev-parse --show-toplevel)/scripts/create_ticket.py \
 
 Each attached file is copied to `references/issue-<N>/`, committed to the current branch, and linked in the issue body under an **Attachments** section. If any path does not exist, the script exits with an error before creating the issue.
 
-> Note for Path A UI tickets: attach BOTH the mock and the `design-contract.json` so the coder and tester resolve them from `references/issue-<N>/`. The contract is the shared artifact the tester's design-contract gate reads.
+> Note for Path A UI tickets: attach BOTH the mock and the `design-contract.json` so the coder and tester resolve them from `references/issue-<N>/`. The contract is the shared artifact the tester's design-contract check reads.
 
 The script prints `#<number> <url>` on success.
 

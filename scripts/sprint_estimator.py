@@ -305,7 +305,7 @@ def _spawn_estimator_agent(
     sprint_label: str,
     repo_path: Path,
     estimation_cfg: Optional[dict] = None,
-    model: str = "claude-sonnet-4-6",
+    model: str = "claude-sonnet-5-5",
 ) -> Optional[EstimateResult]:
     """Spawn a single claude CLI call to estimate all issues in one pass.
 
@@ -320,17 +320,18 @@ def _spawn_estimator_agent(
         estimation_cfg=estimation_cfg,
     )
 
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     try:
-        from services.sprint_manager.model_routing import apply_provider_env
-        model = apply_provider_env(env, model, repo=repo, role="estimator")
-    except ImportError:
-        pass  # standalone invocation without repo root on sys.path — direct Anthropic
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    except ImportError:  # standalone invocation without repo root on sys.path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    env = agent_env()
+    model = agent_model(model)
 
     try:
         proc = subprocess.run(
             [
-                "claude",
+                claude_bin(),
                 "--model", model,
                 "--dangerously-skip-permissions",
                 "-p", prompt,
@@ -452,7 +453,7 @@ def run_estimator(
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # Check for claude CLI early so we can degrade gracefully
-    if not shutil.which("claude"):
+    if not shutil.which(__import__("services.sprint_manager.agent_cli", fromlist=["claude_bin"]).claude_bin()):
         sys.stderr.write(str("[estimator] claude CLI not found — writing empty estimate file, proceeding with sprint") + "\n")
         empty = EstimateResult(
             sprint_label  = sprint_label,
@@ -502,7 +503,7 @@ def run_estimator(
     estimation_cfg = get_estimation_cfg(project=project)
 
     # Resolve model from cfg (issue #700) or fall back to default
-    estimator_model = getattr(cfg, "estimator_model", None) or "claude-sonnet-4-6"
+    estimator_model = getattr(cfg, "estimator_model", None) or "claude-sonnet-5-5"
 
     # Spawn estimator agent
     result = _spawn_estimator_agent(

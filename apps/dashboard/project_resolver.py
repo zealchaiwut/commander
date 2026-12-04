@@ -10,8 +10,10 @@ identifier used by the GitHub API.
 For backwards compatibility, the bare **slug** form (e.g. ``commander``) is
 also accepted and normalised centrally here — never per-endpoint.  The
 normalisation rule is simple: everything up to and including the last ``/`` is
-discarded, so ``zealchaiwut/commander`` and ``commander`` both resolve to the
-slug ``commander``.
+discarded for directory naming only.  Matching is done on the full
+``owner/repo`` first; a bare slug matches only when exactly one tracked
+project has that slug (ambiguous slugs raise 409).  ``evil/commander`` never
+resolves to ``zealchaiwut/commander`` (issue #2413).
 
 Resolution failure NEVER silently falls back to a default project.  Passing an
 unrecognised ``project=`` value always raises ``HTTPException(404)``.
@@ -22,7 +24,7 @@ resolve_project_path(project: str) -> Path
     Accept ``owner/repo`` or bare slug, validate against the tracked project
     list, and return ``$COMMANDER_PROJECTS_BASE/<slug>``.
     Raises HTTPException(400) for empty input.
-    Raises HTTPException(404) for unknown projects.
+    Raises HTTPException(404) for unknown projects, 409 for ambiguous slugs.
 
 resolve_project_repo(project: str) -> str
     Accept ``owner/repo`` or bare slug and return the canonical ``owner/repo``
@@ -53,67 +55,69 @@ def _normalise_to_slug(project: str) -> str:
     return stripped.split("/")[-1] if "/" in stripped else stripped
 
 
+def _match_project(project: str) -> dict:
+    """Return the tracked project dict matching *project*.
+
+    ``owner/repo`` input matches the full repo path (case-insensitive); the
+    owner is never discarded, so ``evil/commander`` does not resolve to
+    ``zealchaiwut/commander``.  Bare-slug input falls back to slug matching
+    only when exactly one tracked project has that slug.
+
+    Raises:
+        HTTPException(400): empty or blank input.
+        HTTPException(404): no match.
+        HTTPException(409): bare slug shared by several tracked projects.
+    """
+    if not project or not project.strip():
+        raise HTTPException(status_code=400, detail="project= parameter is required")
+
+    import projects as _projects  # noqa: PLC0415 — lazy to avoid circular imports at load time
+
+    key = project.strip()
+    projs = _projects.load_projects()
+    if "/" in key:
+        wanted = key.lower()
+        matched = next((p for p in projs if p.get("repo", "").lower() == wanted), None)
+        if matched is None:
+            raise HTTPException(status_code=404, detail=f"Project '{project}' not found")
+        return matched
+
+    candidates = [p for p in projs if _normalise_to_slug(p.get("repo", "")).lower() == key.lower()]
+    if not candidates:
+        raise HTTPException(status_code=404, detail=f"Project '{project}' not found")
+    if len(candidates) > 1:
+        repos = ", ".join(sorted(p.get("repo", "") for p in candidates))
+        raise HTTPException(
+            status_code=409,
+            detail=f"Project slug '{project}' is ambiguous; use owner/repo ({repos})",
+        )
+    return candidates[0]
+
+
 def resolve_project_path(project: str) -> Path:
     """Resolve *project* (``owner/repo`` or bare slug) to its root directory.
-
-    Canonical input format: ``owner/repo`` (e.g. ``zealchaiwut/commander``),
-    matching what ``/api/home`` publishes as the ``repo`` field.  The bare
-    slug form (e.g. ``commander``) is accepted for backwards compatibility and
-    is normalised centrally here, not per-endpoint.
 
     Returns:
         Path: ``$COMMANDER_PROJECTS_BASE/<slug>``
 
     Raises:
-        HTTPException(400): if *project* is empty or blank.
-        HTTPException(404): if *project* does not match any tracked project.
-                            Resolution failure NEVER falls back to a default.
+        HTTPException(400): empty/blank *project*.
+        HTTPException(404): no tracked project matches (never falls back).
+        HTTPException(409): bare slug is ambiguous across owners.
     """
-    if not project or not project.strip():
-        raise HTTPException(status_code=400, detail="project= parameter is required")
-
-    import projects as _projects  # noqa: PLC0415 — lazy to avoid circular imports at load time
-
-    slug = _normalise_to_slug(project)
-    projs = _projects.load_projects()
-    matched = next(
-        (p for p in projs if _normalise_to_slug(p.get("repo", "")).lower() == slug.lower()),
-        None,
-    )
-    if matched is None:
-        raise HTTPException(status_code=404, detail=f"Project '{project}' not found")
-
-    canonical_slug = _normalise_to_slug(matched.get("repo", slug))
-    return _PROJECTS_BASE / canonical_slug
+    matched = _match_project(project)
+    return _PROJECTS_BASE / _normalise_to_slug(matched.get("repo", ""))
 
 
 def resolve_project_repo(project: str) -> str:
-    """Resolve *project* (``owner/repo`` or bare slug) to canonical ``owner/repo`` string.
-
-    Use this when you need the real GitHub repo path — not just the local directory.
-    Bare slugs (e.g. ``commander``) are looked up in the tracked project list and
-    returned as ``owner/repo`` (e.g. ``zealchaiwut/commander``), honoring the
-    #2064 backward-compatibility contract without the ``slug/slug`` fallback bug.
+    """Resolve *project* to the canonical ``owner/repo`` string (issue #2136).
 
     Raises:
-        HTTPException(400): if *project* is empty or blank.
-        HTTPException(404): if *project* does not match any tracked project.
+        HTTPException(400): empty/blank *project*.
+        HTTPException(404): no tracked project matches.
+        HTTPException(409): bare slug is ambiguous across owners.
     """
-    if not project or not project.strip():
-        raise HTTPException(status_code=400, detail="project= parameter is required")
-
-    import projects as _projects  # noqa: PLC0415 — lazy to avoid circular imports at load time
-
-    slug = _normalise_to_slug(project)
-    projs = _projects.load_projects()
-    matched = next(
-        (p for p in projs if _normalise_to_slug(p.get("repo", "")).lower() == slug.lower()),
-        None,
-    )
-    if matched is None:
-        raise HTTPException(status_code=404, detail=f"Project '{project}' not found")
-
-    return matched["repo"]
+    return _match_project(project)["repo"]
 
 
 def split_project(project: str) -> tuple[str, str]:

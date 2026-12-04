@@ -14,16 +14,15 @@ import sys
 from pathlib import Path
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 _REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 sys.path.insert(0, str(_REPO_ROOT / "apps" / "dashboard"))
 
-from fastapi.testclient import TestClient  # noqa: E402
-
 # Bare `server` import so monkeypatches reach the module routers' _server() uses.
 import server  # noqa: E402
-
+from fastapi.testclient import TestClient  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -61,7 +60,7 @@ def _write_state_json(tmp_path: Path, label: str, data: dict):
 
 def test_no_duplicate_state_routes():
     """AC1: Exactly one handler for GET /api/sprints/{sprint_label}/state."""
-    routes = server.app.routes
+    routes = flat_routes(server.app)
     state_routes = [
         r for r in routes
         if hasattr(r, "path") and r.path == "/api/sprints/{sprint_label}/state"
@@ -99,7 +98,7 @@ def test_state_endpoint_404_when_plan_missing(client):
 
 def test_state_timing_endpoint_exists():
     """AC2/AC3: /state-timing route is registered (not dead code)."""
-    routes = server.app.routes
+    routes = flat_routes(server.app)
     timing_routes = [
         r for r in routes
         if hasattr(r, "path") and r.path == "/api/sprints/{sprint_label}/state-timing"
@@ -208,7 +207,7 @@ def test_no_frontend_callers_of_duplicate_state_path():
     # After our fix, /state-timing exists as an endpoint but no frontend calls it yet.
     # The assertion is that no stale reference to the *old* collision path remains.
     # We verify by inspecting routes: the timing handler is now on /state-timing, not /state.
-    routes = server.app.routes
+    routes = flat_routes(server.app)
     state_paths = {
         r.path
         for r in routes

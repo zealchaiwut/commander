@@ -852,12 +852,31 @@ def find_open_pr_for_head(head_branch: str, repo_name: str | None = None) -> dic
     return _cached(key, fetch)
 
 
+def find_open_pr_for_base(base_branch: str, repo_name: str | None = None) -> dict | None:
+    """Return the first open PR whose base (target) branch matches base_branch, or None.
+
+    Used for the Deploy tab's "deploy-relevant PR" — e.g. the open sprint->develop
+    PR for a uat environment, or a develop->main promotion PR for a prd/local one.
+    Cached at 30s TTL (key pr_base:{repo}:{branch}) — invalidated on PR mutations.
+    """
+    r = _r(repo_name)
+    key = f"pr_base:{r}:{base_branch}"
+    def fetch():
+        try:
+            prs = _json("api", f"repos/{r}/pulls?state=open&base={base_branch}")
+            return _pr_from_rest(prs[0]) if prs else None
+        except subprocess.CalledProcessError:
+            return None
+    return _cached(key, fetch)
+
+
 def merge_pr(pr_number: int, repo_name: str | None = None) -> None:
     """Merge a PR by number using a merge commit (preserves history)."""
     r = _r(repo_name)
     _run("pr", "merge", str(pr_number), "--repo", r, "--merge")
     invalidate(f"pr:{r}:")
     invalidate(f"pr_head:{r}:")
+    invalidate(f"pr_base:{r}:")
 
 
 def repo_config() -> dict:
@@ -937,6 +956,114 @@ def list_open_uat_issues(repo_name: str | None = None, sprint: int | None = None
     if sprint is not None:
         args += ["--label", f"sprint-{sprint}"]
     return _json(*args)
+
+
+def list_open_uat_issues_by_sprint_label(sprint_label: str, repo_name: str | None = None) -> list[dict]:
+    """List open UAT issues for a sprint label, including child labels (sprint-N.1, .2, .3).
+
+    Signing off sprint-1022 includes tickets labeled sprint-1022.1, sprint-1022.2, etc.
+
+    Also includes open Sprint Executive Summary issues for this sprint (and children).
+    Those carry ``sprint-summary``/``docs`` labels — NOT ``sprint-N`` — so the
+    sprint number is parsed from the title (same contract as
+    ``startup._finished_sprint_summaries``). Without this, sign-off orphans the
+    summary on the board (issue #2305 AC5).
+    """
+    import re
+
+    summary_title_re = re.compile(r"^Sprint (\d+(?:\.\d+)*)\s+Executive Summary$")
+
+    def _label_match(names: set[str]) -> bool:
+        return sprint_label in names or any(
+            n.startswith(sprint_label + ".") for n in names
+        )
+
+    def _summary_match(title: str, names: set[str]) -> bool:
+        # Prefer the documented summary labels, but title is authoritative.
+        m = summary_title_re.match(title or "")
+        if not m:
+            return False
+        summary_label = f"sprint-{m.group(1)}"
+        if not (
+            summary_label == sprint_label
+            or summary_label.startswith(sprint_label + ".")
+        ):
+            return False
+        # Open summary issues are usually sprint-summary/docs; the AC5 test also
+        # models them with UAT. Accept either so a summary is never left orphaned.
+        return bool(names & {"sprint-summary", "docs", "documentation", "UAT"})
+
+    def _to_row(iss: dict) -> dict:
+        return {
+            "number": iss["number"],
+            "title": iss.get("title", ""),
+            "url": iss.get("url", ""),
+        }
+
+    r = _r(repo_name)
+    mirror = _mirror_issues(r)
+    if mirror is not None:
+        out = []
+        seen: set[int] = set()
+        for iss in mirror:
+            if iss.get("state") != "open":
+                continue
+            names = {
+                lbl.get("name")
+                for lbl in iss.get("labels") or []
+                if isinstance(lbl, dict)
+            }
+            title = iss.get("title", "") or ""
+            is_uat_ticket = "UAT" in names and _label_match(names)
+            is_summary = _summary_match(title, names)
+            if not (is_uat_ticket or is_summary):
+                continue
+            num = iss["number"]
+            if num in seen:
+                continue
+            seen.add(num)
+            out.append(_to_row(iss))
+        return out
+
+    # Fallback: two list calls — UAT tickets + summary-labeled issues — then
+    # filter locally. Avoids requiring the sprint-N label on summaries.
+    uat_issues = _json(
+        "issue", "list", "--repo", r,
+        "--label", "UAT",
+        "--state", "open",
+        "--json", "number,title,url,labels",
+        "--limit", "200",
+    )
+    try:
+        summary_issues = _json(
+            "issue", "list", "--repo", r,
+            "--label", "sprint-summary",
+            "--state", "open",
+            "--json", "number,title,url,labels",
+            "--limit", "200",
+        )
+    except Exception:
+        summary_issues = []
+
+    out = []
+    seen: set[int] = set()
+    for iss in list(uat_issues) + list(summary_issues):
+        names = {
+            lbl.get("name")
+            for lbl in iss.get("labels") or []
+            if isinstance(lbl, dict)
+        }
+        title = iss.get("title", "") or ""
+        is_uat_ticket = "UAT" in names and _label_match(names)
+        is_summary = _summary_match(title, names)
+        if not (is_uat_ticket or is_summary):
+            continue
+        num = iss["number"]
+        if num in seen:
+            continue
+        seen.add(num)
+        out.append(_to_row(iss))
+    return out
 
 
 # ── write operations ──────────────────────────────────────────────────────────

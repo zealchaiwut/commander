@@ -4,8 +4,9 @@ AC coverage:
   AC1  All eleven listed modules deleted from services/sprint_manager/
   AC2  state_machine.py, agent_browser_runner.py, reconciliation.py,
        paths.py, commander_paths.py, summary.py retained
-  AC3  model_routing.py retained with only role-dispatch portion removed;
-       apply_provider_env still callable and works correctly
+  AC3  (superseded) model_routing.py was later deleted outright when the
+       claude-proxy/ICA routing was removed; agent CLI selection now lives in
+       agent_cli.py and is covered by test_agent_cli.py
   AC4  No retained dashboard entrypoint has a module-level hard import of
        any deleted module (dashboard starts clean)
 """
@@ -52,34 +53,7 @@ RETAINED_FILES = [
     "paths.py",
     "commander_paths.py",
     "summary.py",
-    "model_routing.py",
 ]
-
-# Role-dispatch symbols that must NOT survive in model_routing.py
-DISPATCH_ONLY_SYMBOLS = {
-    "get_role_profile",
-    "_plan_json_use_cline_followups",
-    "_effective_coder_backend",
-    "_is_docs_only",
-    "_resolve_coder_model",
-    "_resolve_cline_model",
-    "_select_coder_backend",
-    "ica_lean_cli_args",
-    "_DEFAULT_CODER_BY_SIZE",
-    "_DOCS_PATH_EXTENSIONS",
-    "_CODE_PATH_EXTENSIONS",
-}
-
-# Symbols that must remain in model_routing.py
-KEPT_SYMBOLS = {
-    "apply_provider_env",
-    "get_effective_llm_provider",
-    "apply_ica_agent_env",
-    "ICA_FORCED_MODEL",
-    "_ica_allowed_roles",
-    "_plan_json_llm_provider",
-}
-
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -147,65 +121,6 @@ def test_retained_file_present(filename: str):
     path = SM_DIR / filename
     assert path.exists(), (
         f"services/sprint_manager/{filename} missing — must be retained per AC2/AC3"
-    )
-
-
-# ── AC3: model_routing.py stripped of role-dispatch, keeps shared exports ────
-
-def test_model_routing_importable():
-    """AC3: model_routing.py imports without error (no dep on deleted config.py)."""
-    # Remove cached module so the fresh source is loaded
-    for key in list(sys.modules):
-        if "model_routing" in key:
-            del sys.modules[key]
-    try:
-        import services.sprint_manager.model_routing as mr  # noqa: F401
-    except ImportError as exc:
-        pytest.fail(f"model_routing.py fails to import: {exc}")
-
-
-def test_model_routing_dispatch_symbols_absent():
-    """AC3: Role-dispatch only symbols must not exist in model_routing.py."""
-    src = (SM_DIR / "model_routing.py").read_text(encoding="utf-8")
-    defined = _defined_names(src)
-    survivors = DISPATCH_ONLY_SYMBOLS & defined
-    assert not survivors, (
-        f"Role-dispatch symbols still present in model_routing.py: {survivors}"
-    )
-
-
-def test_model_routing_kept_symbols_present():
-    """AC3: Shared symbols must still be defined in model_routing.py."""
-    src = (SM_DIR / "model_routing.py").read_text(encoding="utf-8")
-    defined = _defined_names(src)
-    missing = KEPT_SYMBOLS - defined
-    assert not missing, (
-        f"Expected shared symbols missing from model_routing.py: {missing}"
-    )
-
-
-def test_apply_provider_env_returns_model_for_anthropic(monkeypatch):
-    """AC3: apply_provider_env returns the passed model when provider is anthropic."""
-    for key in list(sys.modules):
-        if "model_routing" in key:
-            del sys.modules[key]
-
-    import services.sprint_manager.model_routing as mr
-
-    env: dict = {}
-    model = mr.apply_provider_env(env, "claude-sonnet-4-6", repo="test/repo", role="ba")
-    assert model == "claude-sonnet-4-6"
-    # No ICA env vars should be injected for the anthropic provider
-    assert "ANTHROPIC_BASE_URL" not in env
-
-
-def test_model_routing_no_config_import():
-    """AC3: model_routing.py must not import from config.py at module level."""
-    src = (SM_DIR / "model_routing.py").read_text(encoding="utf-8")
-    imports = _top_level_imports(src)
-    bad = [m for m in imports if "sprint_manager.config" in m or m == "config"]
-    assert not bad, (
-        f"model_routing.py has module-level import of deleted config.py: {bad}"
     )
 
 

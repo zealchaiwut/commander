@@ -129,14 +129,13 @@ def test_b2_bulk_complete_refuses_half_merged_chain(fresh_db, monkeypatch):
 
     _lineage_fully_in_develop (a single-label, sweep-only helper with zero
     production callers) was deleted — the real guard bulk-complete relies on
-    is startup._sprint_merge_chain_pending, which checks every hop of the
-    child->parent->develop chain, not just one label against develop.
+    is startup._sprint_merge_chain_pending, which checks the sprint
+    branch against develop.
     """
     sys.path.append(str(DASHBOARD_DIR))
     import startup
 
     _seed_lineage(fresh_db)
-    monkeypatch.setattr(startup, "children_of", lambda *a, **k: ["sprint-68.1", "sprint-68.2"])
     monkeypatch.setattr(startup, "_branch_has_unmerged_commits", lambda repo, head, base: base == "develop")
     pending = startup._sprint_merge_chain_pending(Path("/tmp"), "zealchaiwut/perf-coach", "sprint-68")
     assert any(p.endswith("→ develop") for p in pending)

@@ -67,8 +67,6 @@ def _run_stream_and_count(
     project = "owner/repo"
     srv_mock, commander = _make_mock_server(tmp_path, sprint_label)
 
-    log_file = commander / "logs" / f"sprint-run-{sprint_label}-20260709.log"
-    log_file.write_text("Dispatching coder for #10\n")
 
     default_snap = snap_payload or {
         "sprint_label": sprint_label,
@@ -101,6 +99,12 @@ def _run_stream_and_count(
             patch.object(sprint_live, "get_sprint_live_snapshot", side_effect=_fake_snapshot),
             patch("live_metrics._fetch_sprint_agent_run_rows", return_value=[]),
             patch("github_client.cached_open_issues_with_body", return_value=[]),
+            # The stream is gated on an active dispatch run (the orchestrator
+            # sprint-run-*.log no longer exists).
+            patch(
+                "services.sprint_manager.dispatch_runner.list_dispatch_runs",
+                return_value=[{"run_id": None}],
+            ),
         ):
             resp = await sprint_live.get_sprint_live_stream(sprint_label, project, fake_req)
             chunks: list[str] = []
@@ -157,9 +161,6 @@ class TestAC2IssueLogOffsetsSeedingStillWorks:
             "done_count": 0,
         }
         srv_mock, commander = _make_mock_server(tmp_path)
-        log_file = commander / "logs" / "sprint-run-sprint-100-20260709.log"
-        log_file.write_text("run started\n")
-
         issue_log_42 = commander / "logs" / "sprint-issue-42.log"
         issue_log_42.write_text("coder output for #42\n")
 
@@ -194,6 +195,10 @@ class TestAC2IssueLogOffsetsSeedingStillWorks:
                 patch.object(sprint_live, "get_sprint_live_snapshot", return_value=snap),
                 patch("live_metrics._fetch_sprint_agent_run_rows", return_value=[]),
                 patch("github_client.cached_open_issues_with_body", return_value=[]),
+                patch(
+                    "services.sprint_manager.dispatch_runner.list_dispatch_runs",
+                    return_value=[{"run_id": None}],
+                ),
             ):
                 resp = await sprint_live.get_sprint_live_stream("sprint-100", "owner/repo", fake_req)
                 chunks: list[str] = []

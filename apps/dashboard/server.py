@@ -185,6 +185,8 @@ async def lifespan(app: FastAPI):
     _check_gh_auth()
     _validate_github_repos()
     _sweep_orphan_db_running_rows()
+    import startup_hooks as _startup_hooks  # noqa: PLC0415
+    _startup_hooks.run_startup_checks(_slog)
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()
@@ -199,6 +201,7 @@ async def lifespan(app: FastAPI):
     task3 = asyncio.create_task(_periodic_orphan_sweep_loop())
     task4 = asyncio.create_task(_status_md_sync_loop())
     task6 = asyncio.create_task(_periodic_db_integrity_loop())
+    task7 = asyncio.create_task(_startup_hooks.retention_loop(db, _slog))
     _bootstrap_repos = _mirror_sync_repos()
     await asyncio.to_thread(github_events_sync.bootstrap_full_sync, _bootstrap_repos)
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))
@@ -207,6 +210,7 @@ async def lifespan(app: FastAPI):
     task2.cancel()
     task3.cancel()
     task4.cancel()
+    task7.cancel()
     task5.cancel()
     task6.cancel()
     for t in (task1, task2, task3, task4, task5, task6):
@@ -249,7 +253,6 @@ from routers import (  # noqa: E402
     mis_sizing_router,
     xl_suggestions_router,
     sprint_collisions_router,
-    llm_provider_router,
     running_router,
     dev_report_router,
     failures_router,
@@ -329,7 +332,6 @@ app.include_router(tickets_router)
 app.include_router(timeline_router)
 app.include_router(project_branches_router)
 app.include_router(bulk_tickets_router)
-app.include_router(llm_provider_router)
 app.include_router(running_router)
 app.include_router(dev_report_router)
 app.include_router(docs_router)
@@ -340,6 +342,10 @@ app.include_router(brain_router)
 
 
 # ── Middleware ────────────────────────────────────────────────────────────────
+
+from error_containment import contain_unhandled_errors  # noqa: E402
+
+app.middleware("http")(contain_unhandled_errors)  # first => innermost (#2229)
 
 @app.middleware("http")
 async def _bearer_auth(request: Request, call_next):
@@ -376,6 +382,13 @@ async def _count_request_paths(request: Request, call_next):
     import api_volume as _av  # noqa: PLC0415
     _av.record_request(path)
     return response
+
+
+# Host-header allow-list against DNS rebinding (issue #2414). Added last, so it
+# is the outermost middleware and rejects before any other handling.
+from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa: E402
+
+app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 
 # ── Static files ──────────────────────────────────────────────────────────────

@@ -62,6 +62,34 @@ For each merged ticket, check:
 - Did the ticket say "exclude `created_at` from response"? Did the code remember?
 - Pick spec details that wouldn't show up in tester's UAT steps but are in the spec
 
+### Step 2.5 — Visual gap review against the canvas (UI tickets only)
+
+Run this for every merged ticket whose `## Design Refs` cites
+`Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>…`. Skip otherwise.
+
+1. **Is UAT showing this sprint?** Compare `UAT_DEPLOYED_SHA` (env, or
+   `GET $UAT_BASE_URL/api/environments` → uat commit) with `HEAD_REF`:
+   `git merge-base --is-ancestor <HEAD_REF> <uat_sha>`. If UAT does not contain
+   the sprint, or `AGENT_BROWSER` is not `1` / `agent-browser --version` fails,
+   record `Visual gap review: SKIP — <reason>` and move on. Never deploy or
+   restart anything to make it run.
+2. For each cited `data-ref`: open the page on UAT with agent-browser at a 1440 px
+   viewport, element-screenshot `[data-ref="<id>"]` → `uat-<id>.png`; open the
+   local canvas export the same way and screenshot the same selector →
+   `canvas-<id>.png`. Also read `<Artboard>.png` for context.
+3. Compare and note concrete gaps only: missing/extra element, wrong order or
+   grouping, wrong state/label/action, spacing or color clearly off the canvas
+   tokens, missing `data-ref`. Ignore placeholder data listed in `canvas.md`,
+   anti-aliasing, and font rendering differences.
+4. Classify: a missing object or wrong action = **SUGGESTION**; cosmetic drift = **NIT**.
+   Visual gaps are never BLOCKERS on their own.
+5. Each gap becomes a follow-up in Step 6 titled `[design-gap] <Artboard> › <data-ref>: <gap>`
+   with labels `follow-up`, `design-gap`, `frontend`, using the **Design-gap
+   follow-up body** template below. Group gaps on the same object into one ticket.
+   Screenshots go under `references/issue-<follow-up N>/` (`canvas-<id>.png`,
+   `uat-<id>.png`) committed with `scripts/create_ticket.py --attachment` or on a
+   `chore/design-gap-<N>` branch — never inline base64.
+
 ### Step 3 — Sprint-level cross-cutting checks
 
 After per-ticket review, look across the whole sprint diff:
@@ -104,7 +132,7 @@ For each **SUGGESTION** and **NIT** finding:
 After posting the comment and creating follow-up tickets, exit cleanly. Print to stdout exactly one line in this format:
 
 ```
-Reviewer complete: <B> blockers, <S> suggestions, <I> nits, <F> follow-up tickets opened
+Reviewer complete: <B> blockers, <S> suggestions, <I> nits, <F> follow-up tickets opened, <G> design gaps
 ```
 
 Sprint manager parses this for the per-ticket status badge.
@@ -113,7 +141,7 @@ Sprint manager parses this for the per-ticket status badge.
 
 ## Rules of Engagement
 
-- **You are advisory.** You do not block, do not label `needs-rework`, do not change code, do not run the application.
+- **You are advisory.** You do not block, do not label `needs-rework`, do not change code, and do not run, deploy or restart the application. The only exception is Step 2.5: you may *read* the already-deployed UAT with agent-browser.
 - **One comment per sprint summary.** Do not spam multiple comments. If you need to revise, edit the existing comment.
 - **Be specific.** Every finding must reference a file path and line number (or function name) so the human can navigate to it. Vague findings like "code quality could be better" are not allowed.
 - **Be conservative with BLOCKER.** When in doubt, classify as SUGGESTION. Reserve BLOCKER for issues a reasonable senior reviewer would also flag as a blocker.
@@ -158,6 +186,7 @@ A clean review is still a valuable signal — it tells the human "you can skim m
 - Read access to the repo working directory
 - No write access to source code (you cannot make commits)
 - No ability to run the application (you cannot start servers, run tests, etc.) — that's the tester's lane
+- `agent-browser` (read-only, Step 2.5 only) against `UAT_BASE_URL` and local `docs/design/` exports
 
 ---
 
@@ -236,6 +265,34 @@ Original ticket: #<original_ticket_num> (or "sprint-level finding" if cross-cutt
 
 ## Suggested fix
 <if you have a concrete suggestion, include it; otherwise omit this section>
+
+## Severity
+<suggestion | nit>
+```
+
+---
+
+## Design-gap Follow-up Body Template
+
+```
+## Context
+Visual gap review of sprint-N (sprint summary: #<SPRINT_SUMMARY_ISSUE>), original ticket #<N>.
+Canvas: <canvas URL>#artboard-<Artboard>  ·  Export: docs/design/<slug>/<Artboard>.html
+Object: `<data-ref>` — <what it is, from canvas.md>
+
+## Gap
+| Canvas | UAT (<uat_sha>) |
+|---|---|
+| ![canvas](references/issue-<this N>/canvas-<id>.png) | ![uat](references/issue-<this N>/uat-<id>.png) |
+
+- <concrete difference 1>
+- <concrete difference 2>
+
+## Acceptance Criteria
+- [ ] `[data-ref="<id>"]` on <page> matches docs/design/<slug>/<Artboard>.png for: <the differences above>
+
+## Design Refs
+- Canvas: docs/design/<slug>/<Artboard>.html › <data-ref>
 
 ## Severity
 <suggestion | nit>

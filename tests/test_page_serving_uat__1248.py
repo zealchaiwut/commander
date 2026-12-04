@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-
+from route_utils import flat_routes  # noqa: E402
 
 # UAT environment resolution (from Step 0 — tester skill)
 BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "8001")
@@ -146,7 +146,7 @@ def test_uat_step_7_route_count_unchanged():
         from unittest.mock import patch
         with patch("services.logging.log"):
             import server as srv
-            routes = [r for r in srv.app.routes if hasattr(r, "path")]
+            routes = [r for r in flat_routes(srv.app) if hasattr(r, "path")]
             # Baseline from AC4 test
             assert len(routes) == 243, \
                 f"Expected 243 routes, got {len(routes)}"

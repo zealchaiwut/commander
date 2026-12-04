@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
@@ -185,7 +186,7 @@ class TestAC4RouteCountUnchanged:
 
     def test_route_count_equals_baseline(self, test_client):
         import server as srv
-        routes = [r for r in srv.app.routes if hasattr(r, "path")]
+        routes = [r for r in flat_routes(srv.app) if hasattr(r, "path")]
         assert len(routes) == self.BASELINE, (
             f"Expected {self.BASELINE} routes (pre-#1247 baseline), got {len(routes)}. "
             "Moving routes must not change the total registered count."

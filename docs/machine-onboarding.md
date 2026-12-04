@@ -180,7 +180,7 @@ cd ~/dev/commander/prd          # repeat for coder, tester, uat
 python3.12 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 ```
 
 Verify the venv is the active interpreter inside the clone:
@@ -191,7 +191,7 @@ which python          # → ~/dev/commander/prd/venv/bin/python
 
 > If you ever copied a venv and hit `No module named 'encodings'`, delete and
 > recreate it: `rm -rf venv && python3.12 -m venv venv && source
-> venv/bin/activate && pip install -r requirements.txt`.
+> venv/bin/activate && pip install -r requirements.txt -c constraints.txt`.
 
 ---
 

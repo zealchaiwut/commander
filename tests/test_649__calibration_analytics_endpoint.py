@@ -95,9 +95,9 @@ def _call(project_root: Path, slug: str = "myrepo", project: str = "owner/myrepo
     from starlette.testclient import TestClient
 
     with (
-        patch("server._resolve_project_slug", return_value=project),
-        patch("server._project_root_path", return_value=project_root),
-        patch("server._settings_repo.get_setting", return_value=(settings or {})),
+        patch("routers.calibration._resolve_project_slug", return_value=project),
+        patch("routers.calibration._project_root_path", return_value=project_root),
+        patch("routers.calibration._settings_repo.get_setting", return_value=(settings or {})),
     ):
         client = TestClient(srv.app)
         return client.get(f"/api/projects/{slug}/analytics/calibration", params=params)

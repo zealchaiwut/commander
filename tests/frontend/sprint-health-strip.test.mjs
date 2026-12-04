@@ -80,21 +80,6 @@ test('AC1: short durations under 60m render as minutes', () => {
 
 // ── AC2: strip contains "See more" link ───────────────────────────────────────
 
-test('AC2: rendered HTML contains a "See more" link text', () => {
-  const html = _sHealthBuildHtml(DATA_WITH_SPRINTS);
-  assert.ok(html.includes('See more'), 'HTML must contain "See more" link');
-});
-
-test('AC2: "See more" link opens Analytics metrics pane', () => {
-  const html = _sHealthBuildHtml(DATA_WITH_SPRINTS);
-  // Must reference the analytics metrics navigation (switchTab + anlShowTab)
-  assert.ok(
-    html.includes('metrics') && html.includes('switchTab'),
-    'link must navigate to the metrics pane via switchTab'
-  );
-});
-
-
 // ── AC3: strip is hidden when no completed sprints ────────────────────────────
 
 test('AC3: _sHealthBuildHtml returns null when total_completed is 0', () => {

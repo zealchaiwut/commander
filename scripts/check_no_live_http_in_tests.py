@@ -176,9 +176,45 @@ _TEACH_MSG = """
 """
 
 
+def _load_ceiling(tests_root: Path) -> int | None:
+    """Return the `# max-entries: N` ceiling from the allowlist file, if any."""
+    allowlist_path = tests_root / ".live-http-allowlist"
+    if not allowlist_path.exists():
+        return None
+    m = re.search(
+        r"^#\s*max-entries:\s*(\d+)\s*$",
+        allowlist_path.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    return int(m.group(1)) if m else None
+
+
+def _check_allowlist_shrinks(tests_root: Path, allowed: set[str]) -> list[str]:
+    """Allowlist must only shrink: enforce the ceiling and reject stale entries."""
+    problems: list[str] = []
+    ceiling = _load_ceiling(tests_root)
+    if ceiling is not None and len(allowed) > ceiling:
+        problems.append(
+            f"allowlist has {len(allowed)} entries, above the ceiling of {ceiling} "
+            "(`# max-entries:` in tests/.live-http-allowlist). It may only shrink: "
+            "convert the test to TestClient(srv.app) instead of allowlisting it."
+        )
+    if ceiling is not None:
+        existing = {p.name for p in tests_root.rglob("*.py")}
+        for name in sorted(allowed - existing):
+            problems.append(f"stale allowlist entry (file no longer exists): {name}")
+    return problems
+
+
 def run_check(tests_root: Path) -> int:
     """Scan tests_root for violations. Returns exit code (0=clean, 1=violations)."""
     allowed = _load_allowlist(tests_root)
+    growth = _check_allowlist_shrinks(tests_root, allowed)
+    if growth:
+        print("check_no_live_http_in_tests: FAIL — allowlist problem", file=sys.stderr)
+        for g in growth:
+            print(f"  - {g}", file=sys.stderr)
+        return 1
 
     violating: list[tuple[Path, list[str]]] = []
     for py_file in sorted(tests_root.rglob("*.py")):

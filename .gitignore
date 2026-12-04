@@ -82,3 +82,12 @@ apps/dashboard/runtime/
 # Local settings fallback store — per-clone artifact, never commit (issue #1359)
 .commander/settings_store.json
 
+
+# Runtime state written by a running dashboard — never commit (keeps the
+# prd/uat clones clean so `git pull --ff-only` deploys don't stall).
+.commander/estimate-jobs/
+apps/dashboard/.commander/
+# Only Commander's own test baseline is versioned; baselines recorded for other
+# projects on this host stay local.
+.commander/baselines/*
+!.commander/baselines/zealchaiwut-commander.json

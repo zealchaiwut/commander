@@ -6,19 +6,25 @@ Tests the UAT steps from the issue:
 3. Verify sprint summary UI consistency
 4. Verify contradictory-state handling in live dash
 """
-import os
-import httpx
+import sys
 import pytest
 from pathlib import Path
 
-
-BASE_URL = os.environ.get("UAT_BASE_URL", "http://localhost:8001")
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # ── UAT Step 1: Verify code changes ────────────────────────────────────────

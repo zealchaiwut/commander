@@ -199,7 +199,6 @@ class TestCompleteStepAllowsResolvedElsewhere:
             *self._dual("_branch_has_unmerged_commits", return_value=True),
             *self._dual("_gh_merge_branch_via_pr", side_effect=fake_merge),
             *self._dual("_open_summary_issues_for_labels", return_value=[]),
-            *self._dual("_sprint_merge_parent_label", return_value="develop"),
             *self._dual("_bulk_complete_collect_issues", return_value=([label], [])),
             *self._dual("_plan_json_set_state", return_value=None),
             *self._dual("_emit_dashboard_event", new=MagicMock()),

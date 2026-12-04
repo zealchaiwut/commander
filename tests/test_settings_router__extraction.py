@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 # Ensure apps/dashboard is on sys.path for server imports
 _DASHBOARD_ROOT = Path(__file__).resolve().parent.parent / "apps" / "dashboard"
@@ -133,7 +134,7 @@ def test_post_project_notes_route_exists(client):
 
 def test_routes_served_from_settings_router(client):
     """Verify the settings router is in the app route list."""
-    routes = [str(r.path) for r in client.app.routes if hasattr(r, "path")]
+    routes = [str(r.path) for r in flat_routes(client.app) if hasattr(r, "path")]
     settings_routes = [
         "/api/settings",
         "/api/projects/{slug}/settings",

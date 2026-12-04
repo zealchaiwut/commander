@@ -7596,15 +7596,6 @@
     }
     .run-head-meta { color: var(--text-sub); }
     .run-head-watchdog { color: var(--text-muted); font-size: 11px; }
-    .provider-badge {
-      display: inline-flex; align-items: center; padding: 1px 7px;
-      border-radius: 999px; border: 1px solid var(--border);
-      font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
-      font-family: var(--mono); color: var(--text-sub); background: var(--surface-2);
-      flex-shrink: 0;
-    }
-    .provider-badge--ica { color: var(--blue); border-color: var(--blue); background: var(--blue-bg, rgba(59,130,246,.08)); }
-    .provider-badge--anthropic { color: var(--text-sub); }
 
     /* ── Segmented progress gauge (issue #1107) ──────────────────────────────
        Four-segment horizontal bar: done (green) · retrying (amber) ·
@@ -7750,10 +7741,6 @@
       padding: 2px 6px; border-radius: 999px; text-transform: uppercase; }
     .node-backend--cline  { background: var(--green-bg); color: var(--green); }
     .node-backend--claude { background: var(--text-sub); color: var(--bg); opacity: .65; }
-    /* ICA caching-reduced indicator (issue #1673) */
-    .node-caching-badge { flex: 0 0 auto; font-size: 9px; font-weight: 600;
-      padding: 2px 6px; border-radius: 999px; cursor: help;
-      background: rgba(210,153,34,.15); color: var(--yellow, #e3b341); }
 
     /* State variants — glow is a box-shadow ring, never a side-stripe. */
     .node.queued { opacity: .72; }
@@ -10536,13 +10523,6 @@
                 </div>
               </div>
               <div class="ps-row">
-                <div class="ps-row-label">Scheduled run time<span class="ps-hint">empty disables overnight queue</span></div>
-                <div class="ps-row-control">
-                  <input class="ps-inp" id="ps-scheduled-time" type="time" style="width:140px" aria-label="Scheduled overnight run time, 24-hour local">
-                  <span class="ps-unit">local</span>
-                </div>
-              </div>
-              <div class="ps-row">
                 <div class="ps-row-label">Tester test repo<span class="ps-hint">GITHUB_ISSUE_TEST_REPO</span></div>
                 <div class="ps-row-control">
                   <input class="ps-inp" id="ps-tester-repo" type="text" style="width:260px" placeholder="owner/repo-for-testing">
@@ -12934,6 +12914,20 @@ function _projConnectSse() {
   }
   const es = new EventSource('/events');
   _projEventSource = es;
+  // Events pushed while the stream was down are lost; EventSource reconnects on
+  // its own, so catch up with a refresh on the open that follows an error.
+  let _wasDisconnected = false;
+  es.onerror = () => { _wasDisconnected = true; };
+  es.onopen = () => {
+    if (!_wasDisconnected) return;
+    _wasDisconnected = false;
+    try {
+      _sprintProgressStore = null;
+      if (typeof _sprintProgressFetch === 'function') _sprintProgressFetch().catch(() => {});
+      if (typeof snavRefresh === 'function') snavRefresh();
+      if (typeof loadSprintMgmt === 'function') loadSprintMgmt(true);
+    } catch (_) {}
+  };
   es.onmessage = (ev) => {
     try {
       const data = JSON.parse(ev.data);
@@ -15550,13 +15544,6 @@ function _smgmtGaugeHtml(live) {
   return '<div class="rp-gauge-wrap" id="smgmt-rp-gauge-wrap">' + bar + legend + statRow + '</div>';
 }
 
-function _smgmtProviderBadgeHtml(provider) {
-  if (!provider) return '';
-  const safeProvider = escHtml(provider);
-  const cls = provider === 'ica' ? 'provider-badge--ica' : 'provider-badge--anthropic';
-  return '<span class="provider-badge ' + cls + '" title="LLM provider: ' + safeProvider + '">' + safeProvider + '</span>';
-}
-
 function _smgmtRunHeadHtml(label, live, isLinger) {
   const display = sprintLabelDisplay(label);
   // Elapsed / est-remaining line removed from the running header (#1) — only the
@@ -15581,7 +15568,6 @@ function _smgmtRunHeadHtml(label, live, isLinger) {
       <div class="run-head-left">
         <span class="run-head-title">${escHtml(display)}</span>
         ${badge}
-        ${_smgmtProviderBadgeHtml(live && live.llm_provider)}
       </div>
       ${cancelBtn}
     </div>
@@ -15819,10 +15805,6 @@ function _smgmtRailNodeHtml(iss, live) {
     const isCline = iss.coder_backend === 'cline';
     backendBadge = `<span class="node-backend-badge node-backend--${isCline ? 'cline' : 'claude'}">${isCline ? 'CLINE' : 'CLAUDE'}</span>`;
   }
-  // caching: reduced badge (issue #1673): ICA proxy strips prompt caching headers
-  const cachingBadge = iss.coder_provider === 'ICA'
-    ? `<span class="node-caching-badge" title="Prompt caching is unavailable through the ICA proxy; full context is re-sent each turn">caching: reduced</span>`
-    : '';
   let queuedEst = '';
   if (state === 'queued' && iss.minutes) {
     queuedEst = `<span class="node-queued-est">queued · ~${escHtml(String(iss.minutes))}m</span>`;
@@ -15836,7 +15818,7 @@ function _smgmtRailNodeHtml(iss, live) {
     + `<a class="node-num" href="${escHtml(issueUrl)}" target="_blank" rel="noopener"`
     + ` onclick="event.stopPropagation()" title="Open #${num} on GitHub">#${escHtml(String(num))}</a>`
     + `<span class="node-title">${escHtml(iss.title || '')}</span>`
-    + sizePill + agentBadge + backendBadge + cachingBadge + fixBadge + timeEl + queuedEst
+    + sizePill + agentBadge + backendBadge + fixBadge + timeEl + queuedEst
     + `</button>`;
 }
 
@@ -15955,17 +15937,6 @@ function _smgmtRailPatch(label, live) {
       backendEl.className = `node-backend-badge node-backend--${isCline ? 'cline' : 'claude'}`;
       backendEl.textContent = isCline ? 'CLINE' : 'CLAUDE';
     } else if (backendEl) { backendEl.remove(); }
-    // Caching-reduced badge in-place update (issue #1673)
-    let cachingEl = nodeEl.querySelector('.node-caching-badge');
-    if (iss.coder_provider === 'ICA') {
-      if (!cachingEl) {
-        cachingEl = document.createElement('span');
-        cachingEl.className = 'node-caching-badge';
-        cachingEl.title = 'Prompt caching is unavailable through the ICA proxy; full context is re-sent each turn';
-        nodeEl.appendChild(cachingEl);
-      }
-      cachingEl.textContent = 'caching: reduced';
-    } else if (cachingEl) { cachingEl.remove(); }
     let fixEl = nodeEl.querySelector('.node-fix-badge');
     const fr = _smgmtRailFixRound(iss);
     const maxRounds = iss.fix_round_max || (live && live.fix_round_max) || 2;
@@ -17641,9 +17612,8 @@ function _smgmtAiRowHtml(iss, live, isLevelLocked, label) {
     stateStr = 'queued';
   }
 
-  const providerBadge = _smgmtProviderBadgeHtml(live && live.llm_provider);
   const metaHtml = '<div class="ai-row-meta">'
-    + sizePill + fixBadge + agentBadge + providerBadge
+    + sizePill + fixBadge + agentBadge
     + '<span class="ai-row-state">' + escHtml(stateStr) + '</span>'
     + '<i class="ti ti-chevron-down ai-row-chevron" aria-hidden="true"></i>'
     + '</div>';
@@ -17854,8 +17824,7 @@ function _smgmtAiPatchRowMeta(metaEl, iss, live) {
       agentBadge = '<span class="ai-row-agent ai-row-agent--tester">TESTER</span>';
     }
   }
-  const providerBadge = _smgmtProviderBadgeHtml(live && live.llm_provider);
-  metaEl.innerHTML = sizePill + fixBadge + agentBadge + providerBadge
+  metaEl.innerHTML = sizePill + fixBadge + agentBadge
     + '<span class="ai-row-state">' + escHtml(_smgmtAiRowStateStr(iss, live)) + '</span>'
     + '<i class="ti ti-chevron-down ai-row-chevron" aria-hidden="true"></i>';
 }
@@ -20053,6 +20022,45 @@ async function smgmtDeleteSprint(label) {
     await loadSprintMgmt();
   } catch (e) {
     alert('Failed to delete sprint: ' + e.message);
+  } finally {
+    _smgmtBoardUnlock();
+  }
+}
+
+// ── Per-sprint UAT sign-off (issue #2305) ──────────────────────────────────
+async function smgmtUatSignoffSprint(label) {
+  const repo = _smgmtRepo();
+  if (!repo) return;
+  const displayName = sprintLabelDisplay(label);
+  let preview;
+  try {
+    const res = await fetch(`/api/sprints/${encodeURIComponent(label)}/uat-preview?project=${encodeURIComponent(repo)}`);
+    if (!res.ok) throw new Error(await res.text());
+    preview = await res.json();
+  } catch (e) {
+    alert('Failed to load sign-off preview: ' + e.message);
+    return;
+  }
+  if (preview.count === 0) {
+    alert(`No open UAT tickets found for ${displayName}.`);
+    return;
+  }
+  const issueList = preview.issues.map(i => `  #${i.number}: ${i.title}`).join('\n');
+  const childNote = preview.child_labels_included ? '\n(Child labels like sprint-N.1, .2, .3 are included.)' : '';
+  if (!confirm(`Sign off ${displayName}?\n\nThis will close ${preview.count} UAT ticket${preview.count !== 1 ? 's' : ''}:\n${issueList}${childNote}`)) return;
+  _smgmtBoardLock(`Signing off ${displayName}…`);
+  try {
+    const res = await fetch(`/api/sprints/${encodeURIComponent(label)}/uat-signoff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: repo }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    _smgmtShowToast(`${displayName} signed off — ${data.count} ticket${data.count !== 1 ? 's' : ''} closed.`);
+    await loadSprintMgmt();
+  } catch (e) {
+    alert('Sign-off failed: ' + e.message);
   } finally {
     _smgmtBoardUnlock();
   }
@@ -23405,6 +23413,18 @@ function _bcConnectSSE(jobId) {
   const es = new EventSource(`/api/tickets/bulk/${jobId}/stream`);
   _bcEventSource = es;
 
+  // Client timeout (issue #2412): a dead stream must not leave the UI spinning.
+  // The server sends a snapshot immediately, so the first frame is fast; later
+  // frames are sparse, hence the longer idle budget. Only armed while running.
+  window.wireBulkStreamWatchdog(es, {
+    getJobState: () => _bcJobState,
+    isPosting: () => _bcPosting,
+    isCurrent: (x) => _bcEventSource === x,
+    clearCurrent: () => { _bcEventSource = null; },
+    getHost: () => document.getElementById('bc-attach-banner'),
+    retry: () => _bcConnectSSE(jobId),
+  });
+
   es.addEventListener('snapshot', (e) => {
     try { _bcJobState = JSON.parse(e.data); _bcRenderStep2(); _bcUpdateBadge(); } catch (_) {}
   });
@@ -24882,28 +24902,6 @@ function _gssRender(data) {
       </div>
     </div>
 
-    <div class="gss-card" id="gss-provider-card">
-      <div class="gss-card-head">
-        <i class="ti ti-plug-connected" style="color:var(--text-muted)"></i>
-        <div><div class="gss-card-title">LLM Provider</div><div class="gss-card-sub">Active backend for all dispatched agents — instructs the claude-proxy on change</div></div>
-      </div>
-      <div class="gss-card-body">
-        <div class="gss-row">
-          <div class="gss-label">Active provider<span class="hint">Switches claude-proxy profile; in-flight sessions are unaffected</span></div>
-          <div class="gss-control">
-            <div class="settings-btn-group" id="gss-provider-btns">
-              <button class="settings-btn${(data.llmProvider || 'anthropic') === 'anthropic' ? ' active' : ''}" data-value="anthropic" onclick="_gssSetProvider('anthropic')">Anthropic</button>
-              <button class="settings-btn${data.llmProvider === 'ica' ? ' active' : ''}" data-value="ica" onclick="_gssSetProvider('ica')">ICA</button>
-            </div>
-          </div>
-        </div>
-        <div class="gss-row" id="gss-provider-status" style="display:none">
-          <div class="gss-label"></div>
-          <div class="gss-control"><span id="gss-provider-status-text" style="font-size:13px"></span></div>
-        </div>
-      </div>
-    </div>
-
     <div class="gss-card">
       <div class="gss-card-head">
         <i class="ti ti-lock" style="color:var(--text-muted)"></i>
@@ -25138,42 +25136,6 @@ function openSettingsModal() {
 function _gssHideFeedback() {
   const el = document.getElementById('gss-feedback');
   if (el) { el.textContent = ''; el.className = 'gss-feedback'; }
-}
-
-// ── LLM Provider toggle (issue #1667) ─────────────────────────────────────────
-
-async function _gssSetProvider(provider) {
-  const btns = document.querySelectorAll('#gss-provider-btns .settings-btn');
-  const statusRow = document.getElementById('gss-provider-status');
-  const statusText = document.getElementById('gss-provider-status-text');
-  btns.forEach(b => b.disabled = true);
-  if (statusRow) statusRow.style.display = '';
-  if (statusText) { statusText.style.color = 'var(--text-muted)'; statusText.textContent = 'Switching…'; }
-  try {
-    const resp = await fetch('/api/settings/provider', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider }),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${resp.status}`);
-    }
-    const data = await resp.json();
-    btns.forEach(b => {
-      b.classList.toggle('active', b.dataset.value === data.provider);
-    });
-    if (statusText) { statusText.style.color = 'var(--color-ok, #22c55e)'; statusText.textContent = `Active provider: ${data.provider}`; }
-    if (_gssData) _gssData.llmProvider = data.provider;
-  } catch (err) {
-    if (statusText) { statusText.style.color = 'var(--color-error, #ef4444)'; statusText.textContent = `Error: ${err.message}`; }
-    const prevProvider = (_gssData && _gssData.llmProvider) || 'anthropic';
-    btns.forEach(b => {
-      b.classList.toggle('active', b.dataset.value === prevProvider);
-    });
-  } finally {
-    btns.forEach(b => b.disabled = false);
-  }
 }
 
 // ── Settings Sync helpers (issue #644) ────────────────────────────────────────
@@ -26745,93 +26707,6 @@ document.addEventListener('keydown', function(e) {
 <div id="toast-container" role="region" aria-label="Notifications" aria-live="polite"></div>
 
 <script>
-(function () {
-  var ICONS = {
-    success: 'ti-circle-check',
-    error:   'ti-circle-x',
-    info:    'ti-info-circle',
-    warning: 'ti-alert-triangle'
-  };
-  var VALID_KINDS = ['success', 'error', 'info', 'warning'];
-  var MAX_TOASTS = 5;
-  var AUTO_DISMISS_MS = 4000;
-
-  function escapeHtml(str) {
-    var d = document.createElement('div');
-    d.textContent = str;
-    return d.innerHTML;
-  }
-
-  function removeToast(toast) {
-    if (!toast.isConnected) return;
-    toast.classList.add('toast-removing');
-    toast.addEventListener('animationend', function () {
-      if (toast.parentNode) toast.parentNode.removeChild(toast);
-    }, { once: true });
-  }
-
-  window.showToast = function (message, kind, action) {
-    if (VALID_KINDS.indexOf(kind) === -1) kind = 'info';
-
-    var container = document.getElementById('toast-container');
-    var existing = container.querySelectorAll('.toast:not(.toast-removing)');
-    if (existing.length >= MAX_TOASTS) {
-      removeToast(existing[0]);
-    }
-
-    var toast = document.createElement('div');
-    toast.className = 'toast toast-' + kind;
-    toast.setAttribute('role', 'alert');
-
-    var iconEl = document.createElement('i');
-    iconEl.className = 'ti ' + ICONS[kind] + ' toast-icon';
-    iconEl.setAttribute('aria-hidden', 'true');
-
-    var bodyEl = document.createElement('div');
-    bodyEl.className = 'toast-body';
-
-    var msgEl = document.createElement('div');
-    msgEl.className = 'toast-message';
-    msgEl.innerHTML = escapeHtml(message);
-    bodyEl.appendChild(msgEl);
-
-    if (action && action.label && typeof action.handler === 'function') {
-      var actionBtn = document.createElement('button');
-      actionBtn.className = 'toast-action';
-      actionBtn.type = 'button';
-      actionBtn.textContent = action.label;
-      actionBtn.addEventListener('click', function () {
-        removeToast(toast);
-        action.handler();
-      });
-      bodyEl.appendChild(actionBtn);
-    }
-
-    var dismissBtn = document.createElement('button');
-    dismissBtn.className = 'toast-dismiss';
-    dismissBtn.type = 'button';
-    dismissBtn.setAttribute('aria-label', 'Dismiss');
-    dismissBtn.textContent = '×';
-    dismissBtn.addEventListener('click', function () {
-      removeToast(toast);
-    });
-
-    toast.appendChild(iconEl);
-    toast.appendChild(bodyEl);
-    toast.appendChild(dismissBtn);
-
-    var timerId = setTimeout(function () { removeToast(toast); }, AUTO_DISMISS_MS);
-
-    toast.addEventListener('mouseenter', function () {
-      clearTimeout(timerId);
-    });
-    toast.addEventListener('mouseleave', function () {
-      timerId = setTimeout(function () { removeToast(toast); }, AUTO_DISMISS_MS);
-    });
-
-    container.appendChild(toast);
-  };
-}());
 
 // ── Analytics IIFE removed in #2025 (anlShowTab/anlFetchCalibration/metricsInit deleted) ──
 
@@ -27175,7 +27050,6 @@ async function projSettingsLoad() {
     _psSetVal('ps-tester-repo', data.tester_test_repo || '');
 
     await _psUpdateBranchHints();
-    await _psLoadScheduledTime();
     _psLoadEstSuggestions();
 
     // Determine if project has any override; show/hide inherit notice
@@ -27197,47 +27071,6 @@ async function _psUpdateBranchHints() {
     setHint('ps-default-branch-uat-hint', global.default_branch_uat);
     setHint('ps-default-branch-prd-hint', global.default_branch_prd);
   } catch (_) {}
-}
-
-// Scheduled overnight run time (issue #863) — stored separately from app_config
-// via /api/scheduler/config, keyed by the project's owner/repo.
-function _psSchedulerRepo() {
-  const proj = (_cachedFullRepo || {})[_slug];
-  return (proj && proj.repo) ? proj.repo : _slug;
-}
-
-async function _psLoadScheduledTime() {
-  const el = document.getElementById('ps-scheduled-time');
-  if (!el) return;
-  try {
-    const repo = _psSchedulerRepo();
-    const resp = await fetch(`/api/scheduler/config?project=${encodeURIComponent(repo)}`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    el.value = data.scheduled_run_time || '';
-  } catch (_) {}
-}
-
-async function _psSaveScheduledTime() {
-  const el = document.getElementById('ps-scheduled-time');
-  if (!el) return true;
-  try {
-    const repo = _psSchedulerRepo();
-    const resp = await fetch('/api/scheduler/config', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: repo, scheduled_run_time: el.value || '' }),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      _psSetStatus('Schedule save failed: ' + (err.detail || resp.status), 'err');
-      return false;
-    }
-    return true;
-  } catch (e) {
-    _psSetStatus('Schedule save failed: ' + e.message, 'err');
-    return false;
-  }
 }
 
 async function _psUpdateInheritNotice(slug) {
@@ -27294,10 +27127,6 @@ async function projSettingsSave() {
       _psSetStatus('Save failed: ' + (err.detail || resp.status), 'err');
       return;
     }
-
-    // Save the scheduled overnight run time (issue #863) — separate store.
-    const schedOk = await _psSaveScheduledTime();
-    if (!schedOk) return;  // _psSaveScheduledTime already set the error status
 
     // Save environment paths
     const envResult = await projEnvSave();
@@ -27399,120 +27228,6 @@ function _psSetStatus(msg, cls) {
 </div>
 
 <script>
-// ── Folder browser (issue #643) ──────────────────────────────────────────────
-
-var _envBrowserTargetInput = null;
-var _envBrowserCurrentPath = '';
-
-function openBrowser(inputId) {
-  _envBrowserTargetInput = inputId;
-  var inp = document.getElementById(inputId);
-  var seed = inp ? (inp.value || '~') : '~';
-  _envBrowserCurrentPath = seed;
-  document.getElementById('envBrowserTitle').textContent =
-    'Select folder for ' + inputId.replace('ps-env-path-', '');
-  document.getElementById('envBrowserModal').classList.add('open');
-  _fetchBrowserList(_envBrowserCurrentPath);
-}
-
-function closeBrowser() {
-  document.getElementById('envBrowserModal').classList.remove('open');
-  _envBrowserTargetInput = null;
-}
-
-function chooseFolder() {
-  if (_envBrowserTargetInput) {
-    var inp = document.getElementById(_envBrowserTargetInput);
-    if (inp) inp.value = _envBrowserCurrentPath;
-  }
-  closeBrowser();
-}
-
-function goUp() {
-  _fetchBrowserList(_envBrowserCurrentPath, true);
-}
-
-function _envEnterFolder(path) {
-  _envBrowserCurrentPath = path;
-  _fetchBrowserList(path);
-}
-
-function _fetchBrowserList(path, goingUp) {
-  var url = '/api/fs/list?path=' + encodeURIComponent(path || '');
-  if (goingUp) {
-    url = '/api/fs/list?path=' + encodeURIComponent(path || '') + '&up=1';
-  }
-  var list = document.getElementById('envBrowserList');
-  list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-loader-2"></i><span class="ps-fs-name">Loading…</span></div>';
-
-  fetch(goingUp ? '/api/fs/list?path=' + encodeURIComponent('__up__:' + path) : url)
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      if (data.error || !data.entries) return;
-      _envBrowserCurrentPath = data.current || path;
-      _renderBrowserList(data.entries, data.current);
-    })
-    .catch(function() {
-      list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--red)"><i class="ti ti-alert-circle"></i><span class="ps-fs-name">Error loading</span></div>';
-    });
-}
-
-function _renderBrowserList(entries, currentPath) {
-  var list = document.getElementById('envBrowserList');
-  var pathBar = document.getElementById('envBrowserPath');
-  var selected = document.getElementById('envBrowserSelected');
-
-  pathBar.textContent = currentPath || '~';
-  selected.textContent = currentPath || '~';
-
-  var html = '';
-  if (currentPath && currentPath !== '~') {
-    html += '<div class="ps-fs-row up" onclick="goUp()"><i class="ti ti-corner-left-up"></i><span class="ps-fs-name">..</span></div>';
-  }
-  if (!entries || entries.length === 0) {
-    html += '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-folder-off"></i><span class="ps-fs-name">No subfolders</span></div>';
-  }
-  entries.forEach(function(e) {
-    var escapedPath = e.path.replace(/'/g, "\\'");
-    html += '<div class="ps-fs-row folder" onclick="_envEnterFolder(\'' + escapedPath + '\')"><i class="ti ti-folder"></i><span class="ps-fs-name">' + e.name + '</span><span class="enter">›</span></div>';
-  });
-  list.innerHTML = html;
-}
-
-// When browser is opened, fetch the up-path for the "up" navigation
-// Override goUp to fetch the parent of currentPath
-(function() {
-  var _origGoUp = goUp;
-  window.goUp = function() {
-    if (!_envBrowserCurrentPath || _envBrowserCurrentPath === '~') return;
-    var parts = _envBrowserCurrentPath.split('/');
-    parts.pop();
-    var parent = parts.join('/') || '/';
-    _envBrowserCurrentPath = parent;
-    _fetchBrowserListDirect(parent);
-  };
-
-  function _fetchBrowserListDirect(path) {
-    var list = document.getElementById('envBrowserList');
-    list.innerHTML = '<div class="ps-fs-row" style="cursor:default;color:var(--text-sub)"><i class="ti ti-loader-2"></i><span class="ps-fs-name">Loading…</span></div>';
-    fetch('/api/fs/list?path=' + encodeURIComponent(path))
-      .then(function(r) { return r.json(); })
-      .then(function(data) {
-        _envBrowserCurrentPath = data.current || path;
-        _renderBrowserList(data.entries || [], data.current || path);
-      })
-      .catch(function() {});
-  }
-
-  window._envEnterFolder = function(path) {
-    _envBrowserCurrentPath = path;
-    _fetchBrowserListDirect(path);
-  };
-
-  window._fetchBrowserList = function(path) {
-    _fetchBrowserListDirect(path);
-  };
-})();
 
 
 // ── Environment paths (issue #643) ────────────────────────────────────────────
@@ -27923,6 +27638,27 @@ function _deployReadinessAlertHtml(c) {
     + '</div>';
 }
 
+// Hidden when 0/unknown — a "0 behind" badge on every card is just noise;
+// commits_behind is null (not 0) when the check couldn't run (offline, etc.),
+// which the operator needs to read differently from "0" when deciding to deploy.
+function _deployBehindRowHtml(c) {
+  if (c.host !== 'local' || c.commits_behind == null || c.commits_behind === 0) return '';
+  return '<div class="deploy-card__meta-row"><span class="deploy-card__meta-label">Behind</span>'
+    + '<span class="deploy-card__meta-val deploy-card__behind-badge">'
+    + c.commits_behind + ' commit' + (c.commits_behind === 1 ? '' : 's')
+    + ' behind origin/' + _deployEsc(c.branch || '?') + '</span></div>';
+}
+
+// Deploy-relevant only (the open PR, if any, targeting this env's branch) —
+// not a full open-PR listing for the repo.
+function _deployPrRowHtml(c) {
+  if (c.host !== 'local' || !c.open_pr) return '';
+  var pr = c.open_pr;
+  return '<div class="deploy-card__meta-row"><span class="deploy-card__meta-label">Open PR</span>'
+    + '<span class="deploy-card__meta-val"><a href="' + _deployEsc(pr.url) + '" target="_blank" rel="noopener">'
+    + '#' + _deployEsc(pr.number) + ' ' + _deployEsc(pr.title) + '</a></span></div>';
+}
+
 function _deployCardHtml(c, i) {
   var hostLabel = c.host === 'render' ? 'Render' : 'local';
   var hostClass = c.host === 'render' ? 'deploy-card__badge--render' : 'deploy-card__badge--local';
@@ -27955,6 +27691,8 @@ function _deployCardHtml(c, i) {
     + '    <div class="deploy-card__meta-row"><span class="deploy-card__meta-label">Commit</span>'
     + '      <span class="deploy-card__meta-val"><span class="is-mono" id="deploy-card-sha-' + i + '">…</span>'
     + '      <span class="deploy-card__commit-msg" id="deploy-card-msg-' + i + '"></span></span></div>'
+    +      _deployBehindRowHtml(c)
+    +      _deployPrRowHtml(c)
     + '    <div class="deploy-card__meta-row"><span class="deploy-card__meta-label">Last deploy</span>'
     + '      <span class="deploy-card__meta-val" id="deploy-card-time-' + i + '">—</span></div>'
     + (c.host !== 'render'
@@ -28018,6 +27756,12 @@ function _deployIdleActionsHtml(i) {
     html += '<span class="deploy-startstop-na"'
           + ' title="Render does not support stop/start through this dashboard">'
           + 'Start / Stop n/a</span>';
+  }
+  // Deploy-tab-copy-prd-to-uat milestone — only ever on the uat card, and
+  // only for projects with a registered copy strategy.
+  if (c.copy_from_prd_supported) {
+    html += _deployActionBtn(i, 'deployCardCopyPrdToUat(' + i + ')', 'Copy PRD → UAT',
+              'ti-database-import', 'deploy-btn--danger', false);
   }
   return html;
 }
@@ -28445,11 +28189,142 @@ function _deployTouchesThisServer(i) {
   return locPort !== '' && String(c.port) === String(locPort);
 }
 
+// ── Live console (deploy/restart/start/stop) ──────────────────────────────────
+// Streams real progress into the existing log panel via the -bg + SSE
+// console-stream endpoints, instead of dumping the whole result after the
+// action finishes. host=render has no local multi-phase chain to narrate, so
+// deploy/restart fall back to the original synchronous render path below.
+
+function _deployStreamUrl(c) {
+  return '/api/projects/' + encodeURIComponent(c.project) + '/environments/'
+    + encodeURIComponent(c.env) + '/console-stream';
+}
+
+function _deployExecViaStream(i, action, verb) {
+  var c = _deployCards[i];
+  _deployBusyActions(i, verb);
+  _deploySetStatus(i, 'building');
+  _deployLogReset(i);
+  _deployLogPush(i, verb + ' ' + c.env + '…');
+
+  var pushed = 0;
+  var selfTarget = (action === 'restart' || action === 'deploy') && _deployTouchesThisServer(i);
+
+  fetch('/api/projects/' + encodeURIComponent(c.project) + '/environments/'
+        + encodeURIComponent(c.env) + '/' + action + '-bg', { method: 'POST' })
+    .then(function(r) { return r.json(); })
+    .then(function(startRes) {
+      if (!startRes || (!startRes.started && !startRes.already_running)) {
+        _deployLogFinishFailure(i, null, 'Failed to start ' + action);
+        _deployResetActions(i);
+        return;
+      }
+      var es = new EventSource(_deployStreamUrl(c));
+      es.onmessage = function(ev) {
+        var snap;
+        try { snap = JSON.parse(ev.data); } catch (e) { return; }
+        if (snap.ping) return;
+        var tail = snap.log_tail || [];
+        for (; pushed < tail.length; pushed++) _deployLogPush(i, tail[pushed]);
+        if (snap.status === 'done') {
+          es.close();
+          _deployFinishStream(i, action, c, true, null);
+        } else if (snap.status === 'error') {
+          es.close();
+          _deployFinishStream(i, action, c, false, snap.error);
+        }
+      };
+      es.onerror = function() {
+        es.close();
+        // A self-restart/self-deploy bounces the dashboard mid-stream — the
+        // connection dropping IS the expected completion signal (AC10).
+        if (selfTarget) { _deployShowReconnectOverlay(); return; }
+        _deployLogFinishFailure(i, null, 'Console stream disconnected — the '
+          + action + ' may still be running; reopening the card will show its result.');
+        _deployResetActions(i);
+        _deployRefreshRunState(i);
+      };
+    })
+    .catch(function(e) {
+      _deployLogFinishFailure(i, null, verb + ' error: ' + e);
+      _deployResetActions(i);
+    });
+}
+
+// Post-stream follow-up per action — mirrors what each old synchronous exec
+// function did after its single fetch resolved (health check, self-restart
+// overlay, run-state refresh). SHA/commit-msg display refreshes on the next
+// tab load (deploy-overview) rather than being patched in optimistically here.
+var _DEPLOY_PAST_TENSE = {
+  deploy: 'Deployed', restart: 'Restarted', start: 'Started', stop: 'Stopped',
+  'copy-prd': 'Copied',
+};
+
+function _deployFinishStream(i, action, c, ok, errMsg) {
+  var Verb = action.charAt(0).toUpperCase() + action.slice(1);
+  var past = _DEPLOY_PAST_TENSE[action] || Verb;
+  if (!ok) {
+    _deploySetStatus(i, 'failed');
+    _deployLogFinishFailure(i, null, Verb + ' failed: ' + (errMsg || 'error'));
+    _deployResetActions(i);
+    _deployRefreshRunState(i);
+    return;
+  }
+  if (action === 'deploy' || action === 'restart') {
+    if (action === 'deploy') {
+      _deploySetStatus(i, 'live');
+      var now = new Date().toISOString();
+      _deploySetTime(i, now);
+      if (_deployCards[i]) _deployCards[i].last_deployed_at = now;
+    }
+    if (_deployTouchesThisServer(i)) { _deployShowReconnectOverlay(); return; }
+    _deployHealthCheck(i).then(function(healthOk) {
+      if (healthOk) _deployLogFinishSuccess(i, past);
+      else _deployLogFinishFailure(i, null, 'Health check failed');
+      _deployResetActions(i);
+      _deployRefreshRunState(i);
+    });
+    return;
+  }
+  // start/stop: no dashboard health-check equivalent — trust the run-state probe.
+  _deployLogFinishSuccess(i, past);
+  _deployResetActions(i);
+  _deployRefreshRunState(i);
+}
+
 function _deployExecDeploy(i) {
+  var c = _deployCards[i];
+  if (c.host === 'render') { _deployExecDeployRender(i); return; }
+  _deployExecViaStream(i, 'deploy', 'Deploying');
+}
+
+function _deployExecRestart(i) {
+  var c = _deployCards[i];
+  if (c.host === 'render') { _deployExecRestartRender(i); return; }
+  _deployExecViaStream(i, 'restart', 'Restarting');
+}
+
+// Deploy-tab-copy-prd-to-uat milestone — direction hard-locked PRD→UAT
+// server-side; this confirm is the UI-level safety step from that plan
+// (operator sees what's about to be overwritten before it runs).
+function deployCardCopyPrdToUat(i) {
+  var c = _deployCards[i];
+  if (!confirm('Copy PRD data over ' + c.project + ' UAT?\n\n'
+    + 'This overwrites UAT\'s current data with a fresh copy of PRD\'s. '
+    + 'UAT\'s existing data is backed up first, but this cannot be undone from here.')) {
+    return;
+  }
+  _deployExecViaStream(i, 'copy-prd', 'Copying PRD → UAT');
+}
+
+// Unchanged original synchronous flow, kept for host=render only (Render
+// deploys/restarts have no local multi-phase chain to narrate — a single
+// trigger call, then the existing status-polling path takes over).
+function _deployExecDeployRender(i) {
   var c = _deployCards[i];
   _deployBusyActions(i, 'Deploying');
   _deploySetStatus(i, 'building');
-  _deployLogReset(i);                                    // AC1: open the panel
+  _deployLogReset(i);
   _deployLogPush(i, 'Deploying ' + c.env + '…');
   fetch('/api/projects/' + encodeURIComponent(c.project) + '/environments/'
         + encodeURIComponent(c.env) + '/deploy', { method: 'POST' })
@@ -28459,53 +28334,29 @@ function _deployExecDeploy(i) {
     .then(function(res) {
       if (!res.ok) {
         _deploySetStatus(i, 'failed');
-        _deployLogFinishFailure(i, 'Deploy failed (' + res.status + '): '
-          + ((res.data && res.data.detail) || 'error'));   // AC9
+        _deployLogFinishFailure(i, null, 'Deploy failed (' + res.status + '): '
+          + ((res.data && res.data.detail) || 'error'));
         _deployResetActions(i);
         return;
       }
       var d = res.data || {};
-      // host=render → poll the live build status until live/failed (AC5).
-      if (c.host === 'render' || d.host === 'render') {
-        _deploySetStatus(i, d.status || 'queued');
-        _deployLogPush(i, 'Deploy triggered on Render — tracking build status…');
-        _deployPollRender(i);
-        _deployResetActions(i);
-        return;
-      }
-      // local (AC3): git pull output → restart → health check.
-      var out = (d.pull_output || '').trim();
-      if (out) _deployLogPush(i, out);
-      if (d.head) { _deployLogPush(i, 'HEAD: ' + d.head); _deploySetSha(i, d.head); _deploySetCommitMsg(i, null); }
-      _deploySetStatus(i, 'live');
-      var _deployNow = new Date().toISOString();
-      _deploySetTime(i, _deployNow);
-      if (_deployCards[i]) _deployCards[i].last_deployed_at = _deployNow;
-      // self-restart bounces the dashboard — the reconnect overlay + auto-reload
-      // is the completion signal, so don't health-check a server that's going down.
-      if (_deployIsSelfRestart(res)) { _deployShowReconnectOverlay(); return; }
-      _deployLogPush(i, 'Restarting service…');
-      _deployHealthCheck(i).then(function(ok) {            // AC3 health result
-        if (ok) _deployLogFinishSuccess(i, 'Deployed');    // AC7/AC8 auto-collapse
-        else _deployLogFinishFailure(i, null, 'Health check failed');  // AC9
-        _deployResetActions(i);
-        _deployRefreshRunState(i);                         // #771 AC8
-      });
+      _deploySetStatus(i, d.status || 'queued');
+      _deployLogPush(i, 'Deploy triggered on Render — tracking build status…');
+      _deployPollRender(i);
+      _deployResetActions(i);
     })
     .catch(function(e) {
-      // Network drop mid-restart (older servers) — reconnect instead of FAILED.
-      if (_deployTouchesThisServer(i)) { _deployShowReconnectOverlay(); return; }
       _deploySetStatus(i, 'failed');
-      _deployLogFinishFailure(i, 'Deploy error: ' + e);    // AC9
+      _deployLogFinishFailure(i, null, 'Deploy error: ' + e);
       _deployResetActions(i);
     });
 }
 
-function _deployExecRestart(i) {
+function _deployExecRestartRender(i) {
   var c = _deployCards[i];
   _deployBusyActions(i, 'Restarting');
   _deploySetStatus(i, 'building');
-  _deployLogReset(i);                                    // AC1: open the panel
+  _deployLogReset(i);
   _deployLogPush(i, 'Restarting ' + c.env + '…');
   fetch('/api/projects/' + encodeURIComponent(c.project) + '/environments/'
         + encodeURIComponent(c.env) + '/restart', { method: 'POST' })
@@ -28515,36 +28366,19 @@ function _deployExecRestart(i) {
     .then(function(res) {
       if (!res.ok) {
         _deploySetStatus(i, 'failed');
-        _deployLogFinishFailure(i, 'Restart failed (' + res.status + '): '
-          + ((res.data && res.data.detail) || 'error'));   // AC9
+        _deployLogFinishFailure(i, null, 'Restart failed (' + res.status + '): '
+          + ((res.data && res.data.detail) || 'error'));
         _deployResetActions(i);
         return;
       }
-      // AC10: restarting the dashboard itself → show the reconnect overlay.
-      if (_deployIsSelfRestart(res)) { _deployShowReconnectOverlay(); return; }
-      if (c.host === 'render' || (res.data && res.data.host) === 'render') {
-        _deploySetStatus(i, 'building');
-        _deployLogPush(i, 'Restart triggered on Render — tracking status…');
-        _deployPollRender(i);
-        _deployResetActions(i);
-        return;
-      }
-      // local (AC4): launchctl/script output → post-restart health check.
-      var out = (res.data && (res.data.output || res.data.message) || '').trim();
-      _deployLogPush(i, out || (res.status === 202
-        ? 'Restart accepted — service is bouncing.'
-        : 'Restarted ' + c.env + '.'));
-      _deployHealthCheck(i).then(function(ok) {            // AC4 health result
-        if (ok) _deployLogFinishSuccess(i, 'Restarted');   // AC7/AC8 auto-collapse
-        else _deployLogFinishFailure(i, null, 'Health check failed');  // AC9
-        _deployResetActions(i);
-        _deployRefreshRunState(i);                         // #771 AC8
-      });
+      _deploySetStatus(i, 'building');
+      _deployLogPush(i, 'Restart triggered on Render — tracking status…');
+      _deployPollRender(i);
+      _deployResetActions(i);
     })
     .catch(function(e) {
-      if (_deployTouchesThisServer(i)) { _deployShowReconnectOverlay(); return; }
       _deploySetStatus(i, 'failed');
-      _deployLogFinishFailure(i, 'Restart error: ' + e);   // AC9
+      _deployLogFinishFailure(i, null, 'Restart error: ' + e);
       _deployResetActions(i);
     });
 }
@@ -28563,67 +28397,11 @@ function deployCardStart(i) { _deployExecStart(i); }
 function deployCardStop(i) { _deployExecStop(i); }
 
 function _deployExecStart(i) {
-  var c = _deployCards[i];
-  _deployBusyActions(i, 'Starting');
-  _deployLogReset(i);
-  _deployLogPush(i, 'Starting ' + c.env + '…');
-  fetch('/api/projects/' + encodeURIComponent(c.project) + '/environments/'
-        + encodeURIComponent(c.env) + '/start', { method: 'POST' })
-    .then(function(r) {
-      return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; });
-    })
-    .then(function(res) {
-      if (!res.ok) {
-        _deployLogFinishFailure(i, 'Start failed (' + res.status + '): '
-          + ((res.data && res.data.detail) || 'error'));
-        _deployResetActions(i);
-        _deployRefreshRunState(i);
-        return;
-      }
-      var out = (res.data && (res.data.stdout || res.data.output) || '').trim();
-      _deployLogPush(i, out || ('Started ' + c.env + '.'));
-      _deployLogFinishSuccess(i, 'Started');
-      _deployResetActions(i);
-      _deployRefreshRunState(i);                           // AC8: state updates
-    })
-    .catch(function(e) {
-      _deployLogFinishFailure(i, 'Start error: ' + e);
-      _deployResetActions(i);
-      _deployRefreshRunState(i);
-    });
+  _deployExecViaStream(i, 'start', 'Starting');
 }
 
 function _deployExecStop(i) {
-  var c = _deployCards[i];
-  _deployBusyActions(i, 'Stopping');
-  _deployLogReset(i);
-  _deployLogPush(i, 'Stopping ' + c.env + '…');
-  fetch('/api/projects/' + encodeURIComponent(c.project) + '/environments/'
-        + encodeURIComponent(c.env) + '/stop', { method: 'POST' })
-    .then(function(r) {
-      return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; });
-    })
-    .then(function(res) {
-      if (!res.ok) {
-        _deployLogFinishFailure(i, 'Stop failed (' + res.status + '): '
-          + ((res.data && res.data.detail) || 'error'));
-        _deployResetActions(i);
-        _deployRefreshRunState(i);
-        return;
-      }
-      var out = (res.data && (res.data.stdout || res.data.output) || '').trim();
-      _deployLogPush(i, out || ('Stopped ' + c.env + '.'));
-      // Stop halts the env's own server; the dashboard's /api/health says nothing
-      // about it, so skip the health check and trust the run-state probe instead.
-      _deployLogFinishSuccess(i, 'Stopped');
-      _deployResetActions(i);
-      _deployRefreshRunState(i);                           // AC8: state updates
-    })
-    .catch(function(e) {
-      _deployLogFinishFailure(i, 'Stop error: ' + e);
-      _deployResetActions(i);
-      _deployRefreshRunState(i);
-    });
+  _deployExecViaStream(i, 'stop', 'Stopping');
 }
 
 // Poll the render deploy-status endpoint until live/failed, streaming status.

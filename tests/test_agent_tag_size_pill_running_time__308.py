@@ -65,7 +65,6 @@ def client(tmp_path):
 
     with patch("server._project_root_path", return_value=tmp_path), \
          patch("server._commander_dir", return_value=tmp_path / ".commander"), \
-         patch("server._find_latest_sprint_log", return_value=None), \
          patch("server._is_sprint_running", return_value=True):
         (tmp_path / ".commander" / "sprints").mkdir(parents=True)
         yield TestClient(server.app)

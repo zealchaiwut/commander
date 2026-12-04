@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
@@ -181,13 +182,13 @@ class TestAC4RouteCountUnchanged:
 
         # Verify it's the same app that test_client was created from
         # Count routes directly on the imported app
-        routes = [r for r in srv.app.routes if hasattr(r, "path")]
+        routes = [r for r in flat_routes(srv.app) if hasattr(r, "path")]
 
         # If we somehow got a different count, log the imports for debugging
         if len(routes) != self.BASELINE:
             # This would indicate the server module wasn't fully initialized
             # Try a fresh count by checking server app directly
-            all_routes = list(srv.app.routes)
+            all_routes = list(flat_routes(srv.app))
             assert False, (
                 f"Expected {self.BASELINE} routes (pre-#1248 baseline), got {len(routes)}. "
                 f"Total routes in app: {len(all_routes)}. "

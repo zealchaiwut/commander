@@ -2,7 +2,8 @@
 
 The sprint manager automates the full BA → Coder → Tester → UAT loop for every
 ticket in a sprint. It dispatches Claude Code agents as subprocesses, polls for
-results, runs quality gates, and generates a sprint summary.
+results, and generates a sprint summary. There are no quality gates in dispatch;
+see CLAUDE.md "There are no quality gates".
 
 ![image](./flow.png)
 
@@ -13,14 +14,15 @@ results, runs quality gates, and generates a sprint summary.
 A sprint is a GitHub label (`sprint-N`) applied to one or more issues. When you
 run a sprint, the manager works through each ticket in order:
 
-1. **Coder** — creates a feature branch, implements the ticket, pushes (label
-   move to `SIT` is done by sprint_manager). Today dispatched via Claude Code
+1. **Coder** — creates a feature branch, implements the ticket, pushes and labels
+   the ticket `SIT`. Today dispatched via Claude Code
    CLI; a Cline-only coder backend is [designed but not implemented](coder-backends.md).
 2. **Tester** — checks out the branch, writes pytest tests against each AC item,
-   runs them, posts a test report, merges to `develop` if tests pass, moves label
-   to `UAT`
-3. **Gate check** — if the tester rejects the ticket, the sprint manager labels
-   it `needs-rework` (with an `end_reason`) and moves to the next ticket
+   runs them, posts a test report, and merges via `scripts/finish_feature.py`
+   if tests pass. `finish_feature.py` is the only place the ticket moves to `UAT`.
+3. **Verify** — `dispatch_runner` checks the ticket's labels after each step; a
+   ticket that did not advance fails the run, and the runner stops on the first
+   failed step
 4. When all tickets are done, a sprint summary issue is filed on GitHub and the
    sprint state JSON is written to `.commander/sprints/` (per-label
    `{label}-state.json` / `{label}-summary-*.md`)
@@ -70,13 +72,10 @@ clone.
 ## Rerunning a Sprint
 
 A finished sprint label is **terminal** — it is never re-dispatched under the
-same label (`POST /api/sprints/run` rejects terminal labels with 409). To
-re-attempt failed tickets, click **Re-run** on the sprint card: this creates a
-**child sprint** (`sprint-N.1`, `sprint-N.2`, …) branched off the sprint base
-branch (`sprint/sprint-N`), moves the unsettled tickets into it, and runs only
-those. Original labels are kept; nothing is reset to `backlog`. When the last
-child completes, the parent flips from `partial_finished` to `completed`. See
-[`sprint-lifecycle.md`](../architecture/sprint-lifecycle.md).
+same label. Use `POST /api/sprints/{label}/rerun` to reset failed tickets, then
+dispatch again; resetting and running are separate calls. Child sprint labels
+(`sprint-N.1`, …) are banned (#2311) and the child-label machinery has been
+removed. See [`sprint-lifecycle.md`](../architecture/sprint-lifecycle.md).
 
 ---
 
@@ -100,8 +99,8 @@ The lifecycle redesign unified the state enum (`db.LIFECYCLE_STATES` +
 | `planned` | Preflight confirmed, not yet running |
 | `running` | Manager subprocess active |
 | `completed` | All tickets reached UAT/done |
-| `needs_rework` | A ticket failed, the run was stopped, or the process was lost (carries `end_reason`) — re-run into a child sprint |
-| `partial_finished` | **Derived, never stored** — this sprint's tickets moved to a child sprint not yet completed |
+| `needs_rework` | A ticket failed, the run was stopped, or the process was lost (carries `end_reason`) — re-run the failed tickets |
+| `partial_finished` | Legacy derived state — child sprints no longer exist, so new sprints do not enter it |
 
 ---
 
@@ -113,7 +112,7 @@ includes:
 
 - What shipped (ticket, time taken, outcome)
 - What didn't ship (failure category and reason)
-- Stats: total tokens, avg ticket time, quality-gate pass rate, cost estimate
+- Stats: total tokens, avg ticket time, cost estimate
 - Suggested follow-up actions
 
 Sprint state files are also written to `.commander/sprints/sprint-N-state.json`
@@ -121,30 +120,20 @@ and `.commander/sprints/sprint-N-summary-YYYY-MM-DD.md`.
 
 ---
 
-## Quality Gates
+## What Is Enforced
 
-After the tester exits 0, the sprint manager runs seven gates in this order
-(cheap/deterministic first so bad tickets fail before expensive gates):
+The seven dispatch-time gates (typecheck, lint, frontend-lint, design, pytest,
+monolith, merge-preview) were deleted with the orchestrator. What stands in their
+place:
 
-| # | Gate | Tool | Skip flag / env var |
-|---|------|------|-------------|
-| 1 | **typecheck** | mypy (Python), tsc --noEmit (TypeScript) | `--no-gate-typecheck` / `COMMANDER_GATE_TYPECHECK=0` |
-| 2 | **lint** | ruff (Python), eslint/biome + prettier (JS/TS) | `--no-gate-lint` |
-| 3 | **frontend-lint** | eslint/biome + prettier on JS/TS only | `--no-gate-frontend-lint` / `COMMANDER_GATE_FRONTEND_LINT=0` |
-| 4 | **design** | `npx impeccable detect` — UI anti-pattern detector, no LLM | `COMMANDER_GATE_DESIGN=0` |
-| 5 | **pytest** | pytest -x on changed test files | `--no-gate-pytest` |
-| 6 | **monolith** | blocks new routes added to `server.py` (`COMMANDER_GATE_MONOLITH`) | `--no-gate-monolith` |
-| 7 | **merge-preview** | `git merge --no-commit --no-ff` dry run | `--no-gate-merge-preview` |
+1. The **baseline-delta check** in `scripts/finish_feature.py` — runs the suite on
+   the feature branch and refuses the merge if the failure count rises versus the
+   recorded baseline (`scripts/record_test_baseline.py`).
+2. **CI** on the PR — `build`, `smoke`, `Check stale docs`.
+3. `scripts/check_no_live_http_in_tests.py`.
 
-Gate scope (`--gate-scope changed\|full`) controls whether gates run on changed
-files only or the full tree.
-
-Gates stop on first failure — the issue is reverted to SIT and a structured
-comment is posted. All gates are individually skippable via CLI flags or env
-vars. Pass `--skip-gates` to bypass all gates and force-merge (use with caution).
-
-Gates that don't find the required tool (mypy, tsc, eslint, impeccable) skip
-gracefully with a warning rather than failing the build.
+Everything else (tests, ruff, design detection, keeping `server.py` from growing)
+is the coder's and tester's own responsibility per their agent prompts.
 
 ---
 

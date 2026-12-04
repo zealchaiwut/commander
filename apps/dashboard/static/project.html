@@ -14944,14 +14944,6 @@ function _nextSprintSublabel(sprintLabel) {
   return `${base}.${candidate}`;
 }
 
-function _histNextChildLabel(parentLabel) {
-  return _nextSprintSublabel(parentLabel);
-}
-
-function _smgmtNextChildLabel(parentLabel) {
-  return _nextSprintSublabel(parentLabel);
-}
-
 /**
  * Map a sprint outcome to its pane class + labeled badge.
  * Prefers the unified `lifecycle` field; legacy pane `state` values are mapped

@@ -1623,11 +1623,11 @@
         const resp = await fetch(
           `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
         );
+        slot.dataset.loaded = "1";
         if (!resp.ok)
           return;
         const data = await resp.json();
         const w = data.warnings || {};
-        slot.dataset.loaded = "1";
         const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "unestimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
         if (!html)
           return;

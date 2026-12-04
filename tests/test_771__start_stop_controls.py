@@ -473,8 +473,10 @@ def test_ui_has_four_action_buttons():
 def test_ui_start_stop_call_endpoints():
     """AC3/AC4: Start/Stop POST the new endpoints."""
     html = _project_html()
-    assert "'/start'" in html or "/start'" in html
-    assert "'/stop'" in html or "/stop'" in html
+    # Start/Stop go through the live-console stream helper, which builds the
+    # /environments/<env>/<action> URL from the action name (#2481).
+    assert "_deployExecViaStream(i, 'start'" in html
+    assert "_deployExecViaStream(i, 'stop'" in html
 
 
 def test_ui_has_run_state_pill():

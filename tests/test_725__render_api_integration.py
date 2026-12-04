@@ -372,7 +372,7 @@ def test_non_render_host_deploy_unaffected(client_ctx):
     })
 
     def fake_run(cmd, *a, **kw):
-        if cmd[:2] == ["git", "pull"]:
+        if cmd[:2] == ["git", "fetch"]:  # deploy = fetch + reset --hard (#2481)
             return subprocess.CompletedProcess(cmd, 0, stdout="Fast-forward\n", stderr="")
         if cmd[:2] == ["git", "rev-parse"]:
             return subprocess.CompletedProcess(cmd, 0, stdout="abc123\n", stderr="")

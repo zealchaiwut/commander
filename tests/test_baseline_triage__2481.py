@@ -17,7 +17,7 @@ def test_known_failing_list_is_empty():
 
 
 def test_dead_frontend_tests_removed():
-    for n in ["activity-grouping", "dragdrop.smoke", "home-refresh", "home-triage",
+    for n in ["activity-grouping","home-refresh", "home-triage",
               "logs-error-badge", "logs-tab-init-no-refererr-1991", "logs-view-controls", "sse-parser"]:
         assert not (ROOT / "tests/frontend" / f"{n}.test.mjs").exists()
 
@@ -58,3 +58,8 @@ def test_ci_workflow_runs_lint_on_pr():
     assert "pull_request" in on
     steps = [s.get("run", "") for j in wf["jobs"].values() for s in j["steps"]]
     assert any("check_no_source_text_asserts_in_tests.py" in s for s in steps)
+
+
+def test_dragdrop_smoke_restored_and_not_known_failing():
+    assert (ROOT / "tests/frontend/dragdrop.smoke.test.mjs").exists()
+    assert "dragdrop" not in (ROOT / "tests/frontend/.known-failing").read_text()

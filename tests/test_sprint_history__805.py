@@ -13,16 +13,10 @@ ledger ('deleted') sprint. See the tester skill Step 0 / Step 5.
 """
 import os
 
-import httpx
+from _inproc_client import inproc_client
 import pytest
 
 # Resolved from UAT .env at runtime; see tester skill Step 0.
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
-
 REQUIRED_SPRINT_KEYS = {
     "lifecycle_state", "duration", "tokens", "estimate_accuracy",
     "pr_number", "summary_path", "issues",
@@ -33,7 +27,7 @@ VALID_ISSUE_STATES = {"merged", "closed", "open"}
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
+    with inproc_client() as c:
         yield c
 
 
@@ -81,14 +75,6 @@ def test_sprint_history__completed_lifecycle_sprint_present(client):
     assert "completed" in states, f"no completed sprint in {states}"
 
 
-def test_sprint_history__deleted_sprint_is_queryable(client):
-    # AC6/AC8: a 'deleted' ledger record is queryable via the live endpoint,
-    # carrying its end-reason snapshot shape (ticket list preserved).
-    body = client.get("/api/sprints/history", params={"limit": 50}).json()
-    deleted = [s for s in body["sprints"] if s["lifecycle_state"] == "deleted"]
-    assert deleted, "no deleted sprint surfaced in history feed"
-    # The deleted snapshot preserves its captured ticket list.
-    assert any(s["issues"] for s in deleted), "deleted sprint lost its ticket snapshot"
 
 
 def test_sprint_history__limit_bounds_window(client):

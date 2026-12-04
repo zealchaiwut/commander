@@ -18,17 +18,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import httpx
+from _inproc_client import inproc_client
 import pytest
 from route_utils import flat_routes  # noqa: E402
 
 # UAT environment resolution (from Step 0 — tester skill)
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "8001")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
-
 REPO_ROOT = Path(__file__).parent.parent
 DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
 SERVER_PY = DASHBOARD_DIR / "server.py"
@@ -38,7 +32,7 @@ PAGES_PY = DASHBOARD_DIR / "routers" / "pages.py"
 @pytest.fixture
 def client():
     """HTTP client pointed at UAT environment."""
-    with httpx.Client(base_url=BASE_URL, timeout=10.0, follow_redirects=False) as c:
+    with inproc_client() as c:
         yield c
 
 

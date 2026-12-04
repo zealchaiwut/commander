@@ -68,6 +68,9 @@ jobs:
         env:
           COMMANDER_DISABLE_NEON: '1'
           DB_PATH: /tmp/commander-live-http.db
+          # Startup validates GITHUB_REPO via gh; the runner needs a token for that.
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
         working-directory: apps/dashboard
         run: |
           nohup python3 -m uvicorn server:app --host 127.0.0.1 --port 8001 > /tmp/dashboard.log 2>&1 &

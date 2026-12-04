@@ -659,48 +659,6 @@ def _create_brief_summaries_table(conn: sqlite3.Connection) -> None:
     """)
 
 
-def get_brief_summary(scope: str, project: str, date: str) -> dict | None:
-    """Return the cached summary for (scope, project, date), or None."""
-    with get_conn() as conn:
-        _create_brief_summaries_table(conn)
-        row = conn.execute(
-            "SELECT summary, source, created_at FROM brief_summaries "
-            "WHERE scope = ? AND project = ? AND date = ?",
-            (scope, project or "", date),
-        ).fetchone()
-    if row is None:
-        return None
-    return {"summary": row["summary"], "source": row["source"],
-            "created_at": row["created_at"]}
-
-
-def set_brief_summary(scope: str, project: str, date: str, summary: str,
-                      source: str, created_at: str | None = None) -> None:
-    """Upsert the cached summary for (scope, project, date)."""
-    ts = created_at or _now_iso()
-    with get_conn() as conn:
-        _create_brief_summaries_table(conn)
-        conn.execute(
-            "INSERT OR REPLACE INTO brief_summaries "
-            "(scope, project, date, summary, source, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (scope, project or "", date, summary, source, ts),
-        )
-        conn.commit()
-
-
-def delete_brief_summary(scope: str, project: str, date: str) -> None:
-    """Clear the cached summary for (scope, project, date) — used by Regenerate."""
-    with get_conn() as conn:
-        _create_brief_summaries_table(conn)
-        conn.execute(
-            "DELETE FROM brief_summaries "
-            "WHERE scope = ? AND project = ? AND date = ?",
-            (scope, project or "", date),
-        )
-        conn.commit()
-
-
 # ── Daily brief artifact store (issue #841) ───────────────────────────────────
 #
 # Persists the full daily brief as an artifact keyed by (scope, project, date) so

@@ -1597,6 +1597,16 @@
     <span class="pi-stale-ids">${ids}</span>
   </div>`;
   }
+  function _smgmtReadinessWarningHtml(ids, kind, text) {
+    if (!ids || ids.length === 0)
+      return "";
+    const count = ids.length;
+    return `<div class="pi-stale-row pi-${kind}-row" role="status" aria-live="polite">
+    <i class="ti ti-alert-triangle pi-stale-icon" aria-hidden="true"></i>
+    <span class="pi-stale-label">${count} ${escHtml(text)}:</span>
+    <span class="pi-stale-ids">${escHtml(ids.join(", "))}</span>
+  </div>`;
+  }
   async function _smgmtLoadPlanningInsights2(orderedLabels) {
     const repo = _smgmtRepo();
     if (!repo)
@@ -1613,14 +1623,15 @@
         const resp = await fetch(
           `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
         );
+        slot.dataset.loaded = "1";
         if (!resp.ok)
           return;
         const data = await resp.json();
-        const stale = (data.warnings || {}).stale_estimates || [];
-        slot.dataset.loaded = "1";
-        if (!stale.length)
+        const w = data.warnings || {};
+        const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "unestimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
+        if (!html)
           return;
-        slot.innerHTML = _smgmtStaleEstimateHtml(stale);
+        slot.innerHTML = html;
       } catch (_) {
       }
     }));
@@ -3075,7 +3086,6 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     const state = (s.lifecycle_state || "").toLowerCase();
     const lbl = escHtml(s.label || "");
-    const rawLabel = s.label || "";
     const reconcileBtn = `<button type="button" class="hist-head-btn hist-head-btn--reconcile"
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">
@@ -7777,6 +7787,66 @@ ${listing}`
     return btn;
   }
 
+  // apps/dashboard/static/src/bulk-create/sse-connect.js
+  function connectBulkSse(jobId, ctx, EventSourceCtor = globalThis.EventSource) {
+    const prev = ctx.getEventSource();
+    if (prev)
+      prev.close();
+    ctx.setEventSource(null);
+    const es = new EventSourceCtor(`/api/tickets/bulk/${jobId}/stream`);
+    ctx.setEventSource(es);
+    ctx.wireWatchdog(es, () => connectBulkSse(jobId, ctx, EventSourceCtor));
+    es.addEventListener("snapshot", (e) => {
+      try {
+        ctx.setJobState(JSON.parse(e.data));
+        ctx.renderStep2();
+        ctx.updateBadge();
+      } catch (_) {
+      }
+    });
+    es.addEventListener("update", (e) => {
+      try {
+        const event = JSON.parse(e.data);
+        const state = ctx.getJobState();
+        if (event.type === "ticket_update" && state) {
+          state.tickets[event.ticket.index] = event.ticket;
+          ctx.renderStep2();
+          ctx.updateBadge();
+        } else if (event.type === "job_drafts_ready" && state) {
+          state.status = "drafts_ready";
+          ctx.renderStep2();
+          ctx.updateBadge();
+        } else if (event.type === "job_done" && state) {
+          state.status = "done";
+          ctx.stopPostPoll();
+          es.close();
+          ctx.setEventSource(null);
+          if (ctx.isPosting()) {
+            ctx.setPostingComplete(true);
+          } else {
+            ctx.clearJobId();
+          }
+          ctx.renderStep2();
+          ctx.updateBadge();
+        }
+      } catch (_) {
+      }
+    });
+    es.onerror = () => {
+      if (es.readyState === 2) {
+        const st = ctx.getJobState();
+        const staleRunning = st && st.status === "running";
+        if (!st || staleRunning) {
+          es.close();
+          if (ctx.getEventSource() === es)
+            ctx.setEventSource(null);
+          ctx.recoverFromStaleJob();
+        }
+      }
+    };
+    return es;
+  }
+
   // apps/dashboard/static/src/brain/brain.js
   async function fetchBrainSearch(q, project) {
     let url = "/api/brain/search?q=" + encodeURIComponent(q);
@@ -8061,6 +8131,7 @@ ${listing}`
   root.showSseTimeoutError = showSseTimeoutError;
   root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
   root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
+  root.connectBulkSse = connectBulkSse;
   root.fetchBrainSearch = fetchBrainSearch;
   root.fetchBrainPanels = fetchBrainPanels;
   root.brainInit = brainInit2;

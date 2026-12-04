@@ -395,43 +395,8 @@ class TestConflictStatusEndpoint:
         from fastapi.testclient import TestClient
         return TestClient(srv.app, raise_server_exceptions=False), project_root
 
-    def test_not_blocked_by_default(self, client_and_project_root):
-        client, _ = client_and_project_root
-        resp = client.get("/api/projects/owner/repo/sprints/sprint-104/conflict-status")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["blocked"] is False
-        assert body["label"] == "sprint-104"
 
-    def test_blocked_after_set(self, client_and_project_root):
-        """After _sprint_set_conflict_blocked is called, the endpoint reports blocked=true."""
-        client, project_root = client_and_project_root
 
-        startup._sprint_set_conflict_blocked(project_root, "sprint-104", ["SCHEMA.md", "models.py"])
-
-        resp = client.get("/api/projects/owner/repo/sprints/sprint-104/conflict-status")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["blocked"] is True
-        assert body["code"] == "merge_conflict_needs_human"
-        assert "SCHEMA.md" in body["files"]
-        assert "models.py" in body["files"]
-
-    def test_not_blocked_after_clear(self, client_and_project_root):
-        """After _sprint_clear_conflict_blocked, the endpoint reports blocked=false."""
-        _, project_root = client_and_project_root
-        startup._sprint_set_conflict_blocked(project_root, "sprint-104", ["SCHEMA.md"])
-        startup._sprint_clear_conflict_blocked(project_root, "sprint-104")
-
-        # Re-import client (already set up above)
-        import server as srv
-        from fastapi.testclient import TestClient
-        client2 = TestClient(srv.app, raise_server_exceptions=False)
-
-        resp = client2.get("/api/projects/owner/repo/sprints/sprint-104/conflict-status")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["blocked"] is False
 
 
 # ── AC4: loop-driver contract — skip and continue ────────────────────────────

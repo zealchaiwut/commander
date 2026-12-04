@@ -265,8 +265,12 @@ def client_ctx():
         with patch.object(srv, "_settings_repo", settings_repo):
             with patch.object(srv.projects_module, "get_project_environments", return_value={}):
                 with patch.object(srv, "_derive_project_environments", return_value={}):
-                    client = TestClient(srv.app, raise_server_exceptions=False)
-                    yield client, srv, settings_repo
+                    # The environments router resolves its own copy of the
+                    # derive helper; patch it so real clone paths on the host
+                    # never fill in a blank working_dir (#2481).
+                    with patch("routers.environments._derive_project_environments", return_value={}):
+                        client = TestClient(srv.app, raise_server_exceptions=False)
+                        yield client, srv, settings_repo
 
 
 def _save_deploy_config(srv, settings_repo, env_overrides):

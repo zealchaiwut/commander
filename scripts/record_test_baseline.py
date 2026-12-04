@@ -7,7 +7,11 @@ Usage:
     python3 scripts/record_test_baseline.py --repo owner/repo --dry-run
 
 Runs the suite on `--ref` (default: develop) and writes the resulting failure
-count and failing-test ids to `.commander/baselines/<owner>-<repo>.json`.
+and error counts, plus the failing- and erroring-test ids, to
+`.commander/baselines/<owner>-<repo>.json`. pytest reports errors as a category
+of their own — a broken fixture turns tests into `ERROR`, not `FAILED` — so a
+baseline that records only failures leaves that whole class of breakage outside
+the merge gate (issue #2336).
 
 Baselines are deliberately explicit. `finish_feature.py` never infers one from
 the branch being merged — a branch that set its own baseline would always pass.
@@ -44,6 +48,7 @@ from services.sprint_manager.merge_baseline import (  # noqa: E402
     baseline_path,
     collection_failed,
     measurement_is_empty,
+    parse_errored_test_ids,
     parse_failed_test_ids,
     save_baseline,
 )
@@ -222,8 +227,12 @@ def _record(args, run_root: Path, label_ref: str | None = None) -> None:
         sys.exit(1)
 
     output = (proc.stdout or "") + (proc.stderr or "")
-    passed, failed, skipped = _parse_pytest_output(output)
+    counts = _parse_pytest_output(output)
+    passed, failed, skipped, errors = (
+        counts.passed, counts.failed, counts.skipped, counts.errors
+    )
     failed_ids = parse_failed_test_ids(output)
+    error_ids = parse_errored_test_ids(output)
 
     # A baseline recorded from a suite that never ran is worse than no baseline:
     # `finish_feature.py` measures the branch the same way, also gets zero, and
@@ -261,15 +270,26 @@ def _record(args, run_root: Path, label_ref: str | None = None) -> None:
             file=sys.stderr,
         )
 
-    print(f"  passed={passed} failed={failed} skipped={skipped}")
+    if errors and not error_ids:
+        print(
+            "WARNING: the summary reports errors but no ERROR lines were parsed. "
+            "The baseline will fall back to count-only comparison for errors, "
+            "which cannot detect a fixed-one/broke-one swap.",
+            file=sys.stderr,
+        )
+
+    print(f"  passed={passed} failed={failed} skipped={skipped} errors={errors}")
     print(f"  failing test ids captured: {len(failed_ids)}")
+    print(f"  erroring test ids captured: {len(error_ids)}")
 
     baseline = Baseline(
         project=args.repo,
         failed=failed,
         passed=passed,
         skipped=skipped,
+        errored=errors,
         failed_test_ids=failed_ids,
+        errored_test_ids=error_ids,
         recorded_at=datetime.now(timezone.utc).isoformat(),
         recorded_from_ref=measured_ref,
         recorded_from_sha=_head_sha(run_root),

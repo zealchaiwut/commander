@@ -2608,10 +2608,6 @@ export function _histForceRefresh() {
   if (repo) _histLoadLedger(repo, { force: true });
 }
 
-function _histNextChildLabel(parentLabel) {
-  return _nextSprintSublabel(parentLabel);
-}
-
 /** Collect ready_to_merge targets for bulk sign-off (inbox rows only). */
 function _histBulkSignOffTargets(sprints) {
   const groups = _histGroupSprints(sprints || []).filter(

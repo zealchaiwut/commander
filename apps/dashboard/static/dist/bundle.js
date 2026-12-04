@@ -1597,6 +1597,16 @@
     <span class="pi-stale-ids">${ids}</span>
   </div>`;
   }
+  function _smgmtReadinessWarningHtml(ids, kind, text) {
+    if (!ids || ids.length === 0)
+      return "";
+    const count = ids.length;
+    return `<div class="pi-stale-row pi-${kind}-row" role="status" aria-live="polite">
+    <i class="ti ti-alert-triangle pi-stale-icon" aria-hidden="true"></i>
+    <span class="pi-stale-label">${count} ${escHtml(text)}:</span>
+    <span class="pi-stale-ids">${escHtml(ids.join(", "))}</span>
+  </div>`;
+  }
   async function _smgmtLoadPlanningInsights2(orderedLabels) {
     const repo = _smgmtRepo();
     if (!repo)
@@ -1616,11 +1626,12 @@
         if (!resp.ok)
           return;
         const data = await resp.json();
-        const stale = (data.warnings || {}).stale_estimates || [];
+        const w = data.warnings || {};
         slot.dataset.loaded = "1";
-        if (!stale.length)
+        const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "unestimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
+        if (!html)
           return;
-        slot.innerHTML = _smgmtStaleEstimateHtml(stale);
+        slot.innerHTML = html;
       } catch (_) {
       }
     }));

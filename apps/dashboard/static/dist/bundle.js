@@ -7787,6 +7787,66 @@ ${listing}`
     return btn;
   }
 
+  // apps/dashboard/static/src/bulk-create/sse-connect.js
+  function connectBulkSse(jobId, ctx, EventSourceCtor = globalThis.EventSource) {
+    const prev = ctx.getEventSource();
+    if (prev)
+      prev.close();
+    ctx.setEventSource(null);
+    const es = new EventSourceCtor(`/api/tickets/bulk/${jobId}/stream`);
+    ctx.setEventSource(es);
+    ctx.wireWatchdog(es, () => connectBulkSse(jobId, ctx, EventSourceCtor));
+    es.addEventListener("snapshot", (e) => {
+      try {
+        ctx.setJobState(JSON.parse(e.data));
+        ctx.renderStep2();
+        ctx.updateBadge();
+      } catch (_) {
+      }
+    });
+    es.addEventListener("update", (e) => {
+      try {
+        const event = JSON.parse(e.data);
+        const state = ctx.getJobState();
+        if (event.type === "ticket_update" && state) {
+          state.tickets[event.ticket.index] = event.ticket;
+          ctx.renderStep2();
+          ctx.updateBadge();
+        } else if (event.type === "job_drafts_ready" && state) {
+          state.status = "drafts_ready";
+          ctx.renderStep2();
+          ctx.updateBadge();
+        } else if (event.type === "job_done" && state) {
+          state.status = "done";
+          ctx.stopPostPoll();
+          es.close();
+          ctx.setEventSource(null);
+          if (ctx.isPosting()) {
+            ctx.setPostingComplete(true);
+          } else {
+            ctx.clearJobId();
+          }
+          ctx.renderStep2();
+          ctx.updateBadge();
+        }
+      } catch (_) {
+      }
+    });
+    es.onerror = () => {
+      if (es.readyState === 2) {
+        const st = ctx.getJobState();
+        const staleRunning = st && st.status === "running";
+        if (!st || staleRunning) {
+          es.close();
+          if (ctx.getEventSource() === es)
+            ctx.setEventSource(null);
+          ctx.recoverFromStaleJob();
+        }
+      }
+    };
+    return es;
+  }
+
   // apps/dashboard/static/src/brain/brain.js
   async function fetchBrainSearch(q, project) {
     let url = "/api/brain/search?q=" + encodeURIComponent(q);
@@ -8071,6 +8131,7 @@ ${listing}`
   root.showSseTimeoutError = showSseTimeoutError;
   root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
   root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
+  root.connectBulkSse = connectBulkSse;
   root.fetchBrainSearch = fetchBrainSearch;
   root.fetchBrainPanels = fetchBrainPanels;
   root.brainInit = brainInit2;

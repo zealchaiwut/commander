@@ -231,8 +231,7 @@ app = FastAPI(lifespan=lifespan)
 
 from routers import (  # noqa: E402
     agent_guide_router,
-    api_volume_router,
-    usage_router,
+    api_volume_router, usage_router,
     docs_router,
     estimate_jobs_router,
     activity_router,

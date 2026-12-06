@@ -232,6 +232,7 @@ app = FastAPI(lifespan=lifespan)
 from routers import (  # noqa: E402
     agent_guide_router,
     api_volume_router,
+    usage_router,
     docs_router,
     estimate_jobs_router,
     activity_router,
@@ -288,6 +289,7 @@ from routers.logs_service import broadcast, _subscribers  # noqa: E402
 from routers.milestones_service import resolve_bulk_milestone as _resolve_bulk_milestone  # noqa: E402
 
 app.include_router(api_volume_router)
+app.include_router(usage_router)
 app.include_router(token_usage_debug_router)
 app.include_router(pages_router)
 app.include_router(activity_router)

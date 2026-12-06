@@ -51,6 +51,7 @@ from .xl_suggestions import router as xl_suggestions_router
 from .sprint_collisions import router as sprint_collisions_router
 from .running import router as running_router
 from .api_volume import router as api_volume_router
+from .usage import router as usage_router
 from .docs import router as docs_router
 from .agent_guide import router as agent_guide_router
 from .estimate_jobs import router as estimate_jobs_router
@@ -105,6 +106,7 @@ __all__ = [
     "sprint_collisions_router",
     "running_router",
     "api_volume_router",
+    "usage_router",
     "docs_router",
     "agent_guide_router",
     "estimate_jobs_router",

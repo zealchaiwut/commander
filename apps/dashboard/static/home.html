@@ -34,6 +34,11 @@
     />
     <link rel="stylesheet" href="/static/css/tokens.css" />
     <style>
+    .usage-chips { display: inline-flex; gap: 6px; align-items: center; }
+    .usage-chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); white-space: nowrap; }
+    .usage-chip--amber { background: #fef3c7; border-color: #d97706; color: #92400e; }
+    .usage-chip--red { background: #fee2e2; border-color: #dc2626; color: #991b1b; }
+
       /* ── local token ── */
       :root {
         --icon-on-color: #fff;
@@ -820,6 +825,7 @@
       <span class="top-nav-sep" aria-hidden="true" role="presentation"></span>
       <span class="top-nav-page">Projects</span>
       <div class="top-nav-date-nav">
+        <span id="usage-chips" class="usage-chips" role="status" aria-live="polite"></span>
         <a href="/report" class="nav-btn" title="Dev Report">Report</a>
         <a href="/diagnostics" class="nav-btn" title="System diagnostics">Diagnostics</a>
         <button class="nav-btn" id="refresh-btn" onclick="loadReport()">
@@ -945,8 +951,47 @@
         return true;
       }
 
+      // ── Usage chips (token usage by provider) ───────────────────────────────────
+      function _usageFmt(n) {
+        if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+        if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+        return String(n);
+      }
+      function _usageChipHtml(name, label, d) {
+        var cls = "usage-chip";
+        if (d.pct != null && d.pct >= 90) cls += " usage-chip--red";
+        else if (d.pct != null && d.pct >= 80) cls += " usage-chip--amber";
+        var text = name === "ica" ? label + " " + _usageFmt(d.total) : label;
+        if (d.pct != null) text += (name === "ica" ? " · " : " ") + Math.round(d.pct) + "%";
+        text += name === "ica" ? " " + d.window : " · " + d.window;
+        var tip = d.total.toLocaleString() + " tokens" +
+          (d.budget_tokens ? " of " + d.budget_tokens.toLocaleString() : "") + " (" + d.window + ")";
+        var el = document.createElement("span");
+        el.className = cls; el.title = tip; el.textContent = text;
+        return el;
+      }
+      async function loadUsageChips() {
+        var host = document.getElementById("usage-chips");
+        if (!host) return;
+        try {
+          var cfg = await (await fetch("/api/settings")).json();
+          var b = cfg.usage_budgets || {};
+          var sw = (b.subscription && b.subscription.window) || "5h";
+          var iw = (b.ica && b.ica.window) || "today";
+          var rs = await Promise.all([
+            fetch("/api/usage/summary?window=" + sw), fetch("/api/usage/summary?window=" + iw)]);
+          if (!rs[0].ok || !rs[1].ok) return;
+          var sub = (await rs[0].json()).providers.subscription;
+          var ica = (await rs[1].json()).providers.ica;
+          host.replaceChildren(
+            _usageChipHtml("subscription", "Subscription", sub),
+            _usageChipHtml("ica", "ICA", ica));
+        } catch (_) { /* chips are optional */ }
+      }
+
       async function init() {
         if (_deckRedirect()) return;
+        loadUsageChips();
         await loadReport();
       }
 

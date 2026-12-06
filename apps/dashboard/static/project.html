@@ -2163,13 +2163,6 @@
     .hist-head-btn.link-pr:hover  { background: var(--purple-bg); }
     .hist-head-btn.link-sum { color: var(--blue); border-color: var(--blue-bg); }
     .hist-head-btn.link-sum:hover { background: var(--blue-bg); }
-    .hist-head-btn--rerun  { color: var(--amber); border-color: var(--amber-bg); }
-    .hist-head-btn--rerun-primary {
-      background: var(--amber); color: #fff; border-color: var(--amber); font-weight: 600;
-    }
-    .hist-head-btn--rerun-primary:hover { background: color-mix(in srgb, var(--amber) 88%, #000); }
-    .hist-head-btn--rerun-primary:disabled { opacity: .55; cursor: not-allowed; }
-    .hist-head-btn--rerun:hover  { background: var(--amber-bg); }
     .hist-head-btn--finish { color: var(--blue); border-color: var(--blue-bg); }
     .hist-head-btn--finish:hover { background: var(--blue-bg); }
     .hist-head-btn--delete { color: var(--red); border-color: var(--red-bg); }
@@ -2912,11 +2905,6 @@
       border: 1px solid var(--border); cursor: not-allowed; opacity: 1;
     }
     .smgmt-run-btn.smgmt-run-btn--blocked:hover { opacity: 1; }
-    .smgmt-run-btn.smgmt-run-btn--rerun {
-      background: var(--surface); color: var(--amber); border: 1px solid var(--amber);
-    }
-    .smgmt-run-btn.smgmt-run-btn--rerun:hover:not(:disabled) { background: var(--amber-bg); }
-    .smgmt-run-btn.smgmt-run-btn--rerun:disabled { opacity: .45; cursor: not-allowed; }
     /* Run-on-schedule toggle on approved sprint cards (issue #863) */
     .smgmt-sched-toggle {
       display: inline-flex; align-items: center; gap: 6px;
@@ -2940,7 +2928,6 @@
     .rr-cat-queued { background: var(--surface-2); color: var(--text-sub); }
     .rr-controls { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
     .rr-controls a { font-size: 12px; color: var(--accent); cursor: pointer; text-decoration: underline; }
-    .rr-uat-warning { font-size: 12px; color: var(--amber); margin-top: 8px; min-height: 18px; }
     /* Finish Sprint modal extras */
     .rr-cat-summary { background: var(--surface-2); color: var(--text-muted); }
     .fs-actions { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -14944,14 +14931,6 @@ function _nextSprintSublabel(sprintLabel) {
   return `${base}.${candidate}`;
 }
 
-function _histNextChildLabel(parentLabel) {
-  return _nextSprintSublabel(parentLabel);
-}
-
-function _smgmtNextChildLabel(parentLabel) {
-  return _nextSprintSublabel(parentLabel);
-}
-
 /**
  * Map a sprint outcome to its pane class + labeled badge.
  * Prefers the unified `lifecycle` field; legacy pane `state` values are mapped
@@ -23408,84 +23387,29 @@ function _bcUpdateBadge() {
 }
 
 function _bcConnectSSE(jobId) {
-  if (_bcEventSource) { _bcEventSource.close(); _bcEventSource = null; }
-
-  const es = new EventSource(`/api/tickets/bulk/${jobId}/stream`);
-  _bcEventSource = es;
-
-  // Client timeout (issue #2412): a dead stream must not leave the UI spinning.
-  // The server sends a snapshot immediately, so the first frame is fast; later
-  // frames are sparse, hence the longer idle budget. Only armed while running.
-  window.wireBulkStreamWatchdog(es, {
+  // Logic lives in src/bulk-create/sse-connect.js (issue #2483); this wrapper
+  // bridges the page-level _bc* state into it.
+  window.connectBulkSse(jobId, {
+    getEventSource: () => _bcEventSource,
+    setEventSource: (x) => { _bcEventSource = x; },
     getJobState: () => _bcJobState,
+    setJobState: (x) => { _bcJobState = x; },
     isPosting: () => _bcPosting,
-    isCurrent: (x) => _bcEventSource === x,
-    clearCurrent: () => { _bcEventSource = null; },
-    getHost: () => document.getElementById('bc-attach-banner'),
-    retry: () => _bcConnectSSE(jobId),
+    setPostingComplete: (v) => { _bcPostingComplete = v; },
+    clearJobId: () => { localStorage.removeItem('bc_job_id'); _bcJobId = null; },
+    renderStep2: () => _bcRenderStep2(),
+    updateBadge: () => _bcUpdateBadge(),
+    stopPostPoll: () => _bcStopPostPoll(),
+    recoverFromStaleJob: () => _bcRecoverFromStaleJob(),
+    wireWatchdog: (es, retry) => window.wireBulkStreamWatchdog(es, {
+      getJobState: () => _bcJobState,
+      isPosting: () => _bcPosting,
+      isCurrent: (x) => _bcEventSource === x,
+      clearCurrent: () => { _bcEventSource = null; },
+      getHost: () => document.getElementById('bc-attach-banner'),
+      retry,
+    }),
   });
-
-  es.addEventListener('snapshot', (e) => {
-    try { _bcJobState = JSON.parse(e.data); _bcRenderStep2(); _bcUpdateBadge(); } catch (_) {}
-  });
-
-  es.addEventListener('update', (e) => {
-    try {
-      const event = JSON.parse(e.data);
-      if (event.type === 'ticket_update' && _bcJobState) {
-        _bcJobState.tickets[event.ticket.index] = event.ticket;
-        _bcRenderStep2();
-        _bcUpdateBadge();
-      } else if (event.type === 'job_drafts_ready' && _bcJobState) {
-        _bcJobState.status = 'drafts_ready';
-        _bcRenderStep2();
-        _bcUpdateBadge();
-      } else if (event.type === 'job_done' && _bcJobState) {
-        _bcJobState.status = 'done';
-        _bcStopPostPoll();
-        es.close();
-        _bcEventSource = null;
-        if (_bcPosting) {
-          // Don't auto-jump to the board. Hang on the posting view so the
-          // operator can review the one-by-one posted/failed results and retry
-          // any failures, then leave via Done (_bcFinishPosting). Keep _bcJobId
-          // and the localStorage id so paste-retry can still reach the job.
-          _bcPostingComplete = true;
-          _bcRenderStep2();
-          _bcUpdateBadge();
-        } else {
-          localStorage.removeItem('bc_job_id');
-          _bcJobId = null;
-          _bcRenderStep2();
-          _bcUpdateBadge();
-        }
-      }
-    } catch (_) {}
-  });
-
-  es.onerror = () => {
-    // A 404 (job no longer exists server-side — server restarted or pruned) is a
-    // FATAL EventSource error: the browser sets readyState=CLOSED and does NOT
-    // auto-reconnect. Without recovery the tab is stranded on a dead Step 2 —
-    // and it's sticky because bc_job_id lives in localStorage, which Safari's
-    // "Empty Caches" doesn't clear (Chrome works only because its own
-    // localStorage never held the dead id). If the socket is permanently closed
-    // and we never received any state, treat the saved job as gone and fall back
-    // to the input step. (readyState CONNECTING means a transient blip the
-    // browser is already retrying — leave that alone.)
-    // Also recover when we do have state but the job is still 'running' and
-    // the SSE is permanently closed — total server outage after a snapshot
-    // means the job will never complete, so show the input step rather than a
-    // frozen spinner.
-    if (es.readyState === 2 /* CLOSED */) {
-      const staleRunning = _bcJobState && _bcJobState.status === 'running';
-      if (!_bcJobState || staleRunning) {
-        es.close();
-        if (_bcEventSource === es) _bcEventSource = null;
-        _bcRecoverFromStaleJob();
-      }
-    }
-  };
 }
 
 /**

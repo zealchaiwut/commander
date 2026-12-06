@@ -27,6 +27,21 @@ export function _smgmtStaleEstimateHtml(stale) {
 }
 
 /**
+ * Build HTML for an inline readiness-warning row (unestimated / missing AC).
+ * Pure function — takes the id list from the /preflight API and a label.
+ * Returns '' when the list is empty or falsy.
+ */
+export function _smgmtReadinessWarningHtml(ids, kind, text) {
+  if (!ids || ids.length === 0) return '';
+  const count = ids.length;
+  return `<div class="pi-stale-row pi-${kind}-row" role="status" aria-live="polite">
+    <i class="ti ti-alert-triangle pi-stale-icon" aria-hidden="true"></i>
+    <span class="pi-stale-label">${count} ${escHtml(text)}:</span>
+    <span class="pi-stale-ids">${escHtml(ids.join(', '))}</span>
+  </div>`;
+}
+
+/**
  * Async: fetch /preflight for each non-running, non-finished sprint and inject
  * the stale-estimate row into the pi-stale-${label} slot that _smgmtCardHtml
  * adds to every planning-state card.
@@ -43,12 +58,15 @@ export async function _smgmtLoadPlanningInsights(orderedLabels) {
       const resp = await fetch(
         `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
       );
+      slot.dataset.loaded = '1';
       if (!resp.ok) return;
       const data = await resp.json();
-      const stale = ((data.warnings) || {}).stale_estimates || [];
-      slot.dataset.loaded = '1';
-      if (!stale.length) return;
-      slot.innerHTML = _smgmtStaleEstimateHtml(stale);
+      const w = data.warnings || {};
+      const html = _smgmtStaleEstimateHtml(w.stale_estimates || [])
+        + _smgmtReadinessWarningHtml(w.unestimated, 'unestimated', 'unestimated')
+        + _smgmtReadinessWarningHtml(w.missing_ac, 'missing-ac', 'missing acceptance criteria');
+      if (!html) return;
+      slot.innerHTML = html;
     } catch (_) { /* fail silently — stale warnings are informational */ }
   }));
 }

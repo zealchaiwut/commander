@@ -220,6 +220,10 @@ root.showSseTimeoutError = showSseTimeoutError;
 root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
 root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
 
+// Bulk-create SSE connection (issue #2483)
+import { connectBulkSse } from "./bulk-create/sse-connect.js";
+root.connectBulkSse = connectBulkSse;
+
 // Brain search tab (issue #2028)
 import {
   fetchBrainSearch,

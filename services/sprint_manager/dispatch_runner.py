@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import signal
 import subprocess
 import threading
@@ -727,6 +728,7 @@ def _gate_sprint_pr(
         check_against_baseline,
         collection_failed,
         load_baseline,
+        parse_errored_test_ids,
         parse_failed_test_ids,
     )
     from services.sprint_manager.suite_health_gate import _parse_pytest_output
@@ -751,11 +753,11 @@ def _gate_sprint_pr(
             f"scripts/record_test_baseline.py before the sprint PR can open"
         )
 
-    import shlex
-
-    # shlex, not str.split: recorded args contain quoted values such as
-    # -m "not live_http" (matches finish_feature.py).
-    pytest_args = shlex.split(baseline.pytest_args or "tests/ -q")
+    # shlex, not str.split: since #2339 a recorded baseline carries
+    # `tests/ -q -m "not live_http"`, and str.split would hand pytest the
+    # three fragments `-m`, `"not`, `live_http"` — a broken -m expression that
+    # aborts the run, which this gate would then report as a refusal.
+    pytest_args = shlex.split(baseline.pytest_args or 'tests/ -q -m "not live_http"')
     # Same default as finish_feature.py. The suite measures 741.96s on this
     # repo, so 900 sat close enough to the edge that a slow run would time out
     # and read as a refusal.
@@ -806,6 +808,7 @@ def _gate_sprint_pr(
         shutil.rmtree(tmpdir, ignore_errors=True)
 
     failed_ids = parse_failed_test_ids(output)
+    error_ids = parse_errored_test_ids(output)
     # Use the shared parser. A local `re.search(r"(\d+) failed", output)` takes
     # the FIRST match anywhere in the blob, and commander's suite runs pytest as
     # a subprocess in places, so their captured output carries counts of their
@@ -813,7 +816,10 @@ def _gate_sprint_pr(
     # 7279/2377 (issue #2331); _parse_pytest_output reads the last real summary
     # line instead. The command run here is `pytest tests/ -q` — precisely the
     # invocation that misparsed.
-    passed_now, failed_now, _skipped_now = _parse_pytest_output(output)
+    _counts = _parse_pytest_output(output)
+    passed_now, failed_now, errored_now = (
+        _counts.passed, _counts.failed, _counts.errors
+    )
 
     check = check_against_baseline(
         failed_now=failed_now,
@@ -821,6 +827,8 @@ def _gate_sprint_pr(
         baseline=baseline,
         passed_now=passed_now,
         collection_error=collection_failed(output),
+        errored_now=errored_now,
+        erroring_test_ids_now=error_ids,
     )
     return check.allowed, check.summary()
 

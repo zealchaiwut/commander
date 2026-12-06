@@ -21,23 +21,6 @@ REPO_ROOT = Path(__file__).parent.parent
 CONFTEST_FILE = REPO_ROOT / "conftest.py"
 TEST_FILE = "tests/test_2018__conftest_1760_live_server_guard.py"
 
-_REPO_ROOT = Path(__file__).parent.parent
-_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
-
-
-@pytest.fixture
-def client():
-    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
-    from fastapi.testclient import TestClient
-
-    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
-        if p not in sys.path:
-            sys.path.insert(0, p)
-    import server as srv
-
-    return TestClient(srv.app)
-
-
 # --- Acceptance Criteria Tests ---
 
 def test_conftest_1760_entry_has_inline_comment():

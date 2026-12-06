@@ -11,6 +11,7 @@ from .analytics import router as analytics_router
 from .logs import router as logs_router
 from .backup import router as backup_router
 from .doctor import router as doctor_router
+from .llm import router as llm_router
 from .finish_progress import router as finish_progress_router
 from .log_search import router as log_search_router
 from .maintenance import router as maintenance_router
@@ -65,6 +66,7 @@ __all__ = [
     "logs_router",
     "backup_router",
     "doctor_router",
+    "llm_router",
     "finish_progress_router",
     "log_search_router",
     "maintenance_router",

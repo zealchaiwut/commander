@@ -152,18 +152,20 @@ def _spawn_preflight_agent(issues_json: str, repo: str, sprint_label: str) -> di
     _model = agent_model("claude-haiku-4-5")
 
     try:
-        proc = subprocess.run(
-            [
-                claude_bin(),
-                "--model", _model,
-                "--dangerously-skip-permissions",
-                "-p", prompt,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=PREFLIGHT_TIMEOUT_SEC,
-            env=env,
-        )
+        from services.sprint_manager import llm_slots
+        with llm_slots.gate("sprint_review"):
+            proc = subprocess.run(
+                [
+                    claude_bin(),
+                    "--model", _model,
+                    "--dangerously-skip-permissions",
+                    "-p", prompt,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=PREFLIGHT_TIMEOUT_SEC,
+                env=env,
+            )
         stdout = proc.stdout.strip()
     except subprocess.TimeoutExpired:
         sys.stderr.write(str(f"\n  WARNING: preflight agent timed out after {PREFLIGHT_TIMEOUT_SEC}s "

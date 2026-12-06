@@ -279,22 +279,24 @@ async def create_ticket_draft(
         "--dangerously-skip-permissions",
         "-p", prompt,
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=tempfile.gettempdir(),
-            env=sub_env,
-        )
+    from services.sprint_manager import llm_slots
+    async with llm_slots.gate_async('bulk_ba'):
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
-        except asyncio.TimeoutError:
-            proc.kill()
-            raise HTTPException(504, detail="BA agent timed out after 180s")
-    except FileNotFoundError:
-        shutil.rmtree(upload_dir, ignore_errors=True)
-        raise HTTPException(503, detail="claude CLI not found")
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=tempfile.gettempdir(),
+                env=sub_env,
+            )
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise HTTPException(504, detail="BA agent timed out after 180s")
+        except FileNotFoundError:
+            shutil.rmtree(upload_dir, ignore_errors=True)
+            raise HTTPException(503, detail="claude CLI not found")
 
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip()[:300]

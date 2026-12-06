@@ -99,6 +99,8 @@ class DispatchRun:
     sprint_pr_number: Optional[int] = None  # PR opened from sprint branch → develop
     sprint_pr_error: Optional[str] = None  # why the sprint PR was not opened
     error: Optional[str] = None  # runner-level crash message
+    # Sub-status of the current step, e.g. "waiting for ICA slot" (#2486).
+    step_status: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -119,6 +121,7 @@ class DispatchRun:
             "sprint_pr_number": self.sprint_pr_number,
             "sprint_pr_error": self.sprint_pr_error,
             "error": self.error,
+            "step_status": self.step_status,
         }
 
     def remaining(self) -> list[int]:
@@ -243,6 +246,7 @@ def dispatch_live_fields(run: dict) -> dict:
         "status": run.get("status"),
         "current_issue": run.get("current_issue"),
         "current_step": run.get("current_step"),
+        "step_status": run.get("step_status"),
         "failed_issue": run.get("failed_issue"),
         "tickets": list(run.get("tickets") or []),
         "remaining": list(run.get("remaining") or []),
@@ -548,6 +552,39 @@ def judge_agent_result(returncode: int, stdout: str, stderr: str) -> tuple[bool,
 
 
 def default_spawn(
+    step: str,
+    issue: int,
+    repo: str,
+    **kwargs,
+) -> tuple[bool, str]:
+    """Spawn one agent step, holding an ICA slot while it runs (#2486).
+
+    A no-op gate unless the effective provider is ``ica``. While the step waits
+    for a slot, the run's ``step_status`` reads ``waiting for ICA slot``.
+    """
+    from services.sprint_manager import llm_slots
+
+    run = getattr(_CURRENT, "run", None)
+    repo_root = getattr(_CURRENT, "repo_root", None)
+
+    def _set_status(value: Optional[str]) -> None:
+        if run is None or repo_root is None:
+            return
+        run.step_status = value
+        try:
+            save_run(run, repo_root)
+        except OSError:
+            pass
+
+    with llm_slots.gate(
+        step, issue or None,
+        on_wait=lambda: _set_status(llm_slots.WAIT_STATUS),
+        on_acquired=lambda: _set_status(None),
+    ):
+        return _spawn_agent(step, issue, repo, **kwargs)
+
+
+def _spawn_agent(
     step: str,
     issue: int,
     repo: str,
@@ -924,6 +961,7 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     repo_root = kwargs["repo_root"]
     _CURRENT.run_id = run.run_id
     _CURRENT.repo_root = repo_root
+    _CURRENT.run = run
     try:
         out = _execute_run_inner(run, **kwargs)
         # Terminal run: a leftover flag would only be litter (#2415).
@@ -945,6 +983,7 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     finally:
         _CURRENT.run_id = None
         _CURRENT.repo_root = None
+        _CURRENT.run = None
 
 
 def _is_agent_process(pid: int) -> bool:

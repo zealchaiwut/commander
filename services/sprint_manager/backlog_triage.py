@@ -111,9 +111,11 @@ def triage_backlog(
         env.setdefault("COMMANDER_PROJECT", project)
 
     try:
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=_TIMEOUT_SECS, env=env,
-        )
+        from services.sprint_manager import llm_slots
+        with llm_slots.gate("backlog_triage"):
+            result = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=_TIMEOUT_SECS, env=env,
+            )
     except subprocess.TimeoutExpired:
         return None, "model_error"
     except FileNotFoundError:

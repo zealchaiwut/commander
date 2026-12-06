@@ -120,9 +120,11 @@ Body:
     for attempt in range(1, total_attempts + 1):
         error_type = None
         try:
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=180, env=_agent_env,
-            )
+            from services.sprint_manager import llm_slots
+            with llm_slots.gate("ac_fill", issue_num):
+                result = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=180, env=_agent_env,
+                )
         except subprocess.TimeoutExpired:
             error_type = "network_error"
         except FileNotFoundError:

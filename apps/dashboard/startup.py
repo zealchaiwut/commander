@@ -6578,33 +6578,35 @@ async def _run_single_ba_ticket(
         "--dangerously-skip-permissions",
         "-p", prompt_text,
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=tempfile.gettempdir(),
-            env=sub_env,
-        )
+    from services.sprint_manager import llm_slots
+    async with llm_slots.gate_async('bulk_ba'):
         try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=float(_BULK_BA_TIMEOUT)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=tempfile.gettempdir(),
+                env=sub_env,
             )
-        except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(), timeout=float(_BULK_BA_TIMEOUT)
+                )
+            except asyncio.TimeoutError:
+                proc.kill()
+                ticket["state"] = "failed"
+                ticket["error"] = f"BA polish timed out after {_BULK_BA_TIMEOUT}s"
+                ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
+                _persist_bulk_job(job)
+                await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
+                return
+        except FileNotFoundError:
             ticket["state"] = "failed"
-            ticket["error"] = f"BA polish timed out after {_BULK_BA_TIMEOUT}s"
+            ticket["error"] = "claude CLI not found on server"
             ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
             _persist_bulk_job(job)
             await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
             return
-    except FileNotFoundError:
-        ticket["state"] = "failed"
-        ticket["error"] = "claude CLI not found on server"
-        ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
-        _persist_bulk_job(job)
-        await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
-        return
 
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip()[:300]

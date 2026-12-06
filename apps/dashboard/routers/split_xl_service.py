@@ -96,24 +96,26 @@ async def split_preview(repo: str, sprint_label: str, issue_num: int) -> dict:
         claude_bin(), "--model", _split_model,
         "--dangerously-skip-permissions", "-p", prompt,
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=tempfile.gettempdir(),
-            env=sub_env,
-        )
-    except FileNotFoundError:
-        return {"ok": False, "error": "claude CLI not found"}
-    try:
-        out, _err = await asyncio.wait_for(proc.communicate(), timeout=float(_SPLIT_TIMEOUT))
-    except asyncio.TimeoutError:
+    from services.sprint_manager import llm_slots
+    async with llm_slots.gate_async('split_xl'):
         try:
-            proc.kill()
-        except Exception:
-            pass
-        return {"ok": False, "error": "split agent timed out"}
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=tempfile.gettempdir(),
+                env=sub_env,
+            )
+        except FileNotFoundError:
+            return {"ok": False, "error": "claude CLI not found"}
+        try:
+            out, _err = await asyncio.wait_for(proc.communicate(), timeout=float(_SPLIT_TIMEOUT))
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return {"ok": False, "error": "split agent timed out"}
 
     children = _parse_children((out or b"").decode("utf-8", "replace"))
     if not children:

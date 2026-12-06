@@ -316,13 +316,15 @@ Output ONLY the JSON object. No other text."""
         error_type: Optional[str] = None
 
         try:
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                env=_agent_env,
-            )
+            from services.sprint_manager import llm_slots
+            with llm_slots.gate("estimator", issue_num):
+                result = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    env=_agent_env,
+                )
         except subprocess.TimeoutExpired:
             error_type = "network_error"
             structured_log.error(

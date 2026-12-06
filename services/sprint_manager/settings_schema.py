@@ -35,6 +35,8 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     "default_branch_uat": {"secret": False, "default": "develop"},
     "default_branch_prd": {"secret": False, "default": "master"},
     "bulk_create_concurrency": {"secret": False, "default": 3},
+    # Max concurrent ICA claude sessions (issue #2486); enforced 1-5 on PUT.
+    "ica_max_concurrency": {"secret": False, "default": 2, "min": 1, "max": 5},
     "log_level": {"secret": False, "default": "INFO"},
     # Concurrent pipeline mode (issue #737) — on by default (1 coder + 1 tester
     # concurrent); projects can still opt out to serial dispatch.

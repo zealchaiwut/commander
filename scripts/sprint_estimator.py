@@ -329,19 +329,21 @@ def _spawn_estimator_agent(
     model = agent_model(model)
 
     try:
-        proc = subprocess.run(
-            [
-                claude_bin(),
-                "--model", model,
-                "--dangerously-skip-permissions",
-                "-p", prompt,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=ESTIMATOR_TIMEOUT_SEC,
-            env=env,
-            cwd=str(repo_path),
-        )
+        from services.sprint_manager import llm_slots
+        with llm_slots.gate("estimator"):
+            proc = subprocess.run(
+                [
+                    claude_bin(),
+                    "--model", model,
+                    "--dangerously-skip-permissions",
+                    "-p", prompt,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=ESTIMATOR_TIMEOUT_SEC,
+                env=env,
+                cwd=str(repo_path),
+            )
         stdout = proc.stdout.strip()
     except subprocess.TimeoutExpired:
         sys.stderr.write(str(f"\n  [estimator] WARNING: estimator agent timed out after {ESTIMATOR_TIMEOUT_SEC}s") + "\n")

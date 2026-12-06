@@ -240,6 +240,7 @@ from routers import (  # noqa: E402
     bulk_tickets_router,
     calibration_router,
     doctor_router,
+    llm_router,
     environments_router,
     estimates_router,
     finish_card_router,
@@ -294,6 +295,7 @@ app.include_router(analytics_router)
 app.include_router(backup_router)
 app.include_router(calibration_router)
 app.include_router(doctor_router)
+app.include_router(llm_router)
 app.include_router(environments_router)
 app.include_router(estimates_router)
 app.include_router(finish_card_router)

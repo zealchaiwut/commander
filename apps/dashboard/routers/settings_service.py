@@ -204,6 +204,14 @@ def _validate_settings_body(body: dict) -> None:
                 status_code=400,
                 detail=f"Field '{key}' must be an integer, got {type(value).__name__!r}.",
             )
+    for key, value in body.items():
+        meta = KNOWN_FIELDS.get(key) or {}
+        if "min" in meta and value is not None and type(value) is int:
+            if not meta["min"] <= value <= meta["max"]:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Field '{key}' must be between {meta['min']} and {meta['max']}.",
+                )
     if "coder_backend" in body and body["coder_backend"] not in _VALID_CODER_BACKENDS:
         raise HTTPException(
             status_code=400,

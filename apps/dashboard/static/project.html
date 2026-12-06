@@ -24859,6 +24859,10 @@ function _gssRender(data) {
           <div class="gss-control"><input class="gss-inp gss-inp-num" type="number" min="1" max="20" data-gss-key="bulk_create_concurrency" value="${data.bulk_create_concurrency ?? ''}"></div>
         </div>
         <div class="gss-row">
+          <div class="gss-label">ICA max concurrency<span class="hint">concurrent ICA claude sessions (1–5)</span></div>
+          <div class="gss-control"><input class="gss-inp gss-inp-num" type="number" min="1" max="5" data-gss-key="ica_max_concurrency" value="${data.ica_max_concurrency ?? ''}"></div>
+        </div>
+        <div class="gss-row">
           <div class="gss-label">Log level</div>
           <div class="gss-control">
             <select class="gss-select gss-inp" data-gss-key="log_level">

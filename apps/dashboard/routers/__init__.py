@@ -50,6 +50,7 @@ from .mis_sizing import router as mis_sizing_router
 from .xl_suggestions import router as xl_suggestions_router
 from .sprint_collisions import router as sprint_collisions_router
 from .running import router as running_router
+from .sidebar import router as sidebar_router
 from .api_volume import router as api_volume_router
 from .docs import router as docs_router
 from .agent_guide import router as agent_guide_router
@@ -104,6 +105,7 @@ __all__ = [
     "xl_suggestions_router",
     "sprint_collisions_router",
     "running_router",
+    "sidebar_router",
     "api_volume_router",
     "docs_router",
     "agent_guide_router",

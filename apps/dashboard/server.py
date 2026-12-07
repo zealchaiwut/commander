@@ -255,6 +255,7 @@ from routers import (  # noqa: E402
     xl_suggestions_router,
     sprint_collisions_router,
     running_router,
+    sidebar_router,
     dev_report_router,
     failures_router,
     brain_router,
@@ -335,6 +336,7 @@ app.include_router(timeline_router)
 app.include_router(project_branches_router)
 app.include_router(bulk_tickets_router)
 app.include_router(running_router)
+app.include_router(sidebar_router)
 app.include_router(dev_report_router)
 app.include_router(docs_router)
 app.include_router(agent_guide_router)
@@ -391,7 +393,6 @@ async def _count_request_paths(request: Request, call_next):
 from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa: E402
 
 app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
-
 
 # ── Static files ──────────────────────────────────────────────────────────────
 

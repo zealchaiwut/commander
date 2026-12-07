@@ -9333,99 +9333,10 @@
 <body>
 
 <!-- ── Top nav ── -->
-<nav class="top-nav" aria-label="Site navigation">
-  <div class="top-nav-left">
-    <a href="/" class="brand-mark" title="Commander Home"><i class="ti ti-bolt"></i></a>
-    <span class="brand-wordmark">Commander</span>
-    <span class="env-badge" id="env-badge" hidden></span>
-  </div>
-  <div class="global-search-wrap">
-    <i class="ti ti-search global-search-icon"></i>
-    <input type="search" class="global-search-input" id="global-search-input"
-           placeholder="Search tickets…" autocomplete="off" aria-label="Search tickets"
-           oninput="_gsOnInput(event)" onkeydown="_gsOnKeydown(event)">
-    <div class="global-search-dropdown" id="global-search-dropdown"></div>
-  </div>
-  <div class="top-nav-right">
-    <a href="/diagnostics" class="btn-icon" title="System diagnostics" aria-label="System diagnostics">
-      <i class="ti ti-heartbeat"></i>
-    </a>
-    <button class="btn-icon" onclick="toggleTheme()" id="theme-toggle-btn" title="Toggle theme" aria-label="Toggle dark/light theme">
-      <i class="ti ti-moon" id="theme-icon"></i>
-    </button>
-  </div>
-</nav>
-<script>
-  // Environment indicator (#5): colour the top nav blue + show the port when this
-  // dashboard is the PRD instance; leave grey for UAT. Default grey on any error.
-  // Runs in DOMContentLoaded so getEnvironment() (from bundle.js) is available.
-  document.addEventListener('DOMContentLoaded', function () {
-    getEnvironment().then(function (d) {
-      var env = (d && d.environment ? String(d.environment) : '').toLowerCase();
-      var port = (d && d.port) ? String(d.port) : '';
-      var nav = document.querySelector('.top-nav');
-      var badge = document.getElementById('env-badge');
-      var isPrd = env && env !== 'uat' && env !== 'dev';
-      if (nav && isPrd) nav.classList.add('env-prd');
-      if (badge) {
-        var label = (env ? env.toUpperCase() : (isPrd ? 'PRD' : '')) + (port ? ' · :' + port : '');
-        if (label) { badge.textContent = label; badge.hidden = false; }
-      }
-      // Stale-deploy warning: dashboard served from a leftover feature branch
-      // instead of develop/master (the recurring "fix not showing" cause).
-      if (d && d.branch_stale && d.serving_branch) {
-        var nav2 = document.querySelector('.top-nav');
-        if (nav2 && !document.getElementById('env-stale-badge')) {
-          var w = document.createElement('span');
-          w.id = 'env-stale-badge';
-          w.className = 'env-badge env-badge-stale';
-          w.title = 'Dashboard is served from ' + d.serving_branch + ' — not develop/master. Likely a stale deploy.';
-          w.innerHTML = '<i class="ti ti-git-branch"></i> stale: ' + d.serving_branch;
-          var left = nav2.querySelector('.top-nav-left');
-          (left || nav2).appendChild(w);
-        }
-      }
-    }).catch(function () { /* leave the default grey bar */ });
-  });
-</script>
 
 <!-- ── Page layout: sidebar + main ── -->
 <div class="page-layout">
 
-  <!-- ── Sidebar ── -->
-  <aside class="sidebar" aria-label="Project navigation" id="sidebar">
-    <div class="sidebar-body">
-
-      <!-- Home link -->
-      <a href="/" class="sb-home-link">
-        <i class="ti ti-home"></i>
-        <span>Home</span>
-      </a>
-
-      <!-- Projects section -->
-      <div class="sb-section-hdr">Projects</div>
-      <div id="sb-project-list">
-        <!-- populated by JS -->
-      </div>
-
-      <!-- Add project tile -->
-      <button class="sb-add-tile" onclick="openAddProjectModal()" title="Add a new project" aria-label="Add project">
-        <i class="ti ti-plus"></i>
-        <span>Add project</span>
-      </button>
-
-      <!-- Global settings (issue #641 — full page, sidebar nav) -->
-      <button class="sb-settings-link" id="sb-global-settings-link"
-              onclick="openGlobalSettingsPage(event)" title="Global settings" aria-label="Global settings">
-        <i class="ti ti-settings"></i>
-        <span>Global settings</span>
-      </button>
-
-    </div>
-    <footer class="sidebar-footer">
-      <span class="sb-footer-version" id="sidebar-footer"></span>
-    </footer>
-  </aside>
 
   <!-- ── Main content ── -->
   <div class="main-area" id="main-area">
@@ -28621,6 +28532,7 @@ async function scaffoldApplyConfirm() {
      build step, so the committed bundle is loaded directly. It re-exposes
      window.colorizeLogLine / escapeLogHtml / extractRaw, preserving the page's
      historical global API. -->
+<script src="/static/shell-sidebar.js" defer></script>
 <script src="/static/dist/bundle.js"></script>
 <!-- Shared Add Project modal logic (single source of truth for home + project) -->
 <script src="/static/add-project-modal.js"></script>

@@ -59,6 +59,15 @@
           : "") + "</a>";
     });
     h += "</div>";
+    /* Utility pages the old top nav linked to (#2263 diagnostics, #2290 dev report). */
+    h += '<div class="ss-tools" data-ref="shell.sidebar.tools">';
+    [["/report", "Dev report", "shell.sidebar.dev-report"], ["/diagnostics", "Diagnostics", "shell.sidebar.diagnostics"]]
+      .forEach(function (t) {
+        var on = pathname === t[0];
+        h += '<a class="ss-item' + (on ? " ss-on" : "") + '" href="' + t[0] + '" data-ref="' + t[2] + '"' +
+          (on ? ' aria-current="page"' : "") + ">" + t[1] + "</a>";
+      });
+    h += "</div>";
     var settingsSlug = slug || (projects[0] && projects[0].slug) || "";
     h += '<a class="ss-item ss-settings' + (onSettings ? " ss-on" : "") + '" data-ref="shell.sidebar.global-settings" href="' +
       (settingsSlug ? "/project/" + encodeURIComponent(settingsSlug) + "/global-settings" : "/") + '"' +
@@ -79,6 +88,7 @@
     ".ss-dot{width:10px;height:10px;border-radius:3px;flex:none}.ss-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".ss-badge{margin-left:auto;background:#FEE2E2;color:#991B1B;border-radius:9px;padding:0 7px;font-size:11px;font-weight:600}" +
     ".ss-pill{margin-left:auto;font-size:11px;color:#1D4ED8;background:#DBEAFE;border-radius:9px;padding:0 7px;white-space:nowrap}" +
+    ".ss-tools{flex:none;margin-top:8px;display:flex;flex-direction:column;gap:2px}" +
     ".ss-settings{flex:none;margin-top:8px;border-top:1px solid #E4E4E7;border-radius:0 0 6px 6px;padding-top:12px}" +
     "@media (max-width:699px){body{padding-left:0}nav[data-ref=\"shell.sidebar\"]{display:none}}";
 
@@ -107,7 +117,7 @@
   }
 
   if (typeof window !== "undefined") window.commanderSidebar = { renderSidebar: renderSidebar, sprintPillText: sprintPillText };
-  if (typeof module !== "undefined" && module.exports) module.exports = { renderSidebar: renderSidebar, sprintPillText: sprintPillText };
+  if (typeof module !== "undefined" && module.exports) module.exports = { renderSidebar: renderSidebar, sprintPillText: sprintPillText, CSS: CSS };
   if (typeof document !== "undefined" && document.body !== undefined) {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load);
     else load();

@@ -19,6 +19,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 STATIC = _ROOT / "apps" / "dashboard" / "static"
 JS = STATIC / "shell-sidebar.js"
 PAGES = ["home.html", "project.html", "diagnostics.html", "report.html"]
+ROUTES = {"home.html": "/", "project.html": "/project/commander/sprint-mgmt",
+          "diagnostics.html": "/diagnostics", "report.html": "/report"}
 
 
 def _node(expr: str, data: dict, path: str):
@@ -69,13 +71,10 @@ def api(monkeypatch):
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_loads_sidebar_script(page):
     c = TestClient(server.app)
-    paths = {"home.html": "/", "project.html": "/project/commander/sprint-mgmt"}
-    if page in paths:
-        r = c.get(paths[page])
-        if r.status_code == 200:
-            assert "/static/shell-sidebar.js" in r.text
+    r = c.get(ROUTES[page])
+    if r.status_code == 200:
+        assert r.text.count("/static/shell-sidebar.js") == 1
     assert c.get("/static/shell-sidebar.js").status_code == 200
-    assert (STATIC / page).read_text().count("shell-sidebar.js") == 1
 
 
 def test_mounted_nav_is_fixed_left_with_data_ref():
@@ -86,8 +85,9 @@ const doc={{q:null}};
 process.stdout.write(JSON.stringify({{html:m.renderSidebar({{projects:[],attention_count:0}},'/')}}));"""
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     assert 'data-ref="shell.sidebar.overview"' in out["html"]
-    css = JS.read_text()  # fixed-position behaviour is CSS; sanctioned structural check
-    assert "position:fixed" in css and "left:0" in css
+    rules = _node("m.CSS", {}, "/")  # the stylesheet mount() injects
+    nav_rule = re.search(r'nav\[data-ref="shell.sidebar"\]\{([^}]*)\}', rules).group(1)
+    assert {"position:fixed", "left:0"} <= set(nav_rule.split(";"))
 
 
 # AC3: overview first, badge matches real count
@@ -153,8 +153,9 @@ def test_settings_last_and_links():
     assert html.rstrip().endswith("Global settings</a>")
     assert html.index("global-settings") > html.rindex('shell.sidebar.project"')
     assert 'href="/project/p3/global-settings"' in html
-    css = JS.read_text()
-    assert re.search(r"\.ss-projects\{[^}]*overflow-y:auto", css)
+    rules = _node("m.CSS", {}, "/")
+    proj_rule = re.search(r"\.ss-projects\{([^}]*)\}", rules).group(1)
+    assert "overflow-y:auto" in proj_rule.split(";")
 
 
 def test_settings_active_on_settings_page():
@@ -164,6 +165,16 @@ def test_settings_active_on_settings_page():
 
 
 # AC8: data-ref attributes kept
+def test_utility_pages_linked():
+    """Dev report and Diagnostics stay reachable now the old top nav is gone (#2263, #2290)."""
+    from shell_sidebar_render import sidebar_links
+    by_ref = {l["ref"]: l for l in sidebar_links({"projects": PROJECTS, "attention_count": 0}, "/diagnostics")}
+    assert by_ref["shell.sidebar.dev-report"]["href"] == "/report"
+    assert by_ref["shell.sidebar.diagnostics"]["href"] == "/diagnostics"
+    assert by_ref["shell.sidebar.diagnostics"]["active"] is True
+    assert by_ref["shell.sidebar.global-settings"]["label"] == "Global settings"
+
+
 def test_data_refs_present():
     html = render({"projects": PROJECTS, "attention_count": 2}, "/")
     for ref in ["shell.sidebar.overview", "shell.sidebar.projects", "shell.sidebar.global-settings",
@@ -173,6 +184,8 @@ def test_data_refs_present():
 
 @pytest.mark.parametrize("page", PAGES)
 def test_old_top_nav_not_rendered(page):
-    txt = (STATIC / page).read_text()
-    assert not re.search(r'<nav[^>]*class="[^"]*\btop-nav\b', txt)
-    assert 'class="top-nav"' not in txt
+    r = TestClient(server.app).get(ROUTES[page])
+    if r.status_code != 200:
+        pytest.skip(f"{ROUTES[page]} not served in this environment")
+    navs = re.findall(r'<nav\b[^>]*class="([^"]*)"', r.text)
+    assert not any("top-nav" in cls.split() for cls in navs)

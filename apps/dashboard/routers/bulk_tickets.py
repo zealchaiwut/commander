@@ -95,6 +95,16 @@ async def bulk_get_job(job_id: str):
         {k: v for k, v in t.items() if not k.startswith("_")}
         for t in job["tickets"]
     ]
+    rejected = [
+        {
+            "index": t.get("index", i),
+            "prompt": t.get("prompt", ""),
+            "human_reason": t.get("human_reason", ""),
+            "human_steps": t.get("human_steps", []),
+        }
+        for i, t in enumerate(job["tickets"])
+        if t.get("state") == "rejected_human"
+    ]
     return {
         "job_id": job["job_id"],
         "repo": job.get("repo", ""),
@@ -102,6 +112,8 @@ async def bulk_get_job(job_id: str):
         "concurrency": job["concurrency"],
         "default_labels": job.get("default_labels", []),
         "tickets": tickets,
+        "rejected": rejected,
+        "summary": {"total": len(tickets), "rejected": len(rejected)},
     }
 
 
@@ -839,6 +851,13 @@ async def bulk_post_selected(job_id: str, body: BulkPostSelectedBody):
     for item in body.tickets:
         if item.index < 0 or item.index >= len(job["tickets"]):
             raise HTTPException(422, detail=f"Invalid ticket index: {item.index}")
+        _t = job["tickets"][item.index]
+        if _t["state"] == "rejected_human":
+            raise HTTPException(
+                422,
+                detail=f"Ticket {item.index} was rejected: needs a human "
+                       f"({_t.get('human_reason') or _t.get('error') or 'no reason given'})",
+            )
         if job["tickets"][item.index]["state"] != "draft_ready":
             raise HTTPException(
                 422,

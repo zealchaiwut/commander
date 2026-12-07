@@ -6298,6 +6298,13 @@
       font-size: 12px; padding: 8px 12px; border-radius: 6px;
     }
 
+    /* Rejected-human card (issue #2488): red, not selectable */
+    .bc-card--rejected_human { border-color: var(--red); background: var(--red-bg); }
+    .bc-status-dot--rejected_human { background: var(--red); }
+    .bc-card-label--rejected, .bc-rejected-reason { color: var(--red); }
+    .bc-rejected-reason { font-size: 12px; margin: 4px 0; }
+    .bc-rejected-steps { font-size: 12px; margin: 4px 0 4px 18px; padding: 0; }
+
     /* Draft-ready card (issue #374) */
     .bc-card--draft_ready { border-color: var(--blue); }
     .bc-status-dot--draft_ready {
@@ -23947,6 +23954,21 @@ function _bcRenderCard(t) {
             <button class="bc-btn-regenerate" id="bc-btn-regen-${t.index}"
                     onclick="bcRegenerateDraft(${t.index})">Regenerate draft</button>
             <button class="bc-btn-remove-row" onclick="bcRemoveRow(${t.index})" title="Remove this draft">Remove</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (t.state === 'rejected_human') {
+    const steps = (t.human_steps || []).map(x => `<li>${escHtml(x)}</li>`).join('');
+    return `
+      <div class="bc-card bc-card--rejected_human" id="bc-card-${t.index}">
+        <div class="bc-status-dot bc-status-dot--rejected_human"></div>
+        <div class="bc-card-body" style="min-width:0;flex:1;">
+          <div class="bc-card-head"><span class="bc-card-label bc-card-label--rejected">Needs a human</span></div>
+          <div class="bc-card-preview">${escHtml((t.prompt || '').slice(0, 200))}</div>
+          <div class="bc-rejected-reason">${escHtml(t.human_reason || t.error || '')}</div>
+          ${steps ? `<ul class="bc-rejected-steps">${steps}</ul>` : ''}
+          <div class="bc-draft-card-actions">
+            <button class="bc-btn-remove-row" onclick="bcRemoveRow(${t.index})" title="Remove">Remove</button>
           </div>
         </div>
       </div>`;

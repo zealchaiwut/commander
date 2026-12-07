@@ -63,15 +63,15 @@ class TestTabLabel:
     def test_top_nav_label_is_sprint(self, html):
         # The top-nav button still uses id stab-sprint-mgmt (internal id unchanged
         # so deep-links keep resolving) but its visible label must read "Sprint".
-        m = re.search(r'<button[^>]*id="stab-sprint-mgmt".*?</button>', html, re.S)
+        m = re.search(r'<button[^>]*id="stab-plan".*?</button>', html, re.S)
         assert m, "stab-sprint-mgmt nav button must exist"
         btn = m.group(0)
         # Visible text is whatever follows the icon tag.
         label = re.sub(r"<[^>]+>", "", btn).strip()
-        assert label == "Sprint", f'Tab label must read exactly "Sprint", got {label!r}'
+        assert label == "Plan", f'Tab label must read exactly "Plan", got {label!r}'
 
     def test_no_sprint_mgmt_label_in_nav(self, html):
-        m = re.search(r'<button[^>]*id="stab-sprint-mgmt".*?</button>', html, re.S)
+        m = re.search(r'<button[^>]*id="stab-plan".*?</button>', html, re.S)
         assert "Sprint Mgmt" not in m.group(0), \
             'Top-nav label must not read "Sprint Mgmt" anymore'
 

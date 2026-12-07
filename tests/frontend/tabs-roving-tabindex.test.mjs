@@ -62,15 +62,15 @@ test("AC1: sprint-mgmt active → sprint-mgmt gets 0, others get -1", () => {
 
 test("AC1: tickets active → tickets gets 0, others get -1", () => {
   const map = computeRovingTabindex("tickets", false);
-  assert.equal(map["tickets"], 0);
-  assertAllMinusOne(map, "tickets");
+  assert.equal(map["more"], 0); // #2493: Issues lives under More
+  assertAllMinusOne(map, "more");
   assertExactlyOneZero(map, "tab=tickets");
 });
 
 test("AC1: settings active → settings gets 0, others get -1", () => {
   const map = computeRovingTabindex("settings", false);
-  assert.equal(map["settings"], 0);
-  assertAllMinusOne(map, "settings");
+  assert.equal(map["more"], 0);
+  assertAllMinusOne(map, "more");
   assertExactlyOneZero(map, "tab=settings");
 });
 
@@ -78,15 +78,15 @@ test("AC1: settings active → settings gets 0, others get -1", () => {
 
 test("AC2: bulk-create active → manage trigger gets 0, others get -1", () => {
   const map = computeRovingTabindex("bulk-create", false);
-  assert.equal(map["manage"], 0, "manage should be 0 when bulk-create is active");
-  assertAllMinusOne(map, "manage");
+  assert.equal(map["more"], 0, "manage should be 0 when bulk-create is active");
+  assertAllMinusOne(map, "more");
   assertExactlyOneZero(map, "tab=bulk-create");
 });
 
 test("AC2: deploy active → manage trigger gets 0, others get -1", () => {
   const map = computeRovingTabindex("deploy", false);
-  assert.equal(map["manage"], 0, "manage should be 0 when deploy is active");
-  assertAllMinusOne(map, "manage");
+  assert.equal(map["more"], 0, "manage should be 0 when deploy is active");
+  assertAllMinusOne(map, "more");
   assertExactlyOneZero(map, "tab=deploy");
 });
 
@@ -96,7 +96,6 @@ test("AC2: deploy active → manage trigger gets 0, others get -1", () => {
 const ALL_TABS = [
   "sprint-mgmt",
   "tickets",
-  "failures",
   "brain",
   "settings",
   "deploy",
@@ -126,21 +125,21 @@ test("AC4: returns all -1 when onGlobalSettings=true (strip is hidden)", () => {
 
 test("AC6: switching from bulk-create to sprint-mgmt produces correct result", () => {
   const fromBulk = computeRovingTabindex("bulk-create", false);
-  assert.equal(fromBulk["manage"], 0);
+  assert.equal(fromBulk["more"], 0);
 
   const toSprintMgmt = computeRovingTabindex("sprint-mgmt", false);
   assert.equal(toSprintMgmt["sprint-mgmt"], 0);
-  assert.equal(toSprintMgmt["manage"], -1);
+  assert.equal(toSprintMgmt["more"], -1);
   assertExactlyOneZero(toSprintMgmt, "after switching to sprint-mgmt");
 });
 
 test("AC6: switching from deploy to tickets produces correct result", () => {
   const fromDeploy = computeRovingTabindex("deploy", false);
-  assert.equal(fromDeploy["manage"], 0);
+  assert.equal(fromDeploy["more"], 0);
 
   const toTickets = computeRovingTabindex("tickets", false);
-  assert.equal(toTickets["tickets"], 0);
-  assert.equal(toTickets["manage"], -1);
+  assert.equal(toTickets["more"], 0);
+  assert.equal(toTickets["sprint-mgmt"], -1);
   assertExactlyOneZero(toTickets, "after switching to tickets");
 });
 
@@ -149,7 +148,6 @@ test("AC6: switching from top-level to group-child and back stays consistent", (
     "sprint-mgmt",
     "bulk-create",
     "sprint-mgmt",
-    "failures",
     "tickets",
     "deploy",
   ];

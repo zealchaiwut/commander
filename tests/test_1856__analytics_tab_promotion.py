@@ -50,9 +50,9 @@ def tabs_js() -> str:
 
 
 def test_ac2_stab_metrics_not_inside_manage_dropdown(project_html):
-    """AC2: stab-metrics is NOT a descendant of the Manage dropdown (#stab-group-manage)."""
-    manage_group_start = project_html.find('id="stab-group-manage"')
-    assert manage_group_start != -1, "stab-group-manage not found"
+    """AC2: stab-metrics is NOT a descendant of the Manage dropdown (#stab-group-more)."""
+    manage_group_start = project_html.find('id="stab-group-more"')
+    assert manage_group_start != -1, "stab-group-more not found"
 
     # Find the end of the manage group div
     # Count nested divs to find the matching closing tag
@@ -68,11 +68,11 @@ def test_ac2_stab_metrics_not_inside_manage_dropdown(project_html):
                 break
         i += 1
     else:
-        pytest.fail("Could not find end of stab-group-manage div")
+        pytest.fail("Could not find end of stab-group-more div")
 
     manage_group_html = project_html[manage_group_start:manage_group_end]
     assert 'id="stab-metrics"' not in manage_group_html, (
-        "stab-metrics must NOT be inside #stab-group-manage — "
+        "stab-metrics must NOT be inside #stab-group-more — "
         "Analytics is promoted to a top-level tab (issue #1856)"
     )
 

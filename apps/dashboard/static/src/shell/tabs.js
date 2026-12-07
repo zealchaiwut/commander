@@ -11,13 +11,14 @@
           globalSettingsLoad, _bcInitTab, _lpRenderBc, _deepLinkSprintSubView,
           _applyDeepLinkSubView, _smgmtSavedSubView, _smgmtShowSubView, _histLoadLedger,
           _globalSettingsLinkActive, _evlState, parseUrl, _arTickerId, _arInterval,
-          failuresInit, brainInit */
+          brainInit, _deepLinkView, _deepLinkFilter */
+import { syncTopTabs, projNavTop, setDeepLink } from "./nav.js";
 
 // Maps each dropdown group to its child tab ids so the roving tabindex
 // can assign tabIndex=0 to the group trigger without relying on .active class
 // state being set first (fixes issue #1175).
 const _GROUP_CHILDREN = {
-  manage: ["deploy", "bulk-create"],
+  more: ["tickets", "brain", "deploy", "bulk-create", "settings"],
 };
 
 /**
@@ -27,7 +28,7 @@ const _GROUP_CHILDREN = {
  */
 export function computeRovingTabindex(tab, onGlobalSettings) {
   return Object.fromEntries(
-    ["sprint-mgmt", "tickets", "failures", "brain", "manage", "settings"].map(
+    ["sprint-mgmt", "more"].map(
       (t) => {
         const ownsTab =
           !onGlobalSettings &&
@@ -40,15 +41,19 @@ export function computeRovingTabindex(tab, onGlobalSettings) {
 }
 
 export function switchTab(tab, pushHistory) {
-  // Removed tabs (#2025): redirect to failures instead of blank pane.
+  // Removed tabs (#2025, #2493): the Failures tab is gone; History(failed) replaces it.
   // console.warn makes stale internal callers visible in development (#2063).
   if (tab === "metrics" || tab === "logs" || tab === "status") {
     console.warn(
       '[tabs] switchTab("' +
         tab +
-        '"): tab removed in #2025, redirecting to "failures"',
+        '"): tab removed in #2025, redirecting to History (failed)',
     );
     tab = "failures";
+  }
+  if (tab === "failures") {
+    tab = "sprint-mgmt";
+    setDeepLink("history", "failed");
   }
 
   if (_activeTab === "sprint-mgmt" && tab !== "sprint-mgmt") {
@@ -75,54 +80,14 @@ export function switchTab(tab, pushHistory) {
   const subTabsRow = document.querySelector(".sub-tabs-row");
   if (subTabsRow) subTabsRow.classList.toggle("hidden", onGlobalSettings);
 
-  const _topLevelTabs = [
-    "sprint-mgmt",
-    "tickets",
-    "failures",
-    "brain",
-    "manage",
-    "settings",
-  ];
-  [
-    "sprint-mgmt",
-    "tickets",
-    "deploy",
-    "bulk-create",
-    "failures",
-    "brain",
-    "settings",
-  ].forEach((t) => {
-    const btn = document.getElementById("stab-" + t);
-    if (!btn) return;
-    const isActive = !onGlobalSettings && t === tab;
-    btn.classList.toggle("active", isActive);
-    btn.setAttribute("aria-selected", String(isActive));
-  });
-  // Roving tabindex: exactly one top-level element gets tabIndex=0; group triggers
-  // own the slot when a child tab is active. Uses explicit group membership so the
-  // result is correct regardless of when .active classes are applied (issue #1175).
-  const _rovingMap = computeRovingTabindex(tab, onGlobalSettings);
-  _topLevelTabs.forEach((t) => {
-    const suffix = t === "manage" ? "manage-trigger" : t;
-    const btn = document.getElementById("stab-" + suffix);
-    if (!btn) return;
-    btn.tabIndex = _rovingMap[t];
-  });
+  syncTopTabs();
   closeAllStabDropdowns();
-  ["manage"].forEach((groupName) => {
-    const group = document.getElementById("stab-group-" + groupName);
-    if (!group) return;
-    const trigger = group.querySelector(".stab-trigger");
-    if (trigger)
-      trigger.classList.toggle("active", !!group.querySelector(".stab.active"));
-  });
 
   [
     "sprint-mgmt",
     "tickets",
     "deploy",
     "bulk-create",
-    "failures",
     "brain",
     "settings",
     "global-settings",
@@ -132,6 +97,7 @@ export function switchTab(tab, pushHistory) {
   });
 
   const newUrl = "/project/" + encodeURIComponent(_slug) + "/" + tab;
+  syncTopTabs();
   if (pushHistory !== false) {
     window.history.pushState({ slug: _slug, tab }, "", newUrl);
   }
@@ -158,7 +124,6 @@ export function switchTab(tab, pushHistory) {
     _lpRenderBc();
   }
   if (tab === "deploy") deployTabInit();
-  if (tab === "failures") failuresInit();
   if (tab === "brain") brainInit();
   if (tab === "settings") projSettingsInit();
   if (tab === "global-settings") {
@@ -219,31 +184,29 @@ const _subTabsEl = document.getElementById("sub-tabs");
 if (_subTabsEl) {
   _subTabsEl.addEventListener("keydown", function (e) {
     const enabledTabs = [
-      "sprint-mgmt",
-      "tickets",
-      "failures",
-      "brain",
-      "manage",
-      "deploy",
-      "settings",
+      "plan",
+      "run",
+      "history",
+      "more",
     ];
     const focused = document.activeElement;
-    const currentId = focused ? focused.id.replace("stab-", "") : null;
+    const currentId = focused ? focused.id.replace("stab-", "").replace("more-trigger", "more") : null;
     const currentIdx = enabledTabs.indexOf(currentId);
     if (currentIdx < 0) return;
 
     if (e.key === "ArrowRight") {
       e.preventDefault();
       const next = enabledTabs[(currentIdx + 1) % enabledTabs.length];
-      document.getElementById("stab-" + next).focus();
+      document.getElementById(next === "more" ? "stab-more-trigger" : "stab-" + next).focus();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       const prev =
         enabledTabs[(currentIdx - 1 + enabledTabs.length) % enabledTabs.length];
-      document.getElementById("stab-" + prev).focus();
+      document.getElementById(prev === "more" ? "stab-more-trigger" : "stab-" + prev).focus();
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (currentId) switchTab(currentId);
+      if (currentId === "more") toggleStabDropdown("more", e);
+      else if (currentId) projNavTop(currentId);
     }
   });
 }
@@ -257,8 +220,7 @@ window.addEventListener("popstate", function (e) {
     _ticketsRepo = null;
   }
   _slug = effSlug;
-  _deepLinkView = view;
-  _deepLinkFilter = filter;
+  setDeepLink(view || (effTab === "sprint-mgmt" ? "board" : null), filter);
   _evlState.errorsOnly = filter === "errors";
   switchTab(effTab, false);
 });

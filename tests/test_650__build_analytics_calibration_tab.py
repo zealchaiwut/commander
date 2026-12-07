@@ -62,7 +62,7 @@ class TestCalibrationNavEntry:
         client = TestClient(app, raise_server_exceptions=False)
         resp = client.get("/project/commander/analytics", follow_redirects=False)
         assert resp.status_code == 301
-        assert resp.headers["location"] == "/project/commander/failures"
+        assert resp.headers["location"] == "/project/commander/sprint-mgmt?view=history&filter=failed"
 
 
 

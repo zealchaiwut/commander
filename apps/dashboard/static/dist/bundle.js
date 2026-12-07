@@ -654,26 +654,179 @@
     _payloadById.delete(paId);
   }
 
-  // apps/dashboard/static/src/shell/tabs.js
-  var _GROUP_CHILDREN = {
-    manage: ["deploy", "bulk-create"]
-  };
-  function computeRovingTabindex(tab, onGlobalSettings) {
-    return Object.fromEntries(
-      ["sprint-mgmt", "tickets", "failures", "brain", "manage", "settings"].map(
-        (t) => {
-          const ownsTab = !onGlobalSettings && (t === tab || _GROUP_CHILDREN[t] && _GROUP_CHILDREN[t].includes(tab));
-          return [t, ownsTab ? 0 : -1];
-        }
-      )
-    );
+  // apps/dashboard/static/src/shell/nav.js
+  var nav_exports = {};
+  __export(nav_exports, {
+    MORE_TABS: () => MORE_TABS,
+    TOP_TABS: () => TOP_TABS,
+    applyFailedBadge: () => applyFailedBadge,
+    failedBadgeState: () => failedBadgeState,
+    failedTicketCount: () => failedTicketCount,
+    histFilterChange: () => histFilterChange,
+    isFailedFilterOn: () => isFailedFilterOn,
+    liveState: () => liveState,
+    projNavTop: () => projNavTop,
+    refreshFailedBadge: () => refreshFailedBadge,
+    resolveLegacyRoute: () => resolveLegacyRoute,
+    setDeepLink: () => setDeepLink,
+    setLiveState: () => setLiveState,
+    syncTopTabs: () => syncTopTabs,
+    topTabFor: () => topTabFor
+  });
+  var MORE_TABS = ["tickets", "brain", "deploy", "bulk-create", "settings"];
+  var SUBVIEW_TO_TOP = { board: "plan", running: "run", history: "history" };
+  var TOP_TO_SUBVIEW = { plan: "board", run: "running", history: "history" };
+  var TOP_TABS = ["plan", "run", "history", "more"];
+  function topTabFor(tab, subView) {
+    if (tab === "global-settings")
+      return null;
+    if (tab === "sprint-mgmt")
+      return SUBVIEW_TO_TOP[subView || "board"] || "plan";
+    if (MORE_TABS.includes(tab))
+      return "more";
+    return "plan";
   }
-  function switchTab(tab, pushHistory) {
+  function resolveLegacyRoute(state, hash) {
+    const h = String(hash || "").replace(/^#\/?/, "").toLowerCase();
+    if (state && state.tab === "failures" || h === "failures") {
+      return { ...state, tab: "sprint-mgmt", view: "history", filter: "failed" };
+    }
+    return state;
+  }
+  function failedTicketCount(rows) {
+    if (!Array.isArray(rows))
+      return 0;
+    const ids = /* @__PURE__ */ new Set();
+    let unnumbered = 0;
+    rows.forEach((r) => {
+      if (r && r.issue_number)
+        ids.add(String(r.issue_number));
+      else
+        unnumbered += 1;
+    });
+    return ids.size + unnumbered;
+  }
+  function failedBadgeState(count) {
+    const n = Number(count) > 0 ? Number(count) : 0;
+    return { text: n > 0 ? String(n) : "", hidden: n === 0 };
+  }
+  function liveState(connected) {
+    return connected ? "live" : "offline";
+  }
+  function syncTopTabs() {
+    const top = topTabFor(_activeTab, typeof _smgmtSubView === "string" ? _smgmtSubView : "board");
+    TOP_TABS.forEach((t) => {
+      const btn = document.getElementById(t === "more" ? "stab-more-trigger" : "stab-" + t);
+      if (!btn)
+        return;
+      const on = t === top;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", String(on));
+      btn.tabIndex = on || top === null && t === "plan" ? 0 : -1;
+    });
+    document.querySelectorAll("#stab-group-more .stab-dropdown .stab").forEach((b) => {
+      const on = b.id === "stab-" + _activeTab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+  }
+  function setDeepLink(view, filter) {
+    try {
+      _deepLinkView = view;
+      _deepLinkFilter = filter;
+    } catch (_) {
+    }
+  }
+  function projNavTop(name) {
+    const sub = TOP_TO_SUBVIEW[name];
+    if (!sub)
+      return;
+    setDeepLink(null, null);
+    const qs = "?view=" + sub;
+    window.history.pushState(
+      { slug: _slug, tab: "sprint-mgmt" },
+      "",
+      "/project/" + encodeURIComponent(_slug) + "/sprint-mgmt" + qs
+    );
+    switchTab("sprint-mgmt", false);
+    _smgmtShowSubView(sub);
+    syncTopTabs();
+  }
+  function setLiveState(connected) {
+    const el = document.getElementById("proj-live");
+    if (!el)
+      return;
+    const st = liveState(connected);
+    el.setAttribute("data-state", st);
+    el.classList.toggle("is-live", st === "live");
+    const t = el.querySelector(".proj-live-text");
+    if (t)
+      t.textContent = st === "live" ? "Live" : "Offline";
+  }
+  var _failedFilterOn = false;
+  function isFailedFilterOn() {
+    return _failedFilterOn;
+  }
+  function histFilterChange(value) {
+    _failedFilterOn = value === "failed";
+    const sel = document.getElementById("hist-filter-select");
+    if (sel)
+      sel.value = _failedFilterOn ? "failed" : "";
+    const wrap = document.getElementById("hist-failed-wrap");
+    if (wrap)
+      wrap.hidden = !_failedFilterOn;
+    const ledger = document.getElementById("hist-ledger");
+    if (ledger)
+      ledger.hidden = _failedFilterOn;
+    if (_failedFilterOn && typeof globalThis.failuresInit === "function")
+      globalThis.failuresInit();
+  }
+  function applyFailedBadge(count) {
+    const b = document.getElementById("nav-failed-badge");
+    if (!b)
+      return;
+    const s = failedBadgeState(count);
+    b.textContent = s.text;
+    b.hidden = s.hidden;
+  }
+  async function refreshFailedBadge() {
+    const repo = typeof _projectData !== "undefined" && _projectData && _projectData.repo || _cachedFullRepo && _cachedFullRepo[_slug];
+    if (!repo)
+      return;
+    try {
+      const resp = await fetch("/api/failures?project=" + encodeURIComponent(repo));
+      if (!resp.ok)
+        return;
+      applyFailedBadge(failedTicketCount(await resp.json()));
+    } catch (_) {
+    }
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape")
+      return;
+    if (typeof globalThis.closeCreateMenu === "function")
+      globalThis.closeCreateMenu();
+    document.querySelectorAll(".stab-group.open").forEach((g) => {
+      g.classList.remove("open");
+      const t = g.querySelector(".stab-trigger");
+      if (t) {
+        t.setAttribute("aria-expanded", "false");
+        t.focus();
+      }
+    });
+  });
+
+  // apps/dashboard/static/src/shell/tabs.js
+  function switchTab2(tab, pushHistory) {
     if (tab === "metrics" || tab === "logs" || tab === "status") {
       console.warn(
-        '[tabs] switchTab("' + tab + '"): tab removed in #2025, redirecting to "failures"'
+        '[tabs] switchTab("' + tab + '"): tab removed in #2025, redirecting to History (failed)'
       );
       tab = "failures";
+    }
+    if (tab === "failures") {
+      tab = "sprint-mgmt";
+      setDeepLink("history", "failed");
     }
     if (_activeTab === "sprint-mgmt" && tab !== "sprint-mgmt") {
       if (_smgmtLivePollId !== null) {
@@ -697,53 +850,13 @@
     const subTabsRow = document.querySelector(".sub-tabs-row");
     if (subTabsRow)
       subTabsRow.classList.toggle("hidden", onGlobalSettings);
-    const _topLevelTabs = [
-      "sprint-mgmt",
-      "tickets",
-      "failures",
-      "brain",
-      "manage",
-      "settings"
-    ];
-    [
-      "sprint-mgmt",
-      "tickets",
-      "deploy",
-      "bulk-create",
-      "failures",
-      "brain",
-      "settings"
-    ].forEach((t) => {
-      const btn = document.getElementById("stab-" + t);
-      if (!btn)
-        return;
-      const isActive = !onGlobalSettings && t === tab;
-      btn.classList.toggle("active", isActive);
-      btn.setAttribute("aria-selected", String(isActive));
-    });
-    const _rovingMap = computeRovingTabindex(tab, onGlobalSettings);
-    _topLevelTabs.forEach((t) => {
-      const suffix = t === "manage" ? "manage-trigger" : t;
-      const btn = document.getElementById("stab-" + suffix);
-      if (!btn)
-        return;
-      btn.tabIndex = _rovingMap[t];
-    });
+    syncTopTabs();
     closeAllStabDropdowns();
-    ["manage"].forEach((groupName) => {
-      const group = document.getElementById("stab-group-" + groupName);
-      if (!group)
-        return;
-      const trigger = group.querySelector(".stab-trigger");
-      if (trigger)
-        trigger.classList.toggle("active", !!group.querySelector(".stab.active"));
-    });
     [
       "sprint-mgmt",
       "tickets",
       "deploy",
       "bulk-create",
-      "failures",
       "brain",
       "settings",
       "global-settings"
@@ -753,6 +866,7 @@
         pane.classList.toggle("active", t === tab);
     });
     const newUrl = "/project/" + encodeURIComponent(_slug) + "/" + tab;
+    syncTopTabs();
     if (pushHistory !== false) {
       window.history.pushState({ slug: _slug, tab }, "", newUrl);
     }
@@ -779,8 +893,6 @@
     }
     if (tab === "deploy")
       deployTabInit();
-    if (tab === "failures")
-      failuresInit();
     if (tab === "brain")
       brainInit();
     if (tab === "settings")
@@ -832,31 +944,30 @@
   if (_subTabsEl) {
     _subTabsEl.addEventListener("keydown", function(e) {
       const enabledTabs = [
-        "sprint-mgmt",
-        "tickets",
-        "failures",
-        "brain",
-        "manage",
-        "deploy",
-        "settings"
+        "plan",
+        "run",
+        "history",
+        "more"
       ];
       const focused = document.activeElement;
-      const currentId = focused ? focused.id.replace("stab-", "") : null;
+      const currentId = focused ? focused.id.replace("stab-", "").replace("more-trigger", "more") : null;
       const currentIdx = enabledTabs.indexOf(currentId);
       if (currentIdx < 0)
         return;
       if (e.key === "ArrowRight") {
         e.preventDefault();
         const next = enabledTabs[(currentIdx + 1) % enabledTabs.length];
-        document.getElementById("stab-" + next).focus();
+        document.getElementById(next === "more" ? "stab-more-trigger" : "stab-" + next).focus();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         const prev = enabledTabs[(currentIdx - 1 + enabledTabs.length) % enabledTabs.length];
-        document.getElementById("stab-" + prev).focus();
+        document.getElementById(prev === "more" ? "stab-more-trigger" : "stab-" + prev).focus();
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        if (currentId)
-          switchTab(currentId);
+        if (currentId === "more")
+          toggleStabDropdown("more", e);
+        else if (currentId)
+          projNavTop(currentId);
       }
     });
   }
@@ -870,10 +981,9 @@
       _ticketsRepo = null;
     }
     _slug = effSlug;
-    _deepLinkView = view;
-    _deepLinkFilter = filter;
+    setDeepLink(view || (effTab === "sprint-mgmt" ? "board" : null), filter);
     _evlState.errorsOnly = filter === "errors";
-    switchTab(effTab, false);
+    switchTab2(effTab, false);
   });
 
   // apps/dashboard/static/src/shell/features.js
@@ -951,12 +1061,19 @@
       return { slug: null, tab: "sprint-mgmt", view, filter };
     const slug = decodeURIComponent(m[1]);
     const rawTab = m[2] || "";
-    const tab = rawTab === "tickets" ? "tickets" : rawTab === "sprint" ? "sprint-mgmt" : rawTab === "bulk-create" ? "bulk-create" : rawTab === "failures" ? "failures" : rawTab === "brain" ? "brain" : rawTab === "deploy" ? "deploy" : rawTab === "settings" ? "settings" : rawTab === "global-settings" ? "global-settings" : "sprint-mgmt";
+    const tab = rawTab === "tickets" ? "tickets" : rawTab === "sprint" ? "sprint-mgmt" : rawTab === "bulk-create" ? "bulk-create" : rawTab === "failures" ? "sprint-mgmt" : rawTab === "brain" ? "brain" : rawTab === "deploy" ? "deploy" : rawTab === "settings" ? "settings" : rawTab === "global-settings" ? "global-settings" : "sprint-mgmt";
+    if (rawTab === "failures") {
+      return { slug, tab, view: "history", filter: "failed" };
+    }
     return { slug, tab, view, filter };
   }
   function parseUrl2() {
     const loc = window.location;
-    return _parseUrlImpl(loc.pathname, loc.search);
+    const st = _parseUrlImpl(loc.pathname, loc.search);
+    if (/^#\/?failures$/i.test(loc.hash || "")) {
+      return { ...st, tab: "sprint-mgmt", view: "history", filter: "failed" };
+    }
+    return st;
   }
 
   // apps/dashboard/static/src/shell/project-switcher.js
@@ -7507,7 +7624,7 @@ ${listing}`
   function _getProject() {
     return typeof _projectData !== "undefined" && _projectData ? _projectData.repo || "" : "";
   }
-  function failuresInit2() {
+  function failuresInit() {
     const root2 = document.getElementById("fbox-root");
     if (!root2)
       return;
@@ -7526,7 +7643,7 @@ ${listing}`
   }
   function failuresCategoryChange(value) {
     _currentCategory = value || "";
-    failuresInit2();
+    failuresInit();
   }
 
   // apps/dashboard/static/src/reasoning.js
@@ -8046,7 +8163,7 @@ ${listing}`
   root.getProgressActivityPayload = getProgressActivityPayload;
   root.BOARD_OVERLAY_PA_ID = BOARD_OVERLAY_PA_ID;
   injectProgressActivityCss();
-  root.switchTab = switchTab;
+  root.switchTab = switchTab2;
   root.toggleStabDropdown = toggleStabDropdown;
   root.closeAllStabDropdowns = closeAllStabDropdowns;
   root.parseUrl = parseUrl2;
@@ -8056,7 +8173,7 @@ ${listing}`
   root.visibilityInterval = visibilityInterval;
   root.snavNavStatusFetch = snavNavStatusFetch;
   root.snavNavStatusCacheClear = snavNavStatusCacheClear;
-  globalThis.switchTab = switchTab;
+  globalThis.switchTab = switchTab2;
   globalThis.toggleStabDropdown = toggleStabDropdown;
   globalThis.closeAllStabDropdowns = closeAllStabDropdowns;
   globalThis.parseUrl = parseUrl2;
@@ -8104,11 +8221,15 @@ ${listing}`
   globalThis.startGhAuthPoll = startGhAuthPoll;
   globalThis.stopGhAuthPoll = stopGhAuthPoll;
   root.fetchFailures = fetchFailures;
-  root.failuresInit = failuresInit2;
+  root.failuresInit = failuresInit;
   root.failuresCategoryChange = failuresCategoryChange;
   globalThis.fetchFailures = fetchFailures;
-  globalThis.failuresInit = failuresInit2;
+  globalThis.failuresInit = failuresInit;
   globalThis.failuresCategoryChange = failuresCategoryChange;
+  for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge", "refreshFailedBadge", "histFilterChange"]) {
+    root[k] = nav_exports[k];
+    globalThis[k] = nav_exports[k];
+  }
   root.fetchRunReasoning = fetchRunReasoning;
   globalThis.fetchRunReasoning = fetchRunReasoning;
   root.startDevReportAutoRefresh = startDevReportAutoRefresh;

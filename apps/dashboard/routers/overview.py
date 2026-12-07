@@ -31,12 +31,13 @@ if str(_DASHBOARD_ROOT) not in sys.path:
 import db  # noqa: E402
 import github_client  # noqa: E402
 import projects as projects_module  # noqa: E402
+from sprint_label_re import SPRINT_BASE_LABEL_RE  # noqa: E402
 from home_service import _project_identity  # noqa: E402
 
 router = APIRouter(tags=["overview"])
 
 KIND_ORDER = ("failed", "ready_to_merge", "uat_waiting", "not_ready")
-_SPRINT_RE = re.compile(r"^sprint-\d+$")
+_SPRINT_RE = SPRINT_BASE_LABEL_RE
 _AC_RE = re.compile(r"acceptance criteria", re.IGNORECASE)
 _NON_WORK = {"sprint-summary", "docs", "documentation"}
 

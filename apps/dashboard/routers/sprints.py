@@ -155,6 +155,9 @@ class SprintDispatchBody(BaseModel):
     repo: str | None = None
     cwd: str | None = None
     baseline_note: str | None = None
+    # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
+    # session; absent -> "api" (#2495).
+    started_by: str | None = None
 
 
 def _commander_repo_root():
@@ -314,6 +317,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         cwd=cwd,
         config=config,
         sprint_branch=sprint_branch,
+        started_by=(body.started_by or "").strip() or "api",
         **kwargs,
     )
     return run.to_dict()

@@ -104,6 +104,9 @@ class DispatchRun:
     step_status: Optional[str] = None
     # Parsed reviewer output line (#2490); None until the reviewer reports one.
     reviewer_findings: Optional[dict] = None
+    # Who/what dispatched the run: "ui", "api", or "claude-code:<session>" (#2495).
+    # None on legacy run files written before this field existed.
+    started_by: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -126,6 +129,7 @@ class DispatchRun:
             "sprint_pr_error": self.sprint_pr_error,
             "error": self.error,
             "step_status": self.step_status,
+            "started_by": self.started_by,
         }
 
     def remaining(self) -> list[int]:
@@ -1351,6 +1355,7 @@ def start_run(
     verify: Optional[Callable[..., tuple[bool, str]]] = _default_verify,
     background: bool = True,
     sprint_branch: Optional[str] = None,
+    started_by: Optional[str] = None,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -1368,6 +1373,7 @@ def start_run(
         repo=repo,
         started_at=_now(),
         sprint_branch=sprint_branch,
+        started_by=started_by,
     )
     save_run(run, repo_root)
 

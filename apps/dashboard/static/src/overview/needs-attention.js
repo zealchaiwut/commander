@@ -128,6 +128,7 @@ export function mount(root) {
     }
   });
   loadUsage(root);
+  if (globalThis.commanderOverviewTable) globalThis.commanderOverviewTable.loadProjects(root);
   return loadAttention(root).catch((e) => {
     host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
   });

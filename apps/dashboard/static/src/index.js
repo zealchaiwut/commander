@@ -249,3 +249,5 @@ globalThis.brainSearch = brainSearch;
 
 import * as _overview from "./overview/needs-attention.js";
 globalThis.commanderOverview = _overview;
+import * as _overviewTable from "./overview/projects-table.js";
+globalThis.commanderOverviewTable = _overviewTable;

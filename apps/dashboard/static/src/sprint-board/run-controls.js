@@ -60,7 +60,7 @@ export async function smgmtRunSprint(label) {
     res = await fetch(`/api/sprints/${encodeURIComponent(label)}/dispatch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tickets: [], all: true, repo }),
+      body: JSON.stringify({ tickets: [], all: true, repo, started_by: 'ui' }),
     });
   } catch (e) {
     _dispatchInFlight.delete(label);

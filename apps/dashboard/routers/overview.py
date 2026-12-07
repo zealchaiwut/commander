@@ -33,6 +33,7 @@ import github_client  # noqa: E402
 import projects as projects_module  # noqa: E402
 from sprint_label_re import SPRINT_BASE_LABEL_RE  # noqa: E402
 from home_service import _project_identity  # noqa: E402
+from project_resolver import resolve_project_path as _project_root_path  # noqa: E402
 
 router = APIRouter(tags=["overview"])
 
@@ -131,3 +132,88 @@ def get_overview_attention():
             continue
     rows = [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
     return {"count": len(rows), "rows": rows}
+
+
+# ── GET /api/overview/projects — dense projects table (issue #2495) ──────────
+
+def _sprint_counts(issues: list[dict], sprint: str | None) -> dict:
+    """done/failed/running/total for *sprint*; UAT counts as done (CLAUDE.md)."""
+    out = {"done": 0, "failed": 0, "running": 0, "total": 0}
+    if not sprint:
+        return out
+    for i in issues:
+        if sprint not in _labels(i) or (_labels(i) & _NON_WORK):
+            continue
+        col = github_client.classify_issue(i)
+        out["total"] += 1
+        if col in ("done", "uat"):
+            out["done"] += 1
+        elif "needs-rework" in _labels(i):
+            out["failed"] += 1
+        elif col in ("in-progress", "sit"):
+            out["running"] += 1
+    return out
+
+
+def _latest_run(repo: str) -> dict | None:
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    runs = list_dispatch_runs(
+        Path(__file__).resolve().parent.parent.parent.parent, statuses=None, repo=repo)
+    runs = [r for r in runs if r.get("started_at")]
+    return max(runs, key=lambda r: r["started_at"]) if runs else None
+
+
+def _quality(srv, repo: str) -> tuple[float | None, float | None]:
+    """(1st-pass %, rework %) from the existing analytics metrics definition."""
+    try:
+        m = srv._compute_analytics_metrics(_project_root_path(repo))
+    except Exception:
+        return None, None
+    if not (m.get("first_pass_rate") or {}).get("total_completed"):
+        return None, None
+    return (round(m["first_pass_rate"]["rate"] * 100, 1),
+            round(m["rework_rate"]["rate"] * 100, 1))
+
+
+def _table_row(srv, proj: dict, running: list[dict]) -> dict:
+    from home_service import home_project_data  # noqa: PLC0415
+    repo = proj["repo"]
+    home = home_project_data(proj, running, srv._sprint_statuses)
+    run = _latest_run(repo)
+    live = next((r for r in running if r.get("project") == repo), None)
+    sprint = (live or {}).get("sprint_label") or (run or {}).get("sprint_label")
+    if not sprint:
+        sprint = next(iter(sorted((proj.get("active_sprints") or {}), key=int, reverse=True)), None)
+        sprint = f"sprint-{sprint}" if sprint else None
+    try:
+        issues = db.get_mirrored_issues(repo)
+    except Exception:
+        issues = []
+    active = bool(run and run.get("status") in ("queued", "running"))
+    last_sprint = home.get("last_sprint") or {}
+    first_pass, rework = _quality(srv, repo)
+    return {
+        "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
+        "color": home.get("color"), "status": home.get("status"),
+        "sprint": sprint, "counts": _sprint_counts(issues, sprint),
+        "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
+                   if active and run.get("current_step") else None),
+        "started_by": (run or {}).get("started_by") or ("unknown" if run else None),
+        "last_run": (run or {}).get("started_at") or last_sprint.get("date"),
+        "backlog": home.get("backlog_count", 0),
+        "first_pass_rate": first_pass, "rework_rate": rework,
+        "href": f"/project/{quote(repo.split('/')[-1], safe='')}/sprint-mgmt",
+    }
+
+
+@router.get("/api/overview/projects")
+def get_overview_projects():
+    import server as srv  # noqa: PLC0415 — deferred, avoids circular import
+    running = srv._merge_dispatch_running(srv._all_sprints_running())
+    rows = []
+    for proj in projects_module.load_projects():
+        try:
+            rows.append(_table_row(srv, proj, running))
+        except Exception:  # an unreadable project must not hide the others
+            continue
+    return {"count": len(rows), "projects": rows}

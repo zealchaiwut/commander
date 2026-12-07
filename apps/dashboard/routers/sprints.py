@@ -118,6 +118,27 @@ def rerun_sprint(sprint_label: str, body: SprintRerunBody | None = None):
     return result.to_dict()
 
 
+class RetryChildBody(BaseModel):
+    """Body for POST /api/sprints/{label}/retry-child (issue #2489)."""
+
+    project: str
+    tickets: list[int] = []  # empty -> every failed ticket in the sprint
+    mode: str = "ticket"  # "ticket" | "step"
+    note: str | None = None
+
+
+@router.post("/api/sprints/{sprint_label}/retry-child")
+def retry_child_sprint(sprint_label: str, body: RetryChildBody):
+    """Move failed tickets into a child sprint ``sprint-N.k`` and reset them.
+
+    Does not dispatch; call ``/api/sprints/{child}/dispatch`` afterwards.
+    """
+    result = sprints_service.retry_child(
+        sprint_label, body.project, body.tickets, body.mode, body.note)
+    invalidate_board(body.project)
+    return result
+
+
 class SprintDispatchBody(BaseModel):
     """Body for POST /api/sprints/{label}/dispatch (issue #2315 / #2353).
 

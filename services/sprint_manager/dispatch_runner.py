@@ -955,6 +955,22 @@ def _wrapup_model(step: str, config: Optional[ProjectDispatchConfig]) -> str:
     return DEFAULT_MODEL
 
 
+def _skip_coder_for_step_retry(run: "DispatchRun", issue: int, verify) -> bool:
+    """True when a child-sprint ticket is already at SIT (step-mode retry, #2489).
+
+    The coder's branch is kept and only the tester reruns. Limited to child
+    labels and real (verifying) runs so ordinary dispatches never hit GitHub here.
+    """
+    if verify is None or "." not in run.sprint_label:
+        return False
+    try:
+        import github_client  # noqa: PLC0415
+        iss = github_client.get_issue_live(issue, repo_name=run.repo)
+        return "SIT" in {l.get("name") for l in iss.get("labels", [])}
+    except Exception:
+        return False
+
+
 def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     """Crash-safe wrapper: an unexpected exception marks the run failed
     instead of leaving it ``running`` forever."""
@@ -1086,6 +1102,9 @@ def _execute_run_inner(
                 run.finished_at = _now()
                 save_run(run, repo_root)
                 return run
+
+            if step == "coder" and _skip_coder_for_step_retry(run, issue, verify):
+                continue
 
             run.current_issue = issue
             run.current_step = step

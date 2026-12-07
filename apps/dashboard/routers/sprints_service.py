@@ -791,3 +791,133 @@ def dag_order_preview(sprint_label: str, project: str) -> dict:
 
     result = compute_dag_order(current_order, levels, conflicts)
     return {**result, "partial": partial}
+
+
+# ── Retry failed tickets into a child sprint (issue #2489) ───────────────────
+
+def _child_k(label: str, base: str) -> int | None:
+    import re
+    m = re.fullmatch(re.escape(base) + r"\.(\d+)", label or "")
+    return int(m.group(1)) if m else None
+
+
+def retry_child(sprint_label: str, project: str, tickets: list[int] | None,
+                mode: str, note: str | None) -> dict:
+    """Move failed tickets of ``sprint_label`` into ``sprint-N.k`` and reset them.
+
+    Appends to an existing un-dispatched child of the same parent instead of
+    minting another. ``mode="ticket"`` resets via ``ticket_retry.reset_ticket``
+    (back to backlog: coder + tester both rerun); ``mode="step"`` keeps the
+    coder's work by returning the ticket to SIT so only the tester step reruns.
+    """
+    import re
+
+    import project_resolver
+    from services.sprint_manager import ticket_retry
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs
+
+    if mode not in ("ticket", "step"):
+        raise HTTPException(400, detail="mode must be 'ticket' or 'step'")
+    m = re.fullmatch(r"(sprint-\d+)(?:\.\d+)?", sprint_label or "")
+    if not m:
+        raise HTTPException(400, detail=f"invalid sprint label: {sprint_label!r}")
+    parent = m.group(1)
+
+    repo = project_resolver.resolve_project_repo(project)  # 404 on unknown
+    project_root = project_resolver.resolve_project_path(project)
+
+    srv = _server()
+    gc = srv.github_client
+    import db as _db  # noqa: PLC0415
+
+    # Validate failed state before touching anything (409 lists offenders).
+    if tickets:
+        wanted = list(dict.fromkeys(int(t) for t in tickets))
+        labels_by = {}
+        for n in wanted:
+            iss = gc.get_issue_live(n, repo_name=repo)
+            labels_by[n] = [lbl["name"] for lbl in iss.get("labels", [])]
+        not_failed = [n for n in wanted if ticket_retry.REWORK_LABEL not in labels_by[n]]
+        if not_failed:
+            raise HTTPException(409, detail={
+                "error": "tickets are not in a failed state",
+                "tickets": not_failed,
+            })
+    else:
+        issues = ticket_retry.issues_for_label(gc, sprint_label, repo)
+        wanted, labels_by = [], {}
+        for iss in issues:
+            names = [lbl["name"] for lbl in iss.get("labels", [])]
+            if ticket_retry.REWORK_LABEL in names:
+                wanted.append(int(iss["number"]))
+                labels_by[int(iss["number"])] = names
+        if not wanted:
+            raise HTTPException(409, detail={
+                "error": f"no failed tickets in {sprint_label}", "tickets": [],
+            })
+
+    # Pick the child: reuse an un-dispatched one, else the next free k.
+    existing: dict[str, dict | None] = {}
+    for row in _db.get_sprint_children(parent, project=repo):
+        existing[row["label"]] = row
+    sprints_dir = srv._commander_dir(project_root) / "sprints"
+    if sprints_dir.is_dir():
+        for pf in sprints_dir.glob(f"{parent}.*-plan.json"):
+            lbl = pf.name[: -len("-plan.json")]
+            if _child_k(lbl, parent) is not None:
+                existing.setdefault(lbl, None)
+    try:
+        for lbl in gc.list_sprint_labels(repo_name=repo):
+            if _child_k(lbl, parent) is not None:
+                existing.setdefault(lbl, None)
+    except Exception:
+        pass  # label list is best-effort; DB + disk already cover known children
+
+    def _undispatched(lbl: str) -> bool:
+        row = existing[lbl] or _db.get_sprint(lbl, project=repo)
+        if row and (row.get("state") or "draft") != "draft":
+            return False
+        if row and row.get("started_at"):
+            return False
+        return not list_dispatch_runs(
+            srv._commander_dir(project_root).parent,
+            statuses={"queued", "running", "done", "failed", "stopped"},
+            sprint_label=lbl, repo=repo,
+        )
+
+    open_children = sorted(
+        (l for l in existing if _undispatched(l)), key=lambda l: _child_k(l, parent))
+    if open_children:
+        child = open_children[0]
+    else:
+        k = max((_child_k(l, parent) for l in existing), default=0) + 1
+        child = f"{parent}.{k}"
+
+    gc.create_label(child, "0075ca", f"Retry of {parent}", repo_name=repo)
+    for n in wanted:
+        gc.assign_sprint_by_label(n, child, repo_name=repo)
+        if mode == "ticket":
+            ticket_retry.reset_ticket(
+                n, github_client=gc, repo=repo, repo_root=project_root,
+                labels=[l for l in labels_by[n] if not l.startswith("sprint-")],
+            )
+        else:
+            names = labels_by[n]
+            gc.update_labels(
+                n, add=[] if "SIT" in names else ["SIT"],
+                remove=[ticket_retry.REWORK_LABEL] + [
+                    l for l in ("backlog", "in-progress") if l in names],
+                repo_name=repo,
+            )
+            ticket_retry.clear_sidecar(n, project_root)
+        if note and note.strip():
+            gc.add_comment(n, f"Retry note ({child})\n\n{note.strip()}", repo_name=repo)
+
+    plan = srv._read_plan_json(project_root, child) or {}
+    merged = list(dict.fromkeys(list(plan.get("tickets") or []) + wanted))
+    plan.update({"label": child, "parent": parent, "project": repo, "tickets": merged})
+    plan.setdefault("state", "draft")
+    srv._write_plan_json(project_root, child, plan)
+    _db.set_sprint_parent_label(child, repo, parent)
+    gc.invalidate("sprints:")
+    return {"child_label": child, "tickets": wanted, "mode": mode}

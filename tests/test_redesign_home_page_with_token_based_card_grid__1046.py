@@ -19,7 +19,7 @@ def client():
 
 def test_redesign_home__dark_theme_preserved(client):
     # AC: Dark theme is preserved and refined in place; no theme toggle or new theme introduced
-    r = client.get("/")
+    r = client.get("/static/home.html")  # Home page markup; "/" is Overview since #2494
     assert r.status_code == 200
     html = r.text
     # Check that the html element has data-theme="dark"
@@ -35,7 +35,7 @@ def test_redesign_home__dark_theme_preserved(client):
 
 def test_redesign_home__empty_state_renders(client):
     # AC: An empty-state component renders when no projects exist (message + primary CTA)
-    r = client.get("/")
+    r = client.get("/static/home.html")  # Home page markup; "/" is Overview since #2494
     assert r.status_code == 200
     html = r.text
     # Check for empty-state HTML structure in the JavaScript
@@ -47,7 +47,7 @@ def test_redesign_home__empty_state_renders(client):
 
 def test_redesign_home__primary_actions_accessible(client):
     # AC: Primary actions (e.g., create project) are visually prominent and accessible via keyboard
-    r = client.get("/")
+    r = client.get("/static/home.html")  # Home page markup; "/" is Overview since #2494
     assert r.status_code == 200
     html = r.text
     # Check for primary action styling (background-colored buttons)

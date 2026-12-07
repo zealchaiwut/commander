@@ -168,7 +168,20 @@ import('{JS}').then(m => {{
     assert "unknown" in o["htmlN"]
 
 
-def test_bundle_contains_table(env):
+def test_bundle_served_and_overview_mounts_table(env):
     _, c = env
-    js = c.get("/static/dist/bundle.js").text
-    assert "overview.projects-table" in js and "commanderOverviewTable" in js
+    r = c.get("/static/dist/bundle.js")
+    assert r.status_code == 200 and len(r.content) > 1000
+    # Executing the real module: loadProjects renders one row per API project.
+    script = f"""
+import('{JS}').then(async m => {{
+  const host = {{innerHTML: ''}};
+  const root = {{querySelector: () => host}};
+  await m.loadProjects(root, async () => ({{projects: [{{repo:'o/a',name:'a',status:'idle',counts:{{}}}},
+    {{repo:'o/b',name:'b',status:'running',counts:{{done:1,total:2}}}}]}}));
+  console.log((host.innerHTML.match(/<tr data-ref/g) || []).length);
+}});
+"""
+    p = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.strip().splitlines()[-1] == "2"

@@ -87,8 +87,8 @@ Run this for every merged ticket whose `## Design Refs` cites
    with labels `follow-up`, `design-gap`, `frontend`, using the **Design-gap
    follow-up body** template below. Group gaps on the same object into one ticket.
    Screenshots go under `references/issue-<follow-up N>/` (`canvas-<id>.png`,
-   `uat-<id>.png`) committed with `scripts/create_ticket.py --attachment` or on a
-   `chore/design-gap-<N>` branch — never inline base64.
+   `uat-<id>.png`) committed on a `chore/design-gap-<N>` branch and opened as a PR (the same
+   `references/issue-<N>/` path BA attachments use) — never inline base64.
 
 ### Step 3 — Sprint-level cross-cutting checks
 

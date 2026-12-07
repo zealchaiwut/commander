@@ -24,6 +24,10 @@ from home_service import _project_identity  # noqa: E402
 
 router = APIRouter(tags=["sidebar"])
 
+from routers.overview import router as _overview_router  # noqa: E402
+
+router.include_router(_overview_router)  # /api/overview/attention (#2494)
+
 _BASE_SPRINT_RE = re.compile(r"^sprint-(\d+)$")
 _ATTENTION_LABELS = {"needs-rework", "UAT"}
 

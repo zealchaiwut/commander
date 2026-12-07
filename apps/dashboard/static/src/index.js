@@ -246,3 +246,6 @@ globalThis.fetchBrainSearch = fetchBrainSearch;
 globalThis.fetchBrainPanels = fetchBrainPanels;
 globalThis.brainInit = brainInit;
 globalThis.brainSearch = brainSearch;
+
+import * as _overview from "./overview/needs-attention.js";
+globalThis.commanderOverview = _overview;

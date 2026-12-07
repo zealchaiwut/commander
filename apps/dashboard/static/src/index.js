@@ -175,6 +175,13 @@ globalThis.fetchFailures = fetchFailures;
 globalThis.failuresInit = failuresInit;
 globalThis.failuresCategoryChange = failuresCategoryChange;
 
+// Project header + Plan/Run/History/More navigation (issue #2493)
+import * as projNav from "./shell/nav.js";
+for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge", "refreshFailedBadge", "histFilterChange"]) {
+  root[k] = projNav[k];
+  globalThis[k] = projNav[k];
+}
+
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";
 root.fetchRunReasoning = fetchRunReasoning;

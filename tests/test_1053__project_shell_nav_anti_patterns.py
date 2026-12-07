@@ -239,32 +239,33 @@ class TestFocusOrderAndKeyboardAccess:
 
     def test_sprint_tab_precedes_issues_tab_in_dom(self):
         """Sprint tab must appear before Issues tab in document order."""
-        pos_sprint = HTML.find('id="stab-sprint-mgmt"')
+        pos_sprint = HTML.find('id="stab-plan"')
         pos_issues = HTML.find('id="stab-tickets"')
         assert pos_sprint != -1 and pos_issues != -1, (
             "stab-sprint-mgmt and stab-tickets elements must be present"
         )
         assert pos_sprint < pos_issues, (
-            "Sprint tab must precede Issues tab in DOM order for correct focus sequence"
+            "Plan tab must precede Issues entry in DOM order for correct focus sequence"
         )
 
     def test_issues_tab_precedes_manage_trigger_in_dom(self):
         """Issues tab must appear before Manage dropdown trigger in DOM order."""
         pos_issues = HTML.find('id="stab-tickets"')
-        pos_manage = HTML.find('id="stab-manage-trigger"')
+        pos_manage = HTML.find('id="stab-more-trigger"')
         assert pos_issues != -1 and pos_manage != -1, (
-            "stab-tickets and stab-manage-trigger elements must be present"
+            "stab-tickets and stab-more-trigger elements must be present"
         )
-        assert pos_issues < pos_manage, (
-            "Issues tab must precede Manage dropdown trigger in DOM order"
+        # #2493: Issues now lives inside the More menu, after its trigger.
+        assert pos_manage < pos_issues, (
+            "Issues entry must follow the More trigger it lives under"
         )
 
     def test_settings_tab_last_in_dom_order(self):
         """Settings tab must come after the Manage group."""
         pos_settings = HTML.find('id="stab-settings"')
-        pos_manage = HTML.find('id="stab-manage-trigger"')
+        pos_manage = HTML.find('id="stab-more-trigger"')
         assert pos_settings != -1 and pos_manage != -1, (
-            "stab-settings and stab-manage-trigger elements must be present"
+            "stab-settings and stab-more-trigger elements must be present"
         )
         assert pos_manage < pos_settings, (
             "Settings tab must come after Manage group in DOM focus order"
@@ -272,9 +273,9 @@ class TestFocusOrderAndKeyboardAccess:
 
     def test_dropdown_triggers_have_aria_haspopup(self):
         """Manage dropdown trigger must declare aria-haspopup."""
-        assert 'id="stab-manage-trigger"' in HTML
+        assert 'id="stab-more-trigger"' in HTML
         triggers = re.findall(
-            r'<button[^>]+id="stab-manage-trigger"[^>]*>', HTML
+            r'<button[^>]+id="stab-more-trigger"[^>]*>', HTML
         )
         for tag in triggers:
             assert "aria-haspopup" in tag, (
@@ -284,7 +285,7 @@ class TestFocusOrderAndKeyboardAccess:
     def test_dropdown_triggers_have_aria_expanded(self):
         """Manage dropdown trigger must declare aria-expanded."""
         triggers = re.findall(
-            r'<button[^>]+id="stab-manage-trigger"[^>]*>', HTML
+            r'<button[^>]+id="stab-more-trigger"[^>]*>', HTML
         )
         assert triggers, "No Manage trigger buttons found"
         for tag in triggers:
@@ -314,10 +315,10 @@ class TestFocusOrderAndKeyboardAccess:
         must all be <button> elements — automatically focusable
         and keyboard-activatable."""
         known_tab_ids = [
-            "stab-sprint-mgmt",
+            "stab-plan",
             "stab-tickets",
             "stab-settings",
-            "stab-manage-trigger",
+            "stab-more-trigger",
         ]
         for tid in known_tab_ids:
             # Find the opening tag for this element
@@ -541,9 +542,9 @@ class TestTabsFunctional:
         """onclick handlers on tab buttons must remain for keyboard Enter activation."""
         # Sprint tab must still have onclick=switchTab(...)
         sprint_btn_match = re.search(
-            r'<button[^>]+id="stab-sprint-mgmt"[^>]*>', HTML
+            r'<button[^>]+id="stab-plan"[^>]*>', HTML
         )
-        assert sprint_btn_match, "stab-sprint-mgmt button not found"
+        assert sprint_btn_match, "stab-plan button not found"
         assert "onclick" in sprint_btn_match.group(0), (
             "Sprint tab button must still have onclick handler"
         )

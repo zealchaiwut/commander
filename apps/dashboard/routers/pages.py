@@ -27,7 +27,6 @@ _HTML_NO_CACHE_HEADERS = {
 _VALID_PROJECT_TABS = {
     "sprint-mgmt", "tickets", "sprint-history",
     "notes", "settings", "global-settings", "roadmap",
-    "failures",
     "brain",
     "deploy",  # direct/deep-link support for the homepage deploy-status pill
     # "logs", "metrics", "status" removed in #2025 — kept as redirects below
@@ -113,6 +112,16 @@ async def projects_redirect(path: str):
         return RedirectResponse(url="/", status_code=301)
 
 
+# Failures tab removed (#2493): History filtered to failed tickets replaces it.
+_HISTORY_FAILED = "/project/{slug}/sprint-mgmt?view=history&filter=failed"
+
+
+@router.get("/project/{slug}/failures")
+async def project_slug_failures(slug: str):
+    """Legacy Failures tab URL → History view with the failed filter applied."""
+    return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
+
+
 # ── Slug-based project routes (/project/<slug>/...) ──────────────────────────
 
 @router.get("/project/{slug}")
@@ -124,7 +133,7 @@ async def project_slug_no_tab(slug: str):
 @router.get("/project/{slug}/analytics")
 async def project_slug_analytics(slug: str):
     """Retired standalone analytics page — redirect to Failures inbox."""
-    return RedirectResponse(url=f"/project/{slug}/failures", status_code=301)
+    return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=301)
 
 
 # ── Removed-tab redirects (issue #2025) ──────────────────────────────────────
@@ -134,19 +143,19 @@ async def project_slug_analytics(slug: str):
 @router.get("/project/{slug}/metrics")
 async def project_slug_metrics(slug: str):
     """Analytics tab removed (#2025) — redirect to Failures inbox."""
-    return RedirectResponse(url=f"/project/{slug}/failures", status_code=302)
+    return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
 
 
 @router.get("/project/{slug}/logs")
 async def project_slug_logs(slug: str):
     """Logs tab removed (#2025) — redirect to Failures inbox."""
-    return RedirectResponse(url=f"/project/{slug}/failures", status_code=302)
+    return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
 
 
 @router.get("/project/{slug}/status")
 async def project_slug_status(slug: str):
     """Status deep-link removed (#2025) — redirect to Failures inbox."""
-    return RedirectResponse(url=f"/project/{slug}/failures", status_code=302)
+    return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
 
 
 @router.get("/report")

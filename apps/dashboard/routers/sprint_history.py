@@ -41,6 +41,7 @@ class SprintHistoryPostSprintAgent(BaseModel):
     blockers: int = 0
     suggestions: int = 0
     nits: int = 0
+    design_gaps: int = 0
     follow_up_tickets: list[int] = []
 
 

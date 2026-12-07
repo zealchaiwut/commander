@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -101,6 +102,8 @@ class DispatchRun:
     error: Optional[str] = None  # runner-level crash message
     # Sub-status of the current step, e.g. "waiting for ICA slot" (#2486).
     step_status: Optional[str] = None
+    # Parsed reviewer output line (#2490); None until the reviewer reports one.
+    reviewer_findings: Optional[dict] = None
 
     def to_dict(self) -> dict:
         return {
@@ -113,6 +116,7 @@ class DispatchRun:
             "current_step": self.current_step,
             "failed_issue": self.failed_issue,
             "failed_step": self.failed_step,
+            "reviewer_findings": self.reviewer_findings,
             "outcomes": [o.to_dict() for o in self.outcomes],
             "started_at": self.started_at,
             "finished_at": self.finished_at,
@@ -464,7 +468,7 @@ def sprint_branch_instructions(step: str, sprint_branch: str) -> str:
     return ""
 
 
-def build_agent_env(step: str, issue: int) -> dict:
+def build_agent_env(step: str, issue: int, extra: Optional[dict] = None) -> dict:
     """Environment for a dispatched `claude -p` subprocess.
 
     Strips ANTHROPIC_API_KEY so the CLI authenticates via the Claude.ai
@@ -489,7 +493,92 @@ def build_agent_env(step: str, issue: int) -> dict:
     # unattributed and the Running view cannot show it.
     env["CLAUDE_AGENT_ROLE"] = step
     env["CLAUDE_AGENT_ISSUE"] = str(issue)
+    if extra:
+        env.update({k: str(v) for k, v in extra.items()})
     return env
+
+
+_REVIEWER_LINE_RE = re.compile(
+    r"Reviewer complete:\s*(\d+)\s+blockers?,\s*(\d+)\s+suggestions?,\s*"
+    r"(\d+)\s+nits?,\s*(\d+)\s+follow-up tickets? opened"
+    r"(?:,\s*(\d+)\s+design gaps?)?",
+    re.IGNORECASE,
+)
+
+
+def parse_reviewer_line(text: str) -> Optional[dict]:
+    """Parse the reviewer's ``Reviewer complete: ...`` line (issue #2490).
+
+    The ``, <G> design gaps`` suffix is optional (defaults to 0). Returns None
+    when no such line is present.
+    """
+    m = None
+    for m in _REVIEWER_LINE_RE.finditer(text or ""):
+        pass
+    if m is None:
+        return None
+    b, sg, n, f, g = m.groups()
+    return {
+        "blockers": int(b), "suggestions": int(sg), "nits": int(n),
+        "follow_ups": int(f), "design_gaps": int(g or 0),
+    }
+
+
+def reviewer_env(repo: Optional[str]) -> dict:
+    """Env for the wrap-up reviewer's visual gap review (issue #2490).
+
+    ``AGENT_BROWSER`` is always set (``1``/``0`` from
+    ``agent_browser_runner.is_available()``). ``UAT_BASE_URL`` and
+    ``UAT_DEPLOYED_SHA`` come from the project's uat deploy config; when UAT
+    cannot be resolved they are omitted so the reviewer records a SKIP.
+    """
+    from services.sprint_manager import agent_browser_runner
+
+    try:
+        available = bool(agent_browser_runner.is_available())
+    except Exception:
+        available = False
+    out = {"AGENT_BROWSER": "1" if available else "0"}
+    try:
+        out.update(_uat_deploy_info(repo))
+    except Exception:
+        pass
+    return out
+
+
+def _uat_deploy_info(repo: Optional[str]) -> dict:
+    """``UAT_BASE_URL`` / ``UAT_DEPLOYED_SHA`` from the deploy config's uat env."""
+    from services.sprint_manager import deploy_actions
+    from services.sprint_manager import settings_repo
+    from services.sprint_manager.deploy_config_schema import (
+        DEPLOY_CONFIG_KEY, merge_seed, port_value, seed_for,
+    )
+
+    if not repo:
+        return {}
+    name = repo.split("/")[-1]
+    stored = settings_repo.get_setting_scoped("project", DEPLOY_CONFIG_KEY, project=repo)
+    entry = deploy_actions.get_env_entry(merge_seed(seed_for(name), stored or {}), "uat")
+    if not entry or entry.get("host") != "local":
+        return {}
+    info: dict = {}
+    port = port_value("uat", entry.get("port"))
+    if port:
+        info["UAT_BASE_URL"] = f"http://localhost:{port}"
+    workdir = entry.get("working_dir")
+    if not workdir:
+        base = Path.home() / "dev" / name
+        shared = entry.get("shared_working_dir") or "uat"
+        workdir = str(base / shared)
+    if Path(workdir).is_dir():
+        res = subprocess.run(
+            deploy_actions.build_head_sha_command(),
+            capture_output=True, text=True, cwd=workdir, timeout=10,
+        )
+        sha = res.stdout.strip()
+        if res.returncode == 0 and sha:
+            info["UAT_DEPLOYED_SHA"] = sha
+    return info
 
 
 # Text an agent emits when it did not actually do the work. `claude -p` exits 0
@@ -548,7 +637,12 @@ def judge_agent_result(returncode: int, stdout: str, stderr: str) -> tuple[bool,
     if envelope.get("subtype") and envelope.get("subtype") != "success":
         return False, f"agent subtype {envelope.get('subtype')!r}: {tail}"
 
-    return True, str(envelope.get("result", ""))[:2000]
+    result_text = str(envelope.get("result", ""))
+    detail = result_text[:2000]
+    # The reviewer's summary line is the last line; keep it past truncation (#2490).
+    if "Reviewer complete:" in result_text and "Reviewer complete:" not in detail:
+        detail += "\n" + result_text[result_text.rfind("Reviewer complete:"):][:300]
+    return True, detail
 
 
 def default_spawn(
@@ -594,6 +688,7 @@ def _spawn_agent(
     prompt: Optional[str] = None,
     model: Optional[str] = None,
     timeout: int = DEFAULT_AGENT_TIMEOUT,
+    extra_env: Optional[dict] = None,
 ) -> tuple[bool, str]:
     """Spawn a Claude Code agent for one step. The privileged call lives here.
 
@@ -613,7 +708,7 @@ def _spawn_agent(
     model = agent_model(model or DEFAULT_MODEL)
     prompt = prompt.rstrip() + "\n\n" + AGENT_PREAMBLE.format(baseline_note=baseline_note)
 
-    env = build_agent_env(step, issue)
+    env = build_agent_env(step, issue, extra_env)
 
     # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
     # tell them apart (#2415).
@@ -929,6 +1024,9 @@ def build_wrapup_prompt(step: str, run: DispatchRun) -> str:
             "merged ticket diffs vs their specs, post a structured review comment "
             "on the sprint summary (or open follow-up tickets for non-blockers), "
             "then exit. Do not open the sprint→develop PR — dispatch owns that.\n"
+            "UAT_BASE_URL, UAT_DEPLOYED_SHA and AGENT_BROWSER are set in your "
+            "environment for the visual gap review (Step 2.5); when AGENT_BROWSER "
+            "is 0 or UAT is behind the sprint, record SKIP with the reason.\n"
         )
     if step == "documentor":
         return (
@@ -1187,14 +1285,20 @@ def _execute_run_inner(
             save_run(run, repo_root)
 
             step_cwd = config.worktree_for(step) if config else cwd
+            spawn_kwargs = {}
+            if step == "reviewer":
+                spawn_kwargs["extra_env"] = reviewer_env(run.repo)
             ok, detail = spawn(
                 step, 0, run.repo,
                 cwd=step_cwd,
                 baseline_note=baseline_note,
                 prompt=build_wrapup_prompt(step, run),
                 model=_wrapup_model(step, config),
+                **spawn_kwargs,
             )
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
+            if ok and step == "reviewer":
+                run.reviewer_findings = parse_reviewer_line(detail)
 
             if not ok and stop_requested(run.run_id, repo_root):
                 run.status = "stopped"

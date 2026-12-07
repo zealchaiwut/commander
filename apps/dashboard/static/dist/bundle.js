@@ -7217,8 +7217,8 @@ ${listing}`
     } else {
       const statsLine = _smgmtAncestorStatsLine(outcome);
       const statsHtml = statsLine ? `<div class="slp-ancestor-stats">${escHtml(statsLine)}</div>` : "";
-      const listHtml = (outcome.issues || []).length > 0 ? _smgmtAncestorTicketsHtml(label, outcome, rerunInto) : '<div class="slp-no-tickets">No per-ticket records found.</div>';
-      ticketsHtml = statsHtml + listHtml;
+      const listHtml2 = (outcome.issues || []).length > 0 ? _smgmtAncestorTicketsHtml(label, outcome, rerunInto) : '<div class="slp-no-tickets">No per-ticket records found.</div>';
+      ticketsHtml = statsHtml + listHtml2;
     }
     const actionsHtml = mergeState === "needs_merge" ? `<div class="slp-ancestor-actions">
           <button class="smgmt-finish-btn sc-merge-link"
@@ -8145,6 +8145,135 @@ ${listing}`
     });
   }
 
+  // apps/dashboard/static/src/overview/needs-attention.js
+  var needs_attention_exports = {};
+  __export(needs_attention_exports, {
+    KIND_LABEL: () => KIND_LABEL,
+    KIND_ORDER: () => KIND_ORDER,
+    esc: () => esc,
+    groupRows: () => groupRows,
+    listHtml: () => listHtml,
+    loadAttention: () => loadAttention,
+    loadUsage: () => loadUsage,
+    mount: () => mount,
+    orderRows: () => orderRows,
+    rowHref: () => rowHref,
+    rowHtml: () => rowHtml,
+    usageChipsHtml: () => usageChipsHtml
+  });
+  var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
+  var KIND_LABEL = {
+    failed: "Failed",
+    ready_to_merge: "Ready to merge",
+    uat_waiting: "UAT waiting",
+    not_ready: "Not ready"
+  };
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  function orderRows(rows) {
+    const rank = (k) => {
+      const i = KIND_ORDER.indexOf(k);
+      return i < 0 ? KIND_ORDER.length : i;
+    };
+    return (Array.isArray(rows) ? rows : []).slice().sort((a, b) => rank(a.kind) - rank(b.kind) || String(a.project).localeCompare(String(b.project)) || String(a.sprint || "").localeCompare(String(b.sprint || ""), void 0, { numeric: true }) || (a.ticket || 0) - (b.ticket || 0));
+  }
+  function groupRows(rows) {
+    const ordered = orderRows(rows);
+    return KIND_ORDER.map((kind) => ({ kind, label: KIND_LABEL[kind], rows: ordered.filter((r) => r.kind === kind) })).filter((g) => g.rows.length);
+  }
+  function rowHref(row) {
+    return row && row.href || "#";
+  }
+  function actionHtml(a, rowId) {
+    if (a.href) {
+      return '<a class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
+    }
+    return '<button type="button" class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
+  }
+  function rowHtml(row) {
+    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-id="' + esc(row.id) + '"><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-proj">' + esc(row.project) + '</span><span class="ov-what">' + esc(what) + '</span></a><span class="ov-actions">' + (row.actions || []).map((a) => actionHtml(a, row.id)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+  }
+  function listHtml(rows) {
+    const groups = groupRows(rows);
+    if (!groups.length) {
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention.</p>';
+    }
+    return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml).join("") + "</ul>").join("");
+  }
+  function usageChipsHtml(summary) {
+    const prov = summary && summary.providers || {};
+    const names = Object.keys(prov);
+    if (!names.length)
+      return '<span class="ov-chip-empty" data-ref="overview.usage-empty">No usage data</span>';
+    return names.map((n) => {
+      const d = prov[n] || {};
+      const pct = d.pct != null ? " " + Math.round(d.pct) + "%" : "";
+      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '">' + esc(n) + " " + esc(Number(d.total || 0).toLocaleString()) + pct + "</span>";
+    }).join("");
+  }
+  async function _json(url, init) {
+    const r = await fetch(url, init);
+    if (!r.ok)
+      throw new Error(url + " \u2192 " + r.status);
+    return r.json();
+  }
+  async function loadAttention(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    const data = await (fetcher || _json)("/api/overview/attention");
+    host.innerHTML = listHtml(data.rows);
+    return data;
+  }
+  async function loadUsage(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.usage"]');
+    if (!host)
+      return;
+    try {
+      host.innerHTML = usageChipsHtml(await (fetcher || _json)("/api/usage/summary?window=today"));
+    } catch (_) {
+      host.innerHTML = usageChipsHtml(null);
+    }
+  }
+  function mount(root2) {
+    const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    host.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest && ev.target.closest('button[data-action="retry"]');
+      if (!btn)
+        return;
+      const li = btn.closest("li");
+      const err = li.querySelector(".ov-err");
+      const id = btn.getAttribute("data-row");
+      const data = await _json("/api/overview/attention").catch(() => null);
+      const row = data && data.rows.find((r) => r.id === id);
+      const act = row && row.actions.find((a) => a.type === "retry");
+      if (!act) {
+        err.textContent = "Row is no longer available.";
+        err.hidden = false;
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const r = await fetch(act.url, {
+          method: act.method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(act.body)
+        });
+        if (!r.ok)
+          throw new Error(await r.text() || "HTTP " + r.status);
+        await loadAttention(root2);
+      } catch (e) {
+        err.textContent = "Retry failed: " + (e && e.message ? e.message : e);
+        err.hidden = false;
+        btn.disabled = false;
+      }
+    });
+    loadUsage(root2);
+    return loadAttention(root2).catch((e) => {
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
+    });
+  }
+
   // apps/dashboard/static/src/index.js
   var root = typeof window !== "undefined" ? window : globalThis;
   root.colorizeLogLine = colorizeLogLine2;
@@ -8261,5 +8390,6 @@ ${listing}`
   globalThis.fetchBrainPanels = fetchBrainPanels;
   globalThis.brainInit = brainInit2;
   globalThis.brainSearch = brainSearch;
+  globalThis.commanderOverview = needs_attention_exports;
 })();
 //# sourceMappingURL=bundle.js.map

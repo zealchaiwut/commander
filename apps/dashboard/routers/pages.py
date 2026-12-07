@@ -77,7 +77,7 @@ def _serve_html(path: Path) -> HTMLResponse:
 @router.get("/")
 async def root(request: Request):
     _slog.event("route.entry", project="dashboard", request_id=request.state.request_id, route="/", method="GET")
-    return _serve_html(_STATIC_DIR / "home.html")
+    return _serve_html(_STATIC_DIR / "overview.html")
 
 
 @router.get("/brief")

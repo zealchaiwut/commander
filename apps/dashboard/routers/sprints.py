@@ -354,7 +354,10 @@ def get_run_idle(project: str):
     from .brief_service import _build_up_next  # noqa: PLC0415
 
     repo = resolve_project_repo(project)
-    runs = [r for r in list_dispatch_runs(_commander_repo_root(), statuses=None, repo=repo)
+    runs = [r for r in list_dispatch_runs(
+                _commander_repo_root(),
+                statuses={"queued", "running", "paused", "done", "failed", "stopped"},
+                repo=repo)
             if r.get("started_at")]
     last = max(runs, key=lambda r: r["started_at"]) if runs else None
     up = _build_up_next(db, repo, repo.split("/")[-1])

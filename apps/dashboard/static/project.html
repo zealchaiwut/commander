@@ -9754,10 +9754,13 @@
             <p class="smgmt-running-empty-title">No sprint is running</p>
             <p class="smgmt-running-empty-sub">Start a sprint from the Board to watch it live here.</p>
           </div>
+          <div id="run-idle-mount" aria-live="polite"></div>
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
           <div class="run-shell" id="smgmt-run-shell" hidden>
             <div id="run-header-mount" aria-live="polite"></div>
             <div id="run-tickets-mount"></div>
+            <div id="run-log-mount"></div>
+            <div id="run-events-mount"></div>
             <div id="smgmt-run-head" aria-live="polite"></div>
             <!-- Orchestrator log panel (issue #1106) -->
             <div class="orch-panel" id="smgmt-orch-panel" role="region" aria-label="Orchestrator log"></div>
@@ -15429,8 +15432,12 @@ function _smgmtRunningViewUpdate(label, live) {
     shellEl.classList.toggle('linger', isLinger);
   }
   if (!showShell) {
+    if (typeof runIdleUpdate === 'function') runIdleUpdate(repo);
     return;
   }
+  const idleM = document.getElementById('run-idle-mount');
+  if (idleM && idleM.firstChild) idleM.innerHTML = '';
+  if (typeof runLogEventsUpdate === 'function') runLogEventsUpdate(snap);
   if (typeof runHeaderUpdate === 'function') runHeaderUpdate(snap);
   if (typeof runTicketsUpdate === 'function') runTicketsUpdate(snap);
   _smgmtRunHeadUpdate(primary, snap, isLinger);

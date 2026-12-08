@@ -191,6 +191,11 @@ import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
 globalThis.runTicketsUpdate = runTicketsUpdate;
 globalThis.runTicketsInit = runTicketsInit;
 runTicketsInit();
+import { runLogEventsUpdate, runLogEventsStop, runIdleUpdate, runLogEventsInit } from "./run/run-log-events.js";
+globalThis.runLogEventsUpdate = runLogEventsUpdate;
+globalThis.runLogEventsStop = runLogEventsStop;
+globalThis.runIdleUpdate = runIdleUpdate;
+runLogEventsInit();
 
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";

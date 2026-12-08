@@ -445,6 +445,67 @@ def _overnight_retries(run_id: str, repo_root: Path) -> int:
     return best
 
 
+def run_events(run_id: str, repo_root: Path) -> Optional[list[dict]]:
+    """Chronological event list for the Run view timeline (#2502).
+
+    Derived from existing records only: the run file (dispatcher, failed step
+    outcomes, runner error) and the overnight babysitter file that owns the run.
+    A run that is not the first in its babysitter's ``dispatch_run_ids`` was
+    started by a reset, so that run's ``started_at`` is the reset time.
+    Returns None for an unknown run.
+    """
+    data = load_run(run_id, repo_root)
+    if data is None:
+        return None
+    events: list[dict] = []
+    started = data.get("started_at") or ""
+    events.append({
+        "type": "dispatched", "at": started,
+        "dispatcher": data.get("started_by") or "unknown",
+        "message": "",
+    })
+    roots = {runtime_dir(repo_root), runtime_dir(_COMMANDER_ROOT)}
+    seen: set[str] = set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for f in sorted(root.glob("overnight-*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            ids = (d.get("dispatch_run_ids") or []) if isinstance(d, dict) else []
+            key = str(d.get("overnight_id") or f.name) if isinstance(d, dict) else f.name
+            if run_id in ids and key not in seen:
+                seen.add(key)
+                idx = ids.index(run_id)
+                if idx > 0:
+                    prev = load_run(ids[idx - 1], repo_root) or {}
+                    issue = prev.get("failed_issue")
+                    events.append({
+                        "type": "babysitter_reset", "at": started,
+                        "dispatcher": "",
+                        "message": (f"Reset #{issue} after failure (retry {idx})"
+                                    if issue is not None else f"Retry {idx}"),
+                    })
+    for o in data.get("outcomes") or []:
+        if not o.get("ok"):
+            events.append({
+                "type": "failure", "at": o.get("finished_at") or "",
+                "dispatcher": "",
+                "message": f"#{o.get('issue')} {o.get('step')}: {(o.get('detail') or '').strip()}".strip(),
+            })
+    if data.get("error"):
+        events.append({
+            "type": "failure", "at": data.get("finished_at") or "",
+            "dispatcher": "", "message": str(data["error"]).strip(),
+        })
+    # Stable sort: chronological; equal/blank timestamps keep insertion order
+    # (dispatched first, so it always leads).
+    events.sort(key=lambda e: e["at"] or "")
+    return events
+
+
 def stop_requested(run_id: str, repo_root: Path) -> bool:
     return stop_flag_path(run_id, repo_root).exists()
 

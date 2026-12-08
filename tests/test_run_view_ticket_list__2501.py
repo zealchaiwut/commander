@@ -13,7 +13,7 @@ from services.sprint_manager import dispatch_runner as dr  # noqa: E402
 
 def _save(tmp_path, **kw):
     run = dr.DispatchRun(run_id="r1", sprint_label="sprint-77", tickets=[1, 2, 3],
-                         status="running", repo="o/r", **kw)
+                         repo="o/r", **{"status": "running", **kw})
     dr.save_run(run, tmp_path)
     return run
 

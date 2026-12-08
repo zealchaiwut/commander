@@ -356,7 +356,7 @@ def get_run_idle(project: str):
     repo = resolve_project_repo(project)
     runs = [r for r in list_dispatch_runs(
                 _commander_repo_root(),
-                statuses={"queued", "running", "paused", "done", "failed", "stopped"},
+                statuses={"queued", "running", "paused", "done", "failed", "stopped", "interrupted"},
                 repo=repo)
             if r.get("started_at")]
     last = max(runs, key=lambda r: r["started_at"]) if runs else None

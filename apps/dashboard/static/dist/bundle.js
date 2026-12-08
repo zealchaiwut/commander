@@ -2040,7 +2040,10 @@ Replace the existing draft (${data.existing_label})?`
   var _histLedgerCacheAt = 0;
   var _HIST_LEDGER_TTL_MS = 3e5;
   var _histLedgerInflight = null;
-  var _histShowClosed = false;
+  var _histShowClosed = true;
+  var _histStatusFilter = "all";
+  var _histSearchText = "";
+  var _histTidyOpen = false;
   function _histResetLedgerCache() {
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
@@ -3029,7 +3032,6 @@ Replace the existing draft (${data.existing_label})?`
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-child-body">
         ${isLineageParent ? _histPartialChildrenHtml(s) : ""}
-        ${_histLooseEndBandHtml(s)}
         ${_histWhatListHtml(s, group)}
         ${_histCardOutcomeHtml(s, group)}
       </div>` : "";
@@ -3045,54 +3047,6 @@ Replace the existing draft (${data.existing_label})?`
     </div>
     ${body}
   </div>`;
-  }
-  function _histLooseEndBandHtml(s) {
-    const r = s.reconciliation;
-    if (r && Array.isArray(r.checks)) {
-      const prCheck = r.checks.find((c) => !c.ok && c.name === "sprint_pr");
-      if (prCheck) {
-        const looseN = r.checks.filter((c) => !c.ok).length || 1;
-        const prNum = s.pr_number;
-        const prUrl = _histPrUrl(s);
-        const prRef = prNum ? `#${prNum}` : "PR";
-        const msg = `${looseN} loose end \u2014 Sprint PR ${prRef} is not yet merged`;
-        const cta = prUrl ? `<a class="hist-band-cta" href="${escHtml(prUrl)}" target="_blank" rel="noopener"
-            onclick="event.stopPropagation()">Merge PR</a>` : "";
-        return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        ${cta}
-      </div>`;
-      }
-      const staleCheck = r.checks.find((c) => !c.ok && c.name === "stale_labels");
-      if (staleCheck) {
-        const offenders = Array.isArray(staleCheck.tickets) ? staleCheck.tickets : [];
-        const looseN = r.checks.filter((c) => !c.ok).length || 1;
-        const offenderCount = offenders.length;
-        const labelParts = offenderCount ? offenders.map((o) => "#" + o.issue + " " + (o.labels || []).join(", ")).join(" \xB7 ") : staleCheck.detail || "Clear stale status labels";
-        const msg = offenderCount ? looseN + " loose end \u2014 " + offenderCount + " stale status labels to clear: " + labelParts : looseN + " loose end \u2014 " + labelParts;
-        const lbl = escHtml(s.label || "");
-        return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        <button type="button" class="hist-band-cta hist-band-cta--clear"
-          onclick="event.stopPropagation();_histClearStaleLabels('${lbl}')">Clear labels</button>
-      </div>`;
-      }
-    }
-    const g = _histStaleBySprint[s.label];
-    if (g && g.count) {
-      const n = g.count;
-      const word = n === 1 ? "stale branch" : "stale branches";
-      const lbl = escHtml(s.label || "");
-      return `<div class="hist-loose-end-band">
-      <i class="ti ti-git-branch"></i>
-      <span class="hist-band-msg">${n} ${word}</span>
-      <button type="button" class="hist-band-cta"
-        onclick="event.stopPropagation();_histCleanupStale('${lbl}')">Clean up</button>
-    </div>`;
-    }
-    return "";
   }
   function _histWhatListHtml(s, group) {
     if (_histIsLocked(s.lifecycle_state))
@@ -3298,7 +3252,6 @@ Replace the existing draft (${data.existing_label})?`
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-card-body">
-      ${_histLooseEndBandHtml(s)}
       ${_histWhatListHtml(s)}
       ${_histCardOutcomeHtml(s, null)}
       ${_histDetailsHtml(s)}
@@ -3564,7 +3517,7 @@ Replace the existing draft (${data.existing_label})?`
   }
   function _histToolbarHtml() {
     const note = _histShowClosed ? `<span class="hist-toolbar-note"><i class="ti ti-history"></i> Full archive \u2014 older sprint groups collapse into numbered folds; click to expand.</span>` : `<span class="hist-toolbar-note"><i class="ti ti-inbox"></i> Action inbox \u2014 sprints needing Complete, Re-run, or Bulk complete. Lineage groups stay together (e.g. Sprint 98 with 98.1).</span>`;
-    const signOffBtn = _histShowClosed ? "" : `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn" onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox"><i class="ti ti-circle-check"></i> Sign off all ready</button>`;
+    const signOffBtn = `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn" onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox"><i class="ti ti-circle-check"></i> Sign off all ready</button>`;
     return `<div class="hist-toolbar">${note}${signOffBtn}</div>`;
   }
   async function _histScanStale2() {
@@ -3676,6 +3629,87 @@ Replace the existing draft (${data.existing_label})?`
     } catch (_) {
     }
   }
+  var _HIST_STATUS_CHIPS = [
+    ["all", "All"],
+    ["failed", "Failed tickets"],
+    ["partial", "Partial"],
+    ["ready", "Ready to merge"],
+    ["uat", "Waiting UAT"],
+    ["done", "Done"]
+  ];
+  function _histSprintMatchesStatus(s, key) {
+    if (key === "all")
+      return true;
+    const st = (s && s.lifecycle_state || "").toLowerCase();
+    if (key === "failed") {
+      return _histSprintFailed(s) || Array.isArray(s.failed_tickets) && s.failed_tickets.length > 0;
+    }
+    if (key === "partial")
+      return st === "partial_finished";
+    if (key === "ready")
+      return st === "ready_to_merge";
+    if (key === "uat")
+      return st === "waiting_uat" || st === "uat";
+    if (key === "done")
+      return st === "completed" || st === "finished";
+    return true;
+  }
+  function _histSprintMatchesText(s, text) {
+    const q = (text || "").trim().toLowerCase();
+    if (!q)
+      return true;
+    const hay = [s.label, sprintLabelDisplay(s.label || "")];
+    for (const i of Array.isArray(s.issues) ? s.issues : []) {
+      hay.push("#" + (i.number != null ? i.number : i.issue), i.title);
+    }
+    return hay.some((h) => h != null && String(h).toLowerCase().includes(q));
+  }
+  function _histFilterGroups(groups, status, text) {
+    return groups.filter(
+      (g) => _histGroupMembers(g).some(
+        (s) => s && _histSprintMatchesStatus(s, status) && _histSprintMatchesText(s, text)
+      )
+    );
+  }
+  function _histChipCount(sprints, key) {
+    return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
+  }
+  function _histRenderFilters(sprints) {
+    const box = document.getElementById("hist-status-chips");
+    if (!box)
+      return;
+    box.innerHTML = _HIST_STATUS_CHIPS.map(([key, label]) => {
+      const on = key === _histStatusFilter;
+      return `<button type="button" class="btn-ghost hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} ${_histChipCount(sprints, key)}</button>`;
+    }).join("");
+  }
+  function _histSetStatusFilter(key) {
+    _histStatusFilter = key;
+    _histRenderLedger(_histLedgerData);
+  }
+  function _histSearchChange(value) {
+    _histSearchText = value || "";
+    _histRenderLedger(_histLedgerData);
+  }
+  function _histToggleTidy() {
+    _histTidyOpen = !_histTidyOpen;
+    _histRenderLedger(_histLedgerData);
+  }
+  function _histTidyHtml(sprints) {
+    const items = sprints.map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
+    const total = items.reduce((a, x) => a + x.n, 0);
+    if (!total)
+      return "";
+    const list = _histTidyOpen ? `<ul class="hist-tidy-list">${items.map(({ s, n }) => {
+      const lbl = escHtml(s.label || "");
+      const clear = (s.reconciliation?.checks || []).some(
+        (c) => !c.ok && c.name === "stale_labels"
+      ) ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>` : "";
+      const clean = (_histStaleBySprint[s.label] || {}).count ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>` : "";
+      return `<li>${escHtml(sprintLabelDisplay(s.label || ""))} \u2014 ${n} to tidy${clear}${clean}</li>`;
+    }).join("")}</ul>` : "";
+    return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">\u26A0 ${total} to tidy</button>${list}</div>`;
+  }
   function _histRenderLedger(sprints) {
     const el = document.getElementById("hist-ledger");
     if (!el)
@@ -3688,16 +3722,17 @@ Replace the existing draft (${data.existing_label})?`
     </div>`;
       return;
     }
+    _histRenderFilters(sprints);
     let groups = _histGroupSprints(sprints);
-    if (!_histShowClosed) {
+    if (!_histShowClosed)
       groups = groups.filter(_histGroupHasActionable);
-      if (!groups.length) {
-        el.innerHTML = `<div class="hist-ledger-empty" role="status">
+    groups = _histFilterGroups(groups, _histStatusFilter, _histSearchText);
+    if (!groups.length) {
+      el.innerHTML = _histTidyHtml(sprints) + `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
-        <span>Inbox clear \u2014 no sprints need action. Toggle Show completed for the archive.</span>
+        <span>No sprints match the current filter.</span>
       </div>`;
-        return;
-      }
+      return;
     }
     if (!_histDidAutoExpand && groups.length) {
       _histAutoExpandRecent(groups);
@@ -3710,7 +3745,7 @@ Replace the existing draft (${data.existing_label})?`
       const { recent, folds } = _histPartitionGroups(groups, _histFoldSize);
       bodyHtml = recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
     }
-    el.innerHTML = _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+    el.innerHTML = _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml;
   }
   function _histPrefetchLedger(repo) {
     if (!repo)
@@ -3871,10 +3906,6 @@ Replace the existing draft (${data.existing_label})?`
     });
   }
   async function _histBulkSignOff() {
-    if (_histShowClosed) {
-      alert("Switch to the action inbox first (toggle off Show completed).");
-      return;
-    }
     const targets = _histBulkSignOffTargets(_histLedgerData);
     if (!targets.length) {
       alert("No ready-to-merge sprints in the inbox.");
@@ -8108,6 +8139,9 @@ ${listing}`
   globalThis._histToggleMetrics = _histToggleMetrics;
   globalThis._histResetLedgerCache = _histResetLedgerCache;
   globalThis._histToggleShowClosed = _histToggleShowClosed;
+  globalThis._histSetStatusFilter = _histSetStatusFilter;
+  globalThis._histSearchChange = _histSearchChange;
+  globalThis._histToggleTidy = _histToggleTidy;
   globalThis._histForceRefresh = _histForceRefresh;
   globalThis._histSetTtlMin = _histSetTtlMin;
   globalThis._histBulkSignOff = _histBulkSignOff;

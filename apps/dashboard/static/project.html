@@ -2296,6 +2296,11 @@
     .recon-failed-item i { color: var(--amber); }
 
     /* Loose-end amber band: one per failing recon check + stale branches (#1041, #1154) */
+    .hist-status-chips { display:inline-flex; flex-wrap:wrap; gap:6px; }
+    .hist-status-chip.on { background:#18181B; color:#fff; border-color:#18181B; }
+    .hist-search { height:28px; width:200px; border:1px solid #D4D4D8; border-radius:6px; padding:0 10px; font:12px Inter,sans-serif; }
+    .hist-tidy-chip { background:#FEF3C7; color:#92400E; border:0; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
+    .hist-tidy-list { margin:6px 0 10px; padding-left:18px; font-size:12px; }
     .hist-loose-end-band {
       display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
       margin: 0; padding: 8px 12px;
@@ -9786,19 +9791,15 @@
           <!-- The legacy Sprint Summaries pane was removed — each ledger card
                carries its own Summary link pill now. -->
           <!-- Sprints-table CSV export/import (PRD→UAT data sync for testing) -->
-          <div class="hist-filter-row">
-            <label class="fbox-cat-label" for="hist-filter-select">Show</label>
-            <select id="hist-filter-select" class="fbox-cat-select" data-ref="history.filter"
-                    aria-label="Filter history" onchange="histFilterChange(this.value)">
-              <option value="">All tickets</option>
-              <option value="failed">Failed tickets</option>
-            </select>
+          <div class="hist-filter-row" data-ref="history.filters">
+            <span id="hist-status-chips" class="hist-status-chips"></span>
+            <label class="hist-search-label"><span class="sr-only" style="position:absolute;left:-9999px">Search sprints and tickets</span>
+              <input type="search" id="hist-search-input" class="hist-search" data-ref="history.search"
+                     placeholder="Search sprint or #ticket…" oninput="_histSearchChange(this.value)"></label>
           </div>
           <div class="hist-csv-toolbar">
             <button type="button" class="btn-ghost" id="hist-refresh-btn" onclick="_histForceRefresh()" title="Reload sprint history now (clears cache)">
               <i class="ti ti-refresh"></i> Refresh all</button>
-            <button type="button" class="btn-ghost" id="hist-show-closed-btn" onclick="_histToggleShowClosed()" title="Load the full closed-sprint history">
-              <i class="ti ti-history"></i> Show completed</button>
             <span style="flex:1"></span>
             <button type="button" class="btn-ghost" onclick="_histCsvExport()" title="Download this project's sprints table as CSV">
               <i class="ti ti-download"></i> Export CSV</button>

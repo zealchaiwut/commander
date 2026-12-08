@@ -21,6 +21,7 @@
 import { renderProgressActivity } from "../progress-activity.js";
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
+import { planBacklogRender, planBacklogInit } from "./plan-backlog.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
 let _smgmtResolvedAncestors = new Set();
@@ -552,6 +553,8 @@ export function _smgmtRender(data) {
 
   // Always render the backlog pane regardless of sprint count
   _smgmtRenderBacklog(unassigned);
+  planBacklogInit();
+  planBacklogRender(unassigned);
 
   if (order.length === 0 && sprints.length === 0) {
     listEl.innerHTML =

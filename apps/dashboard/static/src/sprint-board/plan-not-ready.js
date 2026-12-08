@@ -85,7 +85,7 @@ function _ticketRowHtml(t) {
   const size = t.size
     ? `<span class="plan-chip plan-chip--size" data-chip="size">${_esc(t.size)}</span>`
     : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
-  return `<div class="plan-ticket-row"><span class="mono plan-ticket-num">#${_esc(t.number)}</span>` +
+  return `<div class="plan-ticket-row" data-issue="${_esc(t.number)}"><span class="mono plan-ticket-num">#${_esc(t.number)}</span>` +
     `<span class="plan-ticket-title">${_esc(t.title)}</span>${ac}${size}</div>`;
 }
 

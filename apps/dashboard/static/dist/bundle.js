@@ -5498,7 +5498,7 @@ ${listing}`
   function _ticketRowHtml(t) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
     const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size">${_esc2(t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
-    return `<div class="plan-ticket-row"><span class="mono plan-ticket-num">#${_esc2(t.number)}</span><span class="plan-ticket-title">${_esc2(t.title)}</span>${ac}${size}</div>`;
+    return `<div class="plan-ticket-row" data-issue="${_esc2(t.number)}"><span class="mono plan-ticket-num">#${_esc2(t.number)}</span><span class="plan-ticket-title">${_esc2(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
     const { display, pf, busy, error, budgetMinutes, sizeMinutes } = opts;
@@ -5601,6 +5601,220 @@ ${listing}`
         return;
       if (typeof globalThis.smgmtRunSprint === "function")
         globalThis.smgmtRunSprint(btn.dataset.label);
+    });
+  }
+
+  // apps/dashboard/static/src/sprint-board/plan-backlog.js
+  var _esc3 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
+  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "Needs AC", sit: "SIT" };
+  var _labelNames = (t) => (t.labels || []).map((l) => typeof l === "string" ? l : l && l.name || "");
+  function planTicketHasAc(t) {
+    const body = (t && t.body || "").trim();
+    return /^#{1,6}\s+(acceptance\s+criteria|acceptance)\b/im.test(body);
+  }
+  function planTicketIsSit(t) {
+    return _labelNames(t).some((n) => n.toLowerCase() === "sit");
+  }
+  function planTicketSize(t) {
+    for (const n of _labelNames(t)) {
+      const m = /^size-(S|M|L|XL)$/i.exec(n);
+      if (m)
+        return m[1].toUpperCase();
+    }
+    return null;
+  }
+  function planFilterTickets(tickets, search, filter) {
+    const q = String(search || "").trim().toLowerCase().replace(/^#/, "");
+    return (tickets || []).filter((t) => {
+      if (q && !(String(t.title || "").toLowerCase().includes(q) || String(t.number).includes(q))) {
+        return false;
+      }
+      if (filter === "ready")
+        return planTicketHasAc(t);
+      if (filter === "needs-ac")
+        return !planTicketHasAc(t);
+      if (filter === "sit")
+        return planTicketIsSit(t);
+      return true;
+    });
+  }
+  function planBacklogRowHtml(t) {
+    const size = planTicketSize(t);
+    const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
+    const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
+    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc3(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc3(t.number)}</span> <span class="plan-bl-title">${_esc3(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
+  }
+  function planBacklogListHtml(tickets, search, filter) {
+    const shown = planFilterTickets(tickets, search, filter);
+    if (!shown.length) {
+      const msg = (tickets || []).length ? "No tickets match your search." : "No backlog tickets.";
+      return `<div class="plan-bl-empty" data-ref-role="empty">${msg}</div>`;
+    }
+    return shown.map(planBacklogRowHtml).join("");
+  }
+  function planBacklogPanelHtml(state) {
+    const chips = PLAN_BACKLOG_FILTERS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
+    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc3(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div></div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter)}</div></aside>`;
+  }
+  function planDropTarget(unit, y) {
+    if (!unit)
+      return null;
+    const isDraft = unit.querySelector(
+      '[data-ref="plan.sprint-row-ready"], [data-ref="plan.sprint-not-ready"]'
+    );
+    if (!isDraft)
+      return null;
+    const card = unit.querySelector("[data-label]");
+    const label = card && card.dataset.label;
+    if (!label)
+      return null;
+    const rows = Array.from(unit.querySelectorAll(".plan-ticket-row[data-issue]"));
+    let index = rows.length;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) {
+        index = i;
+        break;
+      }
+    }
+    return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
+  }
+  async function _post(f, url, body) {
+    const res = await f(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      let detail = "";
+      try {
+        detail = (await res.json()).detail || "";
+      } catch (_) {
+      }
+      throw new Error(detail || `HTTP ${res.status}`);
+    }
+  }
+  async function planDropTicket({ issue, label, index, existing, repo, fetch: f = globalThis.fetch }) {
+    try {
+      await _post(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+    } catch (e) {
+      return { ok: false, error: `Could not add #${issue} to ${label}: ${e.message}` };
+    }
+    const base = (existing || []).filter((n) => n !== issue);
+    if (index < base.length) {
+      const order = [...base.slice(0, index), issue, ...base.slice(index)];
+      try {
+        await _post(
+          f,
+          `/api/sprints/${encodeURIComponent(label)}/tickets/reorder`,
+          { issue_numbers: order, project: repo }
+        );
+      } catch (e) {
+        try {
+          await _post(f, "/api/sprint-planning/assign", { issue, sprint: null });
+        } catch (_) {
+        }
+        return { ok: false, error: `Could not reorder #${issue} in ${label}: ${e.message}` };
+      }
+    }
+    return { ok: true };
+  }
+  var _state = { tickets: [], search: "", filter: "all" };
+  function _mount() {
+    return typeof document !== "undefined" ? document.getElementById("plan-backlog-mount") : null;
+  }
+  function _refreshList() {
+    const m = _mount();
+    if (!m)
+      return;
+    const list = m.querySelector('[data-role="list"]');
+    if (list)
+      list.innerHTML = planBacklogListHtml(_state.tickets, _state.search, _state.filter);
+    const count = m.querySelector('[data-role="count"]');
+    if (count)
+      count.textContent = String(_state.tickets.length);
+    m.querySelectorAll("[data-filter]").forEach((b) => {
+      const on = b.dataset.filter === _state.filter;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
+  function _showError(msg) {
+    const m = _mount();
+    const el = m && m.querySelector('[data-role="error"]');
+    if (!el)
+      return;
+    el.textContent = msg || "";
+    el.hidden = !msg;
+  }
+  function planBacklogRender(tickets) {
+    _state.tickets = tickets || [];
+    const m = _mount();
+    if (!m)
+      return;
+    if (!m.querySelector('[data-ref="plan.backlog-panel"]')) {
+      m.innerHTML = planBacklogPanelHtml(_state);
+    } else {
+      _refreshList();
+    }
+  }
+  async function _handleDrop(issue, unit, y) {
+    const g = globalThis;
+    const target = planDropTarget(unit, y);
+    if (!target)
+      return;
+    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+    const res = await planDropTicket({ issue, ...target, repo });
+    if (!res.ok) {
+      _showError(res.error);
+      return;
+    }
+    _showError("");
+    _state.tickets = _state.tickets.filter((t) => t.number !== issue);
+    _refreshList();
+    if (typeof g.loadSprintMgmt === "function")
+      g.loadSprintMgmt(true);
+  }
+  function planBacklogInit(doc = globalThis.document) {
+    if (!doc || doc.__planBacklogInit)
+      return;
+    doc.__planBacklogInit = true;
+    doc.addEventListener("input", (e) => {
+      if (!(e.target.closest && e.target.closest(".plan-bl-search")))
+        return;
+      _state.search = e.target.value;
+      _refreshList();
+    });
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".plan-bl-chip[data-filter]");
+      if (!b)
+        return;
+      _state.filter = b.dataset.filter;
+      _refreshList();
+    });
+    doc.addEventListener("dragstart", (e) => {
+      const row = e.target.closest && e.target.closest(".plan-bl-row");
+      if (!row)
+        return;
+      e.dataTransfer.setData("text/plain", row.dataset.issue);
+      e.dataTransfer.setData("application/x-plan-backlog-issue", row.dataset.issue);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    doc.addEventListener("dragover", (e) => {
+      const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
+      if (unit && planDropTarget(unit, e.clientY))
+        e.preventDefault();
+    });
+    doc.addEventListener("drop", (e) => {
+      const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
+      if (!unit)
+        return;
+      const raw = e.dataTransfer.getData("application/x-plan-backlog-issue");
+      if (!raw)
+        return;
+      e.preventDefault();
+      _handleDrop(Number(raw), unit, e.clientY);
     });
   }
 
@@ -5935,6 +6149,8 @@ ${listing}`
     });
     _smgmtBySprint = bySprint;
     _smgmtRenderBacklog(unassigned);
+    planBacklogInit();
+    planBacklogRender(unassigned);
     if (order.length === 0 && sprints.length === 0) {
       listEl.innerHTML = '<div class="loading-msg">No sprints yet. Create one with + New Sprint.</div>';
       return;
@@ -8332,7 +8548,7 @@ ${listing}`
       throw new Error("HTTP " + resp.status);
     return resp.json();
   }
-  function _esc3(s) {
+  function _esc4(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function _sourceLabel(source) {
@@ -8352,9 +8568,9 @@ ${listing}`
       return '<div class="brain-empty">No results found.</div>';
     }
     return hits.map(function(h) {
-      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc3(_sourceLabel(h.source)) + "</span>";
-      const path = _esc3(h.path || "");
-      const snippet = _esc3(h.snippet || "");
+      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc4(_sourceLabel(h.source)) + "</span>";
+      const path = _esc4(h.path || "");
+      const snippet = _esc4(h.snippet || "");
       return '<div class="brain-hit brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-hit-header">' + badge + '<span class="brain-hit-path">' + path + '</span></div><div class="brain-hit-snippet">' + snippet + "</div></div>";
     }).join("");
   }
@@ -8363,8 +8579,8 @@ ${listing}`
       return "<p>No decisions found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc3(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc3(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc3(d.decision) + "</div>" : "") + "</div>";
+      const path = _esc4(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc4(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc4(d.decision) + "</div>" : "") + "</div>";
     }).join("");
   }
   function _renderOpenDecisions(items) {
@@ -8372,8 +8588,8 @@ ${listing}`
       return "<p>No open decision items found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc3(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc3(d.line) + "</div></div>";
+      const path = _esc4(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc4(d.line) + "</div></div>";
     }).join("");
   }
   function _renderLastLearnings(items) {
@@ -8381,7 +8597,7 @@ ${listing}`
       return "<p>No learnings recorded.</p>";
     }
     return "<ul>" + items.map(function(l) {
-      return "<li>" + _esc3(l) + "</li>";
+      return "<li>" + _esc4(l) + "</li>";
     }).join("") + "</ul>";
   }
   function _renderBacklogRationale(items) {
@@ -8389,8 +8605,8 @@ ${listing}`
       return "<p>No ADR entries found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc3(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc3(d.title || d.path) + "</div></div>";
+      const path = _esc4(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc4(d.title || d.path) + "</div></div>";
     }).join("");
   }
   var _panelsLoaded = false;
@@ -8425,7 +8641,7 @@ ${listing}`
     }
     fetchBrainDoc(slug, path).then(function(data) {
       const content = data.content || "";
-      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc3(content) + "</pre>";
+      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc4(content) + "</pre>";
       contentEl.innerHTML = rendered;
     }).catch(function() {
       contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load document.</div>';

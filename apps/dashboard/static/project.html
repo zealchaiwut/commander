@@ -3905,6 +3905,19 @@
     .plan-row-menu-item:hover:not([disabled]), .plan-row-menu-item:focus-visible { background: #F4F4F5; }
     .plan-row-menu-item[disabled] { color: #A1A1AA; cursor: not-allowed; }
     /* Plan not-ready sprint block (#2498) */
+    .plan-bl-panel { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin: 8px 0; max-width: 400px; }
+    .plan-bl-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
+    .plan-bl-controls { padding: 0 16px 10px; }
+    .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
+    .plan-bl-chips-row { display: flex; gap: 6px; margin-top: 8px; }
+    .plan-bl-chip { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
+    .plan-bl-chip.is-active { background: #18181B; color: #fff; border-color: #18181B; }
+    .plan-bl-error { margin: 0 16px 8px; padding: 6px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B; font-size: 12px; }
+    .plan-bl-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
+    .plan-bl-handle { color: #A1A1AA; cursor: grab; user-select: none; }
+    .plan-bl-main { flex: 1; min-width: 0; }
+    .plan-bl-chips { display: flex; gap: 4px; margin-top: 4px; }
+    .plan-bl-empty { padding: 16px; text-align: center; color: #71717A; font-size: 12px; }
     .plan-not-ready { background: #fff; border: 1px solid #F59E0B; border-radius: 8px; margin-bottom: 8px; }
     .plan-not-ready--ready { border-color: #E4E4E7; }
     .plan-not-ready-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
@@ -9628,6 +9641,8 @@
           <div id="smgmt-sprint-list" class="smgmt-sprint-list">
             <div class="loading-msg" id="smgmt-loading">Loading sprints…</div>
           </div>
+
+          <div id="plan-backlog-mount"></div>
 
           <!-- Backlog panel (issue #800) — full-width bottom panel: filter pills,
                checkbox multi-select picker, and a live what-if delta line.

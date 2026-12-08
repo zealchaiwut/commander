@@ -326,12 +326,51 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
 @router.get("/api/sprints/dispatch/{run_id}")
 def get_dispatch_run(run_id: str):
     """Live status of a dispatch run: current ticket, step, and outcomes."""
-    from services.sprint_manager.dispatch_runner import load_run
+    from services.sprint_manager.dispatch_runner import run_state
 
-    data = load_run(run_id, _commander_repo_root())
+    data = run_state(run_id, _commander_repo_root())
     if data is None:
         raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
     return data
+
+
+def _active_run_state(run_id: str, *, allow_paused: bool = False) -> dict:
+    from services.sprint_manager.dispatch_runner import run_state
+
+    state = run_state(run_id, _commander_repo_root())
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
+    ok = {"queued", "running"} | ({"paused"} if allow_paused else set())
+    if state.get("status") not in ok:
+        raise HTTPException(
+            status_code=409,
+            detail=f"dispatch run {run_id} is not active (status: {state.get('status')})",
+        )
+    return state
+
+
+@router.post("/api/sprints/dispatch/{run_id}/pause")
+def pause_dispatch_run(run_id: str):
+    """Pause after the current ticket finishes (#2500). Idempotent."""
+    from services.sprint_manager.dispatch_runner import request_pause, run_state
+
+    _active_run_state(run_id, allow_paused=True)
+    request_pause(run_id, _commander_repo_root())
+    return run_state(run_id, _commander_repo_root())
+
+
+@router.post("/api/sprints/dispatch/{run_id}/skip")
+def skip_dispatch_run(run_id: str):
+    """Terminate the current ticket's agent, mark it skipped, move on (#2500)."""
+    from services.sprint_manager.dispatch_runner import request_skip, run_state
+
+    state = _active_run_state(run_id)
+    if state.get("status") != "running" or state.get("current_issue") is None:
+        raise HTTPException(
+            status_code=409, detail=f"dispatch run {run_id} has no ticket currently running"
+        )
+    request_skip(run_id, _commander_repo_root())
+    return run_state(run_id, _commander_repo_root())
 
 
 @router.post("/api/sprints/dispatch/{run_id}/stop")

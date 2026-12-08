@@ -88,7 +88,7 @@ class DispatchRun:
     sprint_label: str
     tickets: list[int]
     repo: Optional[str] = None
-    status: str = "queued"  # queued | running | done | failed | stopped
+    status: str = "queued"  # queued | running | paused | done | failed | stopped
     current_issue: Optional[int] = None
     current_step: Optional[str] = None
     failed_issue: Optional[int] = None
@@ -107,6 +107,8 @@ class DispatchRun:
     # Who/what dispatched the run: "ui", "api", or "claude-code:<session>" (#2495).
     # None on legacy run files written before this field existed.
     started_by: Optional[str] = None
+    # Tickets the operator skipped mid-run (#2500). Not failures.
+    skipped: list[int] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -130,10 +132,12 @@ class DispatchRun:
             "error": self.error,
             "step_status": self.step_status,
             "started_by": self.started_by,
+            "skipped": list(self.skipped),
         }
 
     def remaining(self) -> list[int]:
         done = {o.issue for o in self.outcomes if o.step == "tester" and o.ok}
+        done |= set(self.skipped)
         return [t for t in self.tickets if t not in done]
 
 
@@ -308,6 +312,116 @@ def request_stop(run_id: str, repo_root: Path) -> bool:
     if pid:
         _kill_group(pid)
     return True
+
+
+def pause_flag_path(run_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"dispatch-{run_id}.pause"
+
+
+def skip_flag_path(run_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"dispatch-{run_id}.skip"
+
+
+def pause_requested(run_id: str, repo_root: Path) -> bool:
+    return pause_flag_path(run_id, repo_root).exists()
+
+
+def skip_requested(run_id: str, repo_root: Path) -> bool:
+    return skip_flag_path(run_id, repo_root).exists()
+
+
+def _clear_flag(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def request_pause(run_id: str, repo_root: Path) -> bool:
+    """Ask a run to pause once the current ticket finishes (#2500). Idempotent."""
+    if load_run(run_id, repo_root) is None:
+        return False
+    path = pause_flag_path(run_id, repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text(_now(), encoding="utf-8")
+    return True
+
+
+def request_skip(run_id: str, repo_root: Path) -> bool:
+    """Abandon the ticket being worked on and move to the next (#2500).
+
+    Writes the skip flag and signals the running agent's process group.
+    """
+    if load_run(run_id, repo_root) is None:
+        return False
+    path = skip_flag_path(run_id, repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_now(), encoding="utf-8")
+    proc = _ACTIVE_PROCS.get(run_id)
+    pid = proc.pid if proc is not None else None
+    if pid is None:
+        try:
+            pid = int(pid_path(run_id, repo_root).read_text().strip())
+        except (OSError, ValueError):
+            pid = None
+    if pid:
+        _kill_group(pid)
+    return True
+
+
+def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
+    """Run record plus the derived fields the Run header needs (#2500)."""
+    data = load_run(run_id, repo_root)
+    if data is None:
+        return None
+    data = dict(data)
+    tickets = list(data.get("tickets") or [])
+    outcomes = data.get("outcomes") or []
+    skipped = set(data.get("skipped") or [])
+    done = {o.get("issue") for o in outcomes if o.get("step") == "tester" and o.get("ok")}
+    terminal = data.get("status") in ("done", "failed", "stopped", "interrupted")
+    statuses = []
+    for t in tickets:
+        if t in skipped:
+            st = "skipped"
+        elif t in done:
+            st = "done"
+        elif t == data.get("failed_issue"):
+            st = "failed"
+        elif t == data.get("current_issue") and not terminal:
+            st = "running"
+        else:
+            st = "queued"
+        statuses.append({"issue": t, "status": st})
+    counts = {k: sum(1 for x in statuses if x["status"] == k)
+              for k in ("done", "failed", "skipped", "running", "queued")}
+    counts["remaining"] = counts["running"] + counts["queued"]
+    counts["total"] = len(tickets)
+    data["ticket_statuses"] = statuses
+    data["counts"] = counts
+    data["pause_pending"] = (
+        data.get("status") in _ACTIVE_DISPATCH_STATUSES and pause_requested(run_id, repo_root)
+    )
+    data["overnight_retries"] = _overnight_retries(run_id, repo_root)
+    return data
+
+
+def _overnight_retries(run_id: str, repo_root: Path) -> int:
+    """Retries used by the overnight babysitter that owns this run; 0 if none."""
+    best = 0
+    roots = {runtime_dir(repo_root), runtime_dir(_COMMANDER_ROOT)}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for f in root.glob("overnight-*.json"):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(d, dict) and run_id in (d.get("dispatch_run_ids") or []):
+                best = max(best, int(d.get("attempt") or 0))
+    return best
 
 
 def stop_requested(run_id: str, repo_root: Path) -> bool:
@@ -1083,8 +1197,12 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     try:
         out = _execute_run_inner(run, **kwargs)
         # Terminal run: a leftover flag would only be litter (#2415).
-        if out.status in ("stopped", "done", "failed"):
+        if out.status in ("stopped", "done", "failed", "paused"):
             clear_stop_flag(run.run_id, repo_root)
+        if out.status in ("stopped", "done", "failed"):
+            _clear_flag(pause_flag_path(run.run_id, repo_root))
+        if out.status != "running":
+            _clear_flag(skip_flag_path(run.run_id, repo_root))
         return out
     except Exception as exc:  # noqa: BLE001
         run.status = "failed"
@@ -1196,6 +1314,18 @@ def _execute_run_inner(
     save_run(run, repo_root)
 
     for issue in run.tickets:
+        if issue in run.skipped:
+            continue
+        # Pause only between tickets: the previous one ran to completion (#2500).
+        if pause_requested(run.run_id, repo_root):
+            run.status = "paused"
+            run.current_issue = None
+            run.current_step = None
+            save_run(run, repo_root)
+            _clear_flag(pause_flag_path(run.run_id, repo_root))
+            return run
+        # A skip flag raised while no agent was running targets no ticket.
+        _clear_flag(skip_flag_path(run.run_id, repo_root))
         for step in STEPS:
             if stop_requested(run.run_id, repo_root):
                 run.status = "stopped"
@@ -1240,6 +1370,14 @@ def _execute_run_inner(
                 if not advanced:
                     ok = False
                     detail = f"agent completed but ticket did not advance: {why}\n\n{detail}"
+
+            if skip_requested(run.run_id, repo_root) and not stop_requested(run.run_id, repo_root):
+                _clear_flag(skip_flag_path(run.run_id, repo_root))
+                run.skipped.append(issue)
+                run.current_issue = None
+                run.current_step = None
+                save_run(run, repo_root)
+                break
 
             run.outcomes.append(StepOutcome(issue=issue, step=step, ok=ok, detail=detail))
 

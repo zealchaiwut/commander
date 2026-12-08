@@ -1,7 +1,7 @@
 /* Run controls — dispatch API wiring (issue #2356).
  *
  * Preflight-warnings re-exported from preflight-warnings.js. Run Sprint calls
- * POST /api/sprints/{label}/dispatch with empty tickets / all:true so the
+ * the sprint dispatch endpoint with empty tickets / all:true so the
  * server resolves open issues for the label (#2353).
  */
 

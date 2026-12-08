@@ -5281,6 +5281,151 @@ ${listing}`
     _smgmtBoardFinish2({ ok: false, message, onDone });
   }
 
+  // apps/dashboard/static/src/sprint-board/plan-rows.js
+  var _esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  function planPrimaryActionFor(state) {
+    if (state === "running")
+      return "view-run";
+    if (state === "ready")
+      return "run";
+    return null;
+  }
+  function planCanDeleteDraft(planState) {
+    return ["", "draft", "planned", "planning"].includes(
+      String(planState || "").toLowerCase()
+    );
+  }
+  function planCommandFor(kind, label, repo, origin) {
+    const path = kind === "overnight" ? "overnight" : "dispatch";
+    const body = JSON.stringify({ all: true, repo: repo || "" });
+    return `curl -X POST ${origin || ""}/api/sprints/${encodeURIComponent(label)}/${path} -H 'Content-Type: application/json' -d '${body}'`;
+  }
+  function planProgress(live, fallbackTotal) {
+    if (!live)
+      return { done: 0, total: fallbackTotal || 0 };
+    const done = (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
+    return { done, total: live.total_count || fallbackTotal || 0 };
+  }
+  function planSprintRowHtml(label, opts) {
+    const { state, display, ticketCount, live, canDelete } = opts;
+    const l = _esc(label);
+    const action = planPrimaryActionFor(state);
+    const pct = (n, t) => t > 0 ? Math.round(n / t * 100) : 0;
+    let chip, primary, progress = "";
+    if (state === "running") {
+      const { done, total } = planProgress(live, ticketCount);
+      chip = '<span class="plan-row-chip plan-row-chip--running">Running</span>';
+      progress = `<div class="plan-row-bar" aria-hidden="true"><div style="width:${pct(done, total)}%"></div></div><span class="plan-row-count mono" data-ref="plan.sprint-row.progress">${done}/${total}</span>`;
+      primary = `<button type="button" class="plan-row-btn" data-action="${action}"
+      onclick="event.stopPropagation();_smgmtShowSubView('running')">View run</button>`;
+    } else {
+      chip = '<span class="plan-row-chip plan-row-chip--ready">Ready</span>';
+      primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
+      onclick="event.stopPropagation();smgmtRunSprint('${l}')">\u25B6 Run</button>`;
+    }
+    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
+    const item = (act, text, extra = "") => `<button type="button" role="menuitem" class="plan-row-menu-item" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
+    return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
+      data-ref="plan.sprint-row-${state}">
+    ${chip}<b class="plan-row-name">${_esc(display)}</b>
+    <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
+    <span class="plan-row-spacer"></span>${progress}${primary}
+    <button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
+      aria-label="${_esc(display)} actions" data-menu-trigger="${l}">\u22EF</button>
+    <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
+      ${item("preflight", "Preflight")}
+      ${item("reconcile", "Reconcile")}
+      ${item("copy-dispatch", "Copy dispatch command")}
+      ${item("copy-overnight", "Copy overnight command")}
+      ${item("delete", "Delete draft", delDisabled)}
+    </div>
+  </div>`;
+  }
+  var _openMenu = null;
+  function planCloseMenu(restoreFocus = true) {
+    if (!_openMenu)
+      return;
+    const { menu, trigger } = _openMenu;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    _openMenu = null;
+    if (restoreFocus)
+      trigger.focus();
+  }
+  function planOpenMenu(trigger) {
+    const menu = trigger.parentElement.querySelector('[data-ref="plan.sprint-actions-menu"]');
+    if (!menu)
+      return;
+    planCloseMenu(false);
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    _openMenu = { menu, trigger };
+    const first = menu.querySelector("button:not([disabled])");
+    if (first)
+      first.focus();
+  }
+  async function _copy(text) {
+    const fn = globalThis._copyTextWithFallback;
+    if (typeof fn === "function")
+      return fn(text);
+    return navigator.clipboard.writeText(text);
+  }
+  async function _runMenuAction(act, label) {
+    const g = globalThis;
+    if (act === "preflight")
+      return g.smgmtOpenPreflightWarnings(label);
+    if (act === "reconcile")
+      return g.smgmtReconcileSprint(label);
+    if (act === "delete")
+      return g.smgmtDeleteSprint(label);
+    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+    const text = planCommandFor(
+      act === "copy-overnight" ? "overnight" : "dispatch",
+      label,
+      repo,
+      g.location ? g.location.origin : ""
+    );
+    try {
+      await _copy(text);
+      if (typeof g._smgmtShowToast === "function")
+        g._smgmtShowToast("Command copied");
+    } catch (_) {
+      if (typeof g._smgmtShowToast === "function")
+        g._smgmtShowToast("Copy failed");
+    }
+  }
+  function planRowsInit(doc = globalThis.document) {
+    if (!doc || doc.__planRowsInit)
+      return;
+    doc.__planRowsInit = true;
+    doc.addEventListener("click", (e) => {
+      const trig = e.target.closest && e.target.closest("[data-menu-trigger]");
+      if (trig) {
+        e.stopPropagation();
+        if (_openMenu && _openMenu.trigger === trig)
+          planCloseMenu();
+        else
+          planOpenMenu(trig);
+        return;
+      }
+      const item = e.target.closest && e.target.closest("[data-menu-action]");
+      if (item && !item.disabled) {
+        const act = item.dataset.menuAction, label = item.dataset.label;
+        planCloseMenu();
+        _runMenuAction(act, label);
+        return;
+      }
+      if (_openMenu && !_openMenu.menu.contains(e.target))
+        planCloseMenu(false);
+    });
+    doc.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && _openMenu) {
+        e.preventDefault();
+        planCloseMenu();
+      }
+    });
+  }
+
   // apps/dashboard/static/src/sprint-board/board-render.js
   var _smgmtResolvedAncestors = /* @__PURE__ */ new Set();
   var _smgmtAggregateCards = null;
@@ -5687,6 +5832,19 @@ ${listing}`
         }
         const cachedOutcome = _smgmtOutcomeCache[label];
         return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">` + _smgmtAncestorRowHtml(label, cachedOutcome, childLabel) + `</div>`;
+      }
+      const bucket = _smgmtCardBucket(label, _planStates);
+      if (bucket === "running" || bucket === "draft") {
+        planRowsInit();
+        const isRun = bucket === "running";
+        const rowHtml4 = planSprintRowHtml(label, {
+          state: isRun ? "running" : "ready",
+          display: sprintLabelDisplay(label),
+          ticketCount: tickets.length,
+          live: isRun ? _smgmtLiveCache[label] || null : null,
+          canDelete: planCanDeleteDraft(_planStates[label])
+        });
+        return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml4}</div>`;
       }
       const outcome = _smgmtRunningLabels.has(label) ? null : _smgmtOutcomeCache[label] || null;
       const parent = _sprintParents[label] || null;
@@ -7990,7 +8148,7 @@ ${listing}`
       throw new Error("HTTP " + resp.status);
     return resp.json();
   }
-  function _esc(s) {
+  function _esc2(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function _sourceLabel(source) {
@@ -8010,9 +8168,9 @@ ${listing}`
       return '<div class="brain-empty">No results found.</div>';
     }
     return hits.map(function(h) {
-      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc(_sourceLabel(h.source)) + "</span>";
-      const path = _esc(h.path || "");
-      const snippet = _esc(h.snippet || "");
+      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc2(_sourceLabel(h.source)) + "</span>";
+      const path = _esc2(h.path || "");
+      const snippet = _esc2(h.snippet || "");
       return '<div class="brain-hit brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-hit-header">' + badge + '<span class="brain-hit-path">' + path + '</span></div><div class="brain-hit-snippet">' + snippet + "</div></div>";
     }).join("");
   }
@@ -8021,8 +8179,8 @@ ${listing}`
       return "<p>No decisions found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc(d.decision) + "</div>" : "") + "</div>";
+      const path = _esc2(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc2(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc2(d.decision) + "</div>" : "") + "</div>";
     }).join("");
   }
   function _renderOpenDecisions(items) {
@@ -8030,8 +8188,8 @@ ${listing}`
       return "<p>No open decision items found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc(d.line) + "</div></div>";
+      const path = _esc2(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc2(d.line) + "</div></div>";
     }).join("");
   }
   function _renderLastLearnings(items) {
@@ -8039,7 +8197,7 @@ ${listing}`
       return "<p>No learnings recorded.</p>";
     }
     return "<ul>" + items.map(function(l) {
-      return "<li>" + _esc(l) + "</li>";
+      return "<li>" + _esc2(l) + "</li>";
     }).join("") + "</ul>";
   }
   function _renderBacklogRationale(items) {
@@ -8047,8 +8205,8 @@ ${listing}`
       return "<p>No ADR entries found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc(d.title || d.path) + "</div></div>";
+      const path = _esc2(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc2(d.title || d.path) + "</div></div>";
     }).join("");
   }
   var _panelsLoaded = false;
@@ -8083,7 +8241,7 @@ ${listing}`
     }
     fetchBrainDoc(slug, path).then(function(data) {
       const content = data.content || "";
-      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc(content) + "</pre>";
+      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc2(content) + "</pre>";
       contentEl.innerHTML = rendered;
     }).catch(function() {
       contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load document.</div>';

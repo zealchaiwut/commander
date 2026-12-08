@@ -19,6 +19,7 @@
 /* eslint-enable no-unused-vars */
 
 import { renderProgressActivity } from "../progress-activity.js";
+import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
 let _smgmtResolvedAncestors = new Set();
@@ -675,6 +676,20 @@ export function _smgmtRender(data) {
     // still resolves its real ingested outcome, so the card renders as a settled
     // post-run card (rework / ready-to-merge) rather than a frozen live snapshot.
     // Only an actively-running sprint nulls its outcome (live data drives it).
+    const bucket = _smgmtCardBucket(label, _planStates);
+    if (bucket === "running" || bucket === "draft") {
+      // #2497: collapsed row, one primary action; the rest lives in the ⋯ menu.
+      planRowsInit();
+      const isRun = bucket === "running";
+      const rowHtml = planSprintRowHtml(label, {
+        state: isRun ? "running" : "ready",
+        display: sprintLabelDisplay(label),
+        ticketCount: tickets.length,
+        live: isRun ? _smgmtLiveCache[label] || null : null,
+        canDelete: planCanDeleteDraft(_planStates[label]),
+      });
+      return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml}</div>`;
+    }
     const outcome = _smgmtRunningLabels.has(label)
       ? null
       : _smgmtOutcomeCache[label] || null;

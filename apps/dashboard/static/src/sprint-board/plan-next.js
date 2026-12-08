@@ -1,6 +1,6 @@
 /* Plan next sprint (issue #861).
  *
- * Drives the "Plan next sprint" board action: POST /api/sprints/plan-next to
+ * Drives the "Plan next sprint" board action: the plan-next endpoint to
  * draft the upcoming sprint from the active milestone's backlog, then surface
  * the outcome (created / empty / no-milestone / conflict). On a conflict —
  * a pending-sign-off draft already exists — it prompts to replace rather than

@@ -6232,14 +6232,14 @@ ${listing}`
         planRowsInit();
         planNotReadyInit();
         const isRun = bucket === "running";
-        const rowHtml4 = planSprintRowHtml(label, {
+        const rowHtml5 = planSprintRowHtml(label, {
           state: isRun ? "running" : "ready",
           display: sprintLabelDisplay(label),
           ticketCount: tickets.length,
           live: isRun ? _smgmtLiveCache[label] || null : null,
           canDelete: planCanDeleteDraft(_planStates[label])
         });
-        return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml4}</div>`;
+        return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml5}</div>`;
       }
       const outcome = _smgmtRunningLabels.has(label) ? null : _smgmtOutcomeCache[label] || null;
       const parent = _sprintParents[label] || null;
@@ -8347,6 +8347,214 @@ ${listing}`
     _paint();
   }
 
+  // apps/dashboard/static/src/run/run-tickets.js
+  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var STEPS = ["coder", "tester"];
+  function fmtDuration(sec) {
+    const n = Number(sec);
+    if (sec === null || sec === void 0 || !Number.isFinite(n) || n < 0)
+      return "";
+    const s = Math.round(n);
+    if (s < 60)
+      return `${s}s`;
+    if (s < 3600)
+      return `${Math.floor(s / 60)}m ${s % 60}s`;
+    return `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+  }
+  function childSprintLabel(sprintLabel) {
+    const m = /^(sprint-\d+)(?:\.(\d+))?$/.exec(sprintLabel || "");
+    if (!m)
+      return "";
+    return `${m[1]}.${m[2] ? Number(m[2]) + 1 : 1}`;
+  }
+  function _failureReason(run, issue) {
+    const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
+    const text = String(o && o.detail || run.error || "").trim();
+    if (!text)
+      return "Step failed";
+    const first = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] || text;
+    return first.length > 200 ? `${first.slice(0, 197)}\u2026` : first;
+  }
+  function deriveRows(run) {
+    if (!run)
+      return [];
+    const statuses = run.ticket_statuses || [];
+    const titles = run.ticket_titles || {};
+    let currentTaken = false;
+    return statuses.map((t) => {
+      const outs = (run.outcomes || []).filter((o) => o.issue === t.issue);
+      const steps = STEPS.map((name) => {
+        const done = outs.filter((o) => o.step === name).pop();
+        if (done)
+          return { name, state: done.ok ? "ok" : "failed", duration: done.duration_s };
+        return { name, state: "pending" };
+      });
+      const row = {
+        issue: t.issue,
+        title: titles[String(t.issue)] || "",
+        status: t.status,
+        steps,
+        failed: t.status === "failed",
+        current: false,
+        currentStep: null,
+        startedAt: null,
+        reason: "",
+        failedStep: null
+      };
+      if (t.status === "running" && !currentTaken) {
+        currentTaken = true;
+        row.current = true;
+        row.currentStep = run.current_step || null;
+        row.startedAt = run.step_started_at || null;
+        const s = steps.find((x) => x.name === row.currentStep);
+        if (s)
+          s.state = "running";
+      }
+      if (row.failed) {
+        row.reason = _failureReason(run, t.issue);
+        row.failedStep = run.failed_step || (steps.find((x) => x.state === "failed") || {}).name || "coder";
+        const s = steps.find((x) => x.name === row.failedStep);
+        if (s)
+          s.state = "failed";
+      }
+      return row;
+    });
+  }
+  var CHIP = {
+    ok: "background:#DCFCE7;color:#166534",
+    failed: "background:#FEE2E2;color:#991B1B",
+    running: "background:#DBEAFE;color:#1E40AF",
+    pending: "background:#F4F4F5;color:#71717A"
+  };
+  var MARK = { ok: "\u2713", failed: "\u2715", running: "\u25CF", pending: "\u25CB" };
+  function _chip(step, startedAt, nowMs) {
+    let extra = "";
+    if (step.state === "running") {
+      const t = startedAt ? (nowMs - Date.parse(startedAt)) / 1e3 : NaN;
+      extra = ` <span class="run-tk-timer" data-started="${_esc5(startedAt || "")}">${_esc5(fmtDuration(Math.max(0, t)))}</span>`;
+    } else if (step.state === "ok") {
+      const d = fmtDuration(step.duration);
+      if (d)
+        extra = ` ${_esc5(d)}`;
+    }
+    return `<span class="st run-tk-step" data-step="${step.name}" data-state="${step.state}" style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
+  }
+  function rowHtml(r, opts = {}) {
+    const { logUrl = "#", retry = {}, nowMs = Date.now() } = opts;
+    const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
+    const iconColor = r.failed ? "#B91C1C" : r.status === "done" ? "#16A34A" : r.current ? "#2563EB" : "#A1A1AA";
+    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc5(r.issue)}" data-status="${_esc5(r.status)}"`;
+    const style = r.failed ? "background:#FEF2F2" : r.current ? "background:#EFF6FF;box-shadow:inset 3px 0 0 #2563EB" : "";
+    const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
+    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc5(r.title || `Ticket #${r.issue}`)}</span>`;
+    let body;
+    if (r.failed) {
+      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="${_esc5(logUrl)}">Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc5(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+    } else {
+      body = `<div style="flex:1;min-width:0">${title}</div>${chips}`;
+    }
+    return `<div class="row run-tk-row"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:#71717A">#${_esc5(r.issue)}</span>${body}</div>`;
+  }
+  function runTicketsHtml(run, opts = {}) {
+    const rows = deriveRows(run);
+    const child = childSprintLabel(run && run.sprint_label);
+    const retryState = opts.retry || {};
+    const list = rows.length ? rows.map((r) => rowHtml(r, {
+      retry: retryState[r.issue] || {},
+      nowMs: opts.nowMs,
+      logUrl: opts.logUrl ? opts.logUrl(r.issue) : "#"
+    })).join("") : `<div class="row" style="padding:12px 16px;color:#71717A">No tickets</div>`;
+    const note = child ? `Retry collects failed tickets into <b style="color:#18181B">${_esc5(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
+    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="color:#71717A;font-size:12px">in run order</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid #F0F0F2;background:#FAFAFA;border-radius:0 0 10px 10px;color:#52525B;font-size:12px">${note}</div></section>`;
+  }
+  var _s2 = { run: null, retry: {}, timer: null };
+  function _mount3() {
+    return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
+  }
+  function _paint2() {
+    const m = _mount3();
+    if (m)
+      m.innerHTML = runTicketsHtml(_s2.run, {
+        retry: _s2.retry,
+        logUrl: (n) => `/run_browser.html?issue=${encodeURIComponent(n)}`
+      });
+    _syncTimer();
+  }
+  function _tick() {
+    const m = _mount3();
+    if (!m)
+      return;
+    m.querySelectorAll(".run-tk-timer").forEach((el) => {
+      const t0 = Date.parse(el.dataset.started);
+      if (Number.isFinite(t0))
+        el.textContent = fmtDuration(Math.max(0, (Date.now() - t0) / 1e3));
+    });
+  }
+  function _syncTimer() {
+    const m = _mount3();
+    const live = !!(m && m.querySelector(".run-tk-timer"));
+    if (live && !_s2.timer)
+      _s2.timer = setInterval(_tick, 1e3);
+    else if (!live && _s2.timer) {
+      clearInterval(_s2.timer);
+      _s2.timer = null;
+    }
+  }
+  async function runTicketsUpdate(live, f = globalThis.fetch) {
+    const runId = live && live.dispatch && live.dispatch.run_id;
+    if (!runId) {
+      _s2.run = null;
+      _paint2();
+      return;
+    }
+    try {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+      if (r.ok)
+        _s2.run = await r.json();
+    } catch (_) {
+    }
+    _paint2();
+  }
+  async function retryTicket(issue, f = globalThis.fetch) {
+    const run = _s2.run;
+    if (!run || _s2.retry[issue] && _s2.retry[issue].pending)
+      return;
+    _s2.retry[issue] = { pending: true };
+    _paint2();
+    try {
+      const r = await f(`/api/sprints/${encodeURIComponent(run.sprint_label)}/retry-child`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: run.repo, tickets: [Number(issue)] })
+      });
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try {
+          const j = await r.json();
+          if (j && j.detail)
+            msg = typeof j.detail === "string" ? j.detail : j.detail.error || msg;
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      delete _s2.retry[issue];
+    } catch (e) {
+      _s2.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
+    }
+    _paint2();
+  }
+  function runTicketsInit(doc = globalThis.document) {
+    if (!doc || doc.__runTicketsInit)
+      return;
+    doc.__runTicketsInit = true;
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-retry');
+      if (b && !b.disabled)
+        retryTicket(b.dataset.issue);
+    });
+    _paint2();
+  }
+
   // apps/dashboard/static/src/reasoning.js
   async function fetchRunReasoning(runId) {
     const resp = await fetch("/api/runs/" + encodeURIComponent(runId) + "/reasoning");
@@ -8691,7 +8899,7 @@ ${listing}`
       throw new Error("HTTP " + resp.status);
     return resp.json();
   }
-  function _esc5(s) {
+  function _esc6(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function _sourceLabel(source) {
@@ -8711,9 +8919,9 @@ ${listing}`
       return '<div class="brain-empty">No results found.</div>';
     }
     return hits.map(function(h) {
-      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc5(_sourceLabel(h.source)) + "</span>";
-      const path = _esc5(h.path || "");
-      const snippet = _esc5(h.snippet || "");
+      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc6(_sourceLabel(h.source)) + "</span>";
+      const path = _esc6(h.path || "");
+      const snippet = _esc6(h.snippet || "");
       return '<div class="brain-hit brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-hit-header">' + badge + '<span class="brain-hit-path">' + path + '</span></div><div class="brain-hit-snippet">' + snippet + "</div></div>";
     }).join("");
   }
@@ -8722,8 +8930,8 @@ ${listing}`
       return "<p>No decisions found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc5(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc5(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc5(d.decision) + "</div>" : "") + "</div>";
+      const path = _esc6(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc6(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc6(d.decision) + "</div>" : "") + "</div>";
     }).join("");
   }
   function _renderOpenDecisions(items) {
@@ -8731,8 +8939,8 @@ ${listing}`
       return "<p>No open decision items found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc5(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc5(d.line) + "</div></div>";
+      const path = _esc6(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc6(d.line) + "</div></div>";
     }).join("");
   }
   function _renderLastLearnings(items) {
@@ -8740,7 +8948,7 @@ ${listing}`
       return "<p>No learnings recorded.</p>";
     }
     return "<ul>" + items.map(function(l) {
-      return "<li>" + _esc5(l) + "</li>";
+      return "<li>" + _esc6(l) + "</li>";
     }).join("") + "</ul>";
   }
   function _renderBacklogRationale(items) {
@@ -8748,8 +8956,8 @@ ${listing}`
       return "<p>No ADR entries found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc5(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc5(d.title || d.path) + "</div></div>";
+      const path = _esc6(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc6(d.title || d.path) + "</div></div>";
     }).join("");
   }
   var _panelsLoaded = false;
@@ -8784,7 +8992,7 @@ ${listing}`
     }
     fetchBrainDoc(slug, path).then(function(data) {
       const content = data.content || "";
-      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc5(content) + "</pre>";
+      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc6(content) + "</pre>";
       contentEl.innerHTML = rendered;
     }).catch(function() {
       contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load document.</div>';
@@ -8859,7 +9067,7 @@ ${listing}`
     mount: () => mount,
     orderRows: () => orderRows,
     rowHref: () => rowHref,
-    rowHtml: () => rowHtml,
+    rowHtml: () => rowHtml2,
     usageChipsHtml: () => usageChipsHtml
   });
   var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
@@ -8892,7 +9100,7 @@ ${listing}`
     }
     return '<button type="button" class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
   }
-  function rowHtml(row) {
+  function rowHtml2(row) {
     const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
     return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-id="' + esc(row.id) + '"><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-proj">' + esc(row.project) + '</span><span class="ov-what">' + esc(what) + '</span></a><span class="ov-actions">' + (row.actions || []).map((a) => actionHtml(a, row.id)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
@@ -8901,7 +9109,7 @@ ${listing}`
     if (!groups.length) {
       return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention.</p>';
     }
-    return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml).join("") + "</ul>").join("");
+    return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml2).join("") + "</ul>").join("");
   }
   function usageChipsHtml(summary) {
     const prov = summary && summary.providers || {};
@@ -8989,7 +9197,7 @@ ${listing}`
     loadProjects: () => loadProjects,
     progressHtml: () => progressHtml,
     progressSegments: () => progressSegments,
-    rowHtml: () => rowHtml2,
+    rowHtml: () => rowHtml3,
     startedByText: () => startedByText,
     tableHtml: () => tableHtml
   });
@@ -9063,14 +9271,14 @@ ${listing}`
     const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
     return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>";
   }
-  function rowHtml2(p) {
+  function rowHtml3(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
     return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + esc(val(p.sprint)) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(p.counts) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(fmtLastRun(p.last_run)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + '</td><td data-ref="overview.projects-table.rework">' + esc(fmtPct(p.rework_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
-    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml2).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
+    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml3).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
   }
   async function loadProjects(root2, fetcher) {
     const host = root2.querySelector('[data-ref="overview.projects-table"]');
@@ -9100,7 +9308,7 @@ ${listing}`
     driftInfo: () => driftInfo,
     loadEnvironments: () => loadEnvironments,
     loadStates: () => loadStates,
-    rowHtml: () => rowHtml3,
+    rowHtml: () => rowHtml4,
     shortSha: () => shortSha,
     sortCards: () => sortCards,
     statusKey: () => statusKey,
@@ -9127,7 +9335,7 @@ ${listing}`
       return { text: "In sync", behind: false };
     return { text: n + (n === 1 ? " commit behind" : " commits behind"), behind: true };
   }
-  function rowHtml3(card, state) {
+  function rowHtml4(card, state) {
     const k = statusKey(state);
     const s = STATUS[k];
     const d = driftInfo(card.commits_behind);
@@ -9139,7 +9347,7 @@ ${listing}`
   }
   function tableHtml2(cards, states) {
     const rows = sortCards(Array.isArray(cards) ? cards : []);
-    const body = rows.length ? rows.map((c) => rowHtml3(c, (states || {})[c.project + "/" + c.env])).join("") : '<tr><td colspan="' + COLUMNS2.length + '" class="ov-empty">No projects.</td></tr>';
+    const body = rows.length ? rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") : '<tr><td colspan="' + COLUMNS2.length + '" class="ov-empty">No projects.</td></tr>';
     return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>";
   }
   async function defaultFetch(u) {
@@ -9272,6 +9480,9 @@ ${listing}`
   globalThis.runHeaderUpdate = runHeaderUpdate;
   globalThis.runHeaderInit = runHeaderInit;
   runHeaderInit();
+  globalThis.runTicketsUpdate = runTicketsUpdate;
+  globalThis.runTicketsInit = runTicketsInit;
+  runTicketsInit();
   root.fetchRunReasoning = fetchRunReasoning;
   globalThis.fetchRunReasoning = fetchRunReasoning;
   root.startDevReportAutoRefresh = startDevReportAutoRefresh;

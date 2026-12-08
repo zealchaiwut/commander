@@ -187,6 +187,10 @@ import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
 globalThis.runHeaderUpdate = runHeaderUpdate;
 globalThis.runHeaderInit = runHeaderInit;
 runHeaderInit();
+import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
+globalThis.runTicketsUpdate = runTicketsUpdate;
+globalThis.runTicketsInit = runTicketsInit;
+runTicketsInit();
 
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";

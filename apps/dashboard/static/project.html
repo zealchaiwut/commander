@@ -9757,6 +9757,7 @@
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
           <div class="run-shell" id="smgmt-run-shell" hidden>
             <div id="run-header-mount" aria-live="polite"></div>
+            <div id="run-tickets-mount"></div>
             <div id="smgmt-run-head" aria-live="polite"></div>
             <!-- Orchestrator log panel (issue #1106) -->
             <div class="orch-panel" id="smgmt-orch-panel" role="region" aria-label="Orchestrator log"></div>
@@ -15431,6 +15432,7 @@ function _smgmtRunningViewUpdate(label, live) {
     return;
   }
   if (typeof runHeaderUpdate === 'function') runHeaderUpdate(snap);
+  if (typeof runTicketsUpdate === 'function') runTicketsUpdate(snap);
   _smgmtRunHeadUpdate(primary, snap, isLinger);
   _smgmtMetricsUpdate(primary, snap);
   _smgmtOrchPanelUpdate(primary, snap);

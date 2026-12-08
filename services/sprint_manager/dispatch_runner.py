@@ -29,6 +29,7 @@ import shlex
 import signal
 import subprocess
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -71,6 +72,7 @@ class StepOutcome:
     ok: bool
     detail: str = ""
     finished_at: str = field(default_factory=_now)
+    duration_s: Optional[float] = None  # wall time of the step (#2501)
 
     def to_dict(self) -> dict:
         return {
@@ -79,6 +81,7 @@ class StepOutcome:
             "ok": self.ok,
             "detail": self.detail,
             "finished_at": self.finished_at,
+            "duration_s": self.duration_s,
         }
 
 
@@ -109,6 +112,8 @@ class DispatchRun:
     started_by: Optional[str] = None
     # Tickets the operator skipped mid-run (#2500). Not failures.
     skipped: list[int] = field(default_factory=list)
+    # When the current step began (#2501); drives the live step timer.
+    step_started_at: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -133,6 +138,7 @@ class DispatchRun:
             "step_status": self.step_status,
             "started_by": self.started_by,
             "skipped": list(self.skipped),
+            "step_started_at": self.step_started_at,
         }
 
     def remaining(self) -> list[int]:
@@ -399,12 +405,27 @@ def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
     counts["remaining"] = counts["running"] + counts["queued"]
     counts["total"] = len(tickets)
     data["ticket_statuses"] = statuses
+    data["ticket_titles"] = _ticket_titles(data.get("repo"), tickets)
     data["counts"] = counts
     data["pause_pending"] = (
         data.get("status") in _ACTIVE_DISPATCH_STATUSES and pause_requested(run_id, repo_root)
     )
     data["overnight_retries"] = _overnight_retries(run_id, repo_root)
     return data
+
+
+def _ticket_titles(repo: Optional[str], tickets: list[int]) -> dict:
+    """Issue titles from the local issues mirror (zero GitHub calls); {} on any failure."""
+    if not repo or not tickets:
+        return {}
+    try:
+        import db as _db  # noqa: PLC0415
+
+        wanted = {int(t) for t in tickets}
+        return {str(i["number"]): i.get("title") or ""
+                for i in _db.get_mirrored_issues(repo) if i.get("number") in wanted}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _overnight_retries(run_id: str, repo_root: Path) -> int:
@@ -1340,6 +1361,8 @@ def _execute_run_inner(
 
             run.current_issue = issue
             run.current_step = step
+            run.step_started_at = _now()
+            _step_t0 = time.monotonic()
             save_run(run, repo_root)
 
             # Per-step prompt, worktree and model come from the project's
@@ -1379,7 +1402,9 @@ def _execute_run_inner(
                 save_run(run, repo_root)
                 break
 
-            run.outcomes.append(StepOutcome(issue=issue, step=step, ok=ok, detail=detail))
+            run.outcomes.append(StepOutcome(
+                issue=issue, step=step, ok=ok, detail=detail,
+                duration_s=round(time.monotonic() - _step_t0, 1)))
 
             # Stop killed the agent mid-step: that is a stop, not a failure.
             if not ok and stop_requested(run.run_id, repo_root):

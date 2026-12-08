@@ -251,3 +251,5 @@ import * as _overview from "./overview/needs-attention.js";
 globalThis.commanderOverview = _overview;
 import * as _overviewTable from "./overview/projects-table.js";
 globalThis.commanderOverviewTable = _overviewTable;
+import * as _overviewEnv from "./overview/environments.js";
+globalThis.commanderOverviewEnv = _overviewEnv;

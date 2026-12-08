@@ -35,10 +35,15 @@
   <header class="ov-header" data-ref="overview.header">
     <h1>Overview</h1>
     <div data-ref="overview.usage" role="status" aria-live="polite"></div>
+    <button type="button" class="ov-act" data-ref="overview.remote-dispatch" disabled aria-disabled="true" style="margin-left:auto;opacity:.6;cursor:not-allowed">Remote dispatch… <span class="ov-chip" style="background:#F4F4F5;color:#52525B">later</span></button>
   </header>
   <section aria-label="Projects" style="margin-bottom:24px">
     <h2 style="font-size:16px;margin:0 0 8px">Projects</h2>
     <div data-ref="overview.projects-table" style="border:1px solid #E4E4E7;border-radius:8px;overflow:hidden"></div>
+  </section>
+  <section aria-label="Environments" style="margin-bottom:24px">
+    <h2 style="font-size:16px;margin:0 0 8px">Environments</h2>
+    <div data-ref="overview.environments" style="border:1px solid #E4E4E7;border-radius:8px;overflow:hidden"></div>
   </section>
   <section aria-label="Needs attention">
     <h2 style="font-size:16px;margin:0">Needs attention</h2>

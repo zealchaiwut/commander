@@ -8271,6 +8271,8 @@ ${listing}`
     loadUsage(root2);
     if (globalThis.commanderOverviewTable)
       globalThis.commanderOverviewTable.loadProjects(root2);
+    if (globalThis.commanderOverviewEnv)
+      globalThis.commanderOverviewEnv.loadEnvironments(root2);
     return loadAttention(root2).catch((e) => {
       host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
     });
@@ -8385,6 +8387,98 @@ ${listing}`
       return data;
     } catch (e) {
       host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc(e.message) + "</p>";
+      return null;
+    }
+  }
+
+  // apps/dashboard/static/src/overview/environments.js
+  var environments_exports = {};
+  __export(environments_exports, {
+    COLUMNS: () => COLUMNS2,
+    EMPTY: () => EMPTY2,
+    driftInfo: () => driftInfo,
+    loadEnvironments: () => loadEnvironments,
+    loadStates: () => loadStates,
+    rowHtml: () => rowHtml3,
+    shortSha: () => shortSha,
+    sortCards: () => sortCards,
+    statusKey: () => statusKey,
+    tableHtml: () => tableHtml2
+  });
+  var EMPTY2 = "\u2014";
+  var COLUMNS2 = ["Project", "Env", "Branch", "Commit", "Status", "Port", "Drift vs develop"];
+  var ENV_ORDER = { prd: 0, uat: 1 };
+  var STATUS = {
+    running: { label: "Running", bg: "#DCFCE7", fg: "#166534" },
+    stopped: { label: "Stopped", bg: "#FEE2E2", fg: "#991B1B" },
+    unknown: { label: "Unknown", bg: "#F4F4F5", fg: "#52525B" }
+  };
+  function statusKey(state) {
+    return state === "running" ? "running" : state === "stopped" ? "stopped" : "unknown";
+  }
+  function shortSha(sha) {
+    return sha ? String(sha).slice(0, 8) : EMPTY2;
+  }
+  function driftInfo(n) {
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0)
+      return { text: EMPTY2, behind: false };
+    if (n === 0)
+      return { text: "In sync", behind: false };
+    return { text: n + (n === 1 ? " commit behind" : " commits behind"), behind: true };
+  }
+  function rowHtml3(card, state) {
+    const k = statusKey(state);
+    const s = STATUS[k];
+    const d = driftInfo(card.commits_behind);
+    const driftCell = d.behind ? '<span class="ov-chip" style="background:#FEF3C7;color:#92400E">' + esc(d.text) + "</span>" : esc(d.text);
+    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '" style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+  }
+  function sortCards(cards) {
+    return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
+  }
+  function tableHtml2(cards, states) {
+    const rows = sortCards(Array.isArray(cards) ? cards : []);
+    const body = rows.length ? rows.map((c) => rowHtml3(c, (states || {})[c.project + "/" + c.env])).join("") : '<tr><td colspan="' + COLUMNS2.length + '" class="ov-empty">No projects.</td></tr>';
+    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>";
+  }
+  async function defaultFetch(u) {
+    const r = await fetch(u);
+    if (!r.ok)
+      throw new Error(u + " \u2192 " + r.status);
+    return r.json();
+  }
+  async function loadStates(cards, f) {
+    const states = {};
+    await Promise.all(cards.map(async (c) => {
+      const key = c.project + "/" + c.env;
+      if (c.host !== "local") {
+        states[key] = "unknown";
+        return;
+      }
+      try {
+        const r = await f("/api/projects/" + encodeURIComponent(c.project) + "/environments/" + encodeURIComponent(c.env) + "/run-state");
+        states[key] = r && r.state;
+      } catch (_) {
+        states[key] = "unknown";
+      }
+    }));
+    return states;
+  }
+  async function loadEnvironments(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.environments"]');
+    if (!host)
+      return null;
+    const f = fetcher || defaultFetch;
+    host.innerHTML = '<p class="ov-empty" role="status">Loading environments\u2026</p>';
+    try {
+      const data = await f("/api/deploy/overview");
+      const cards = (data && data.environments || []).filter((c) => c && c.project && c.env);
+      host.innerHTML = tableHtml2(cards, {});
+      const states = await loadStates(cards, f);
+      host.innerHTML = tableHtml2(cards, states);
+      return data;
+    } catch (e) {
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc(e.message) + "</p>";
       return null;
     }
   }
@@ -8507,5 +8601,6 @@ ${listing}`
   globalThis.brainSearch = brainSearch;
   globalThis.commanderOverview = needs_attention_exports;
   globalThis.commanderOverviewTable = projects_table_exports;
+  globalThis.commanderOverviewEnv = environments_exports;
 })();
 //# sourceMappingURL=bundle.js.map

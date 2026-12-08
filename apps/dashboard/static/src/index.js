@@ -182,6 +182,12 @@ for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge"
   globalThis[k] = projNav[k];
 }
 
+// Run view live header (issue #2500)
+import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
+globalThis.runHeaderUpdate = runHeaderUpdate;
+globalThis.runHeaderInit = runHeaderInit;
+runHeaderInit();
+
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";
 root.fetchRunReasoning = fetchRunReasoning;

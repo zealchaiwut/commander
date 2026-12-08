@@ -20,6 +20,7 @@
 
 import { renderProgressActivity } from "../progress-activity.js";
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
+import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
 let _smgmtResolvedAncestors = new Set();
@@ -680,6 +681,7 @@ export function _smgmtRender(data) {
     if (bucket === "running" || bucket === "draft") {
       // #2497: collapsed row, one primary action; the rest lives in the ⋯ menu.
       planRowsInit();
+      planNotReadyInit();
       const isRun = bucket === "running";
       const rowHtml = planSprintRowHtml(label, {
         state: isRun ? "running" : "ready",
@@ -804,6 +806,13 @@ export function _smgmtRender(data) {
 
   listEl.innerHTML =
     cards || '<div class="loading-msg">No sprints found.</div>';
+
+  // #2498: draft sprints that fail preflight upgrade to the expanded not-ready block.
+  for (const l of orderedLabels) {
+    if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
+      planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo());
+    }
+  }
 
   // Populate capacity gauges (reads localStorage + estimate cache)
   _smgmtInitCapacityGauges(orderedLabels);

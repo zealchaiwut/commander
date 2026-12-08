@@ -3904,6 +3904,24 @@
     .plan-row-menu-item { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 6px 10px; border: 0; background: none; cursor: pointer; border-radius: 4px; }
     .plan-row-menu-item:hover:not([disabled]), .plan-row-menu-item:focus-visible { background: #F4F4F5; }
     .plan-row-menu-item[disabled] { color: #A1A1AA; cursor: not-allowed; }
+    /* Plan not-ready sprint block (#2498) */
+    .plan-not-ready { background: #fff; border: 1px solid #F59E0B; border-radius: 8px; margin-bottom: 8px; }
+    .plan-not-ready--ready { border-color: #E4E4E7; }
+    .plan-not-ready-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+    .plan-row-chip--warn { background: #FEF3C7; color: #92400E; }
+    .plan-row-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .plan-checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 16px 12px; }
+    .plan-check { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+    .plan-check--fail { background: #FEF2F2; } .plan-check--fail .plan-check-icon { color: #B91C1C; font-weight: 700; }
+    .plan-check--pass { background: #F0FDF4; } .plan-check--pass .plan-check-icon { color: #15803D; font-weight: 700; }
+    .plan-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .plan-fix-error { margin: 0 16px 8px; padding: 8px 10px; background: #FEF2F2; color: #B91C1C; border-radius: 6px; font-size: 13px; }
+    .plan-ticket-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
+    .plan-ticket-num { color: #71717A; }
+    .plan-ticket-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .plan-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+    .plan-chip--ok { background: #DCFCE7; color: #166534; } .plan-chip--warn { background: #FEF3C7; color: #92400E; }
+    .plan-chip--size { background: #DBEAFE; color: #1E40AF; } .plan-chip--none { background: #F4F4F5; color: #71717A; }
     .smgmt-section-label {
       font-size: 10px; font-weight: 700; letter-spacing: .08em;
       text-transform: uppercase; color: var(--text-muted);

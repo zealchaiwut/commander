@@ -5426,6 +5426,184 @@ ${listing}`
     });
   }
 
+  // apps/dashboard/static/src/sprint-board/plan-not-ready.js
+  var _esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var DEFAULT_MINUTES = { S: 5, M: 15, L: 30, XL: 60 };
+  function _fmtMin2(m) {
+    if (m >= 60) {
+      const h = m / 60;
+      return `${Number.isInteger(h) ? h : Math.round(h * 10) / 10}h`;
+    }
+    return `${m}m`;
+  }
+  function planReadinessItems(pf, opts = {}) {
+    const w = pf && pf.warnings || {};
+    const missingAc = (w.missing_ac || []).length;
+    const unest = (w.unestimated || []).length;
+    const collisions = pf && Array.isArray(pf.cycle) && pf.cycle.length ? pf.cycle.length : 0;
+    const sizeMin = opts.sizeMinutes || ((l) => DEFAULT_MINUTES[l] || 0);
+    const cap = opts.budgetMinutes > 0 ? opts.budgetMinutes : 180;
+    const tickets = pf && pf.dag && pf.dag.tickets || [];
+    const total = tickets.reduce((a, t) => a + (t.size ? sizeMin(t.size) : 0), 0);
+    const over = total > cap;
+    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+    return [
+      {
+        key: "missing-ac",
+        ok: missingAc === 0,
+        count: missingAc,
+        text: missingAc ? `${plural(missingAc, "ticket")} missing AC` : "All tickets have AC"
+      },
+      {
+        key: "unestimated",
+        ok: unest === 0,
+        count: unest,
+        text: unest ? `${plural(unest, "ticket")} unestimated` : "All tickets estimated"
+      },
+      {
+        key: "collisions",
+        ok: collisions === 0,
+        count: collisions,
+        text: collisions ? `${plural(collisions, "branch collision")}` : "No branch collisions"
+      },
+      {
+        key: "budget",
+        ok: !over,
+        count: total,
+        text: over ? `Over budget (${_fmtMin2(total - cap)} over ${_fmtMin2(cap)})` : `Fits budget (${_fmtMin2(cap - total)} headroom)`
+      }
+    ];
+  }
+  function planIsNotReady(pf, opts = {}) {
+    if (!pf)
+      return false;
+    if (pf.ok === false)
+      return true;
+    return planReadinessItems(pf, opts).some((i) => !i.ok);
+  }
+  function planTicketRows(pf) {
+    const missing = new Set(pf && pf.warnings && pf.warnings.missing_ac || []);
+    return (pf && pf.dag && pf.dag.tickets || []).map((t) => ({
+      number: t.number,
+      title: t.title || "",
+      hasAc: !missing.has(t.id),
+      size: t.size || null
+    }));
+  }
+  function _checklistHtml(items) {
+    return `<div class="plan-checklist" data-ref="plan.readiness-checklist">` + items.map(
+      (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc2(i.text)}</span></div>`
+    ).join("") + `</div>`;
+  }
+  function _ticketRowHtml(t) {
+    const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size">${_esc2(t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    return `<div class="plan-ticket-row"><span class="mono plan-ticket-num">#${_esc2(t.number)}</span><span class="plan-ticket-title">${_esc2(t.title)}</span>${ac}${size}</div>`;
+  }
+  function planNotReadyHtml(label, opts) {
+    const { display, pf, busy, error, budgetMinutes, sizeMinutes } = opts;
+    const l = _esc2(label);
+    const items = planReadinessItems(pf, { budgetMinutes, sizeMinutes });
+    const ready = !planIsNotReady(pf, { budgetMinutes, sizeMinutes });
+    const rows = planTicketRows(pf);
+    const chip = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
+    const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
+    const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
+    const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc2(error)}</div>` : "";
+    return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
+    <div class="plan-not-ready-head">${chip}<b class="plan-row-name">${_esc2(display)}</b>
+      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}</span>
+      <span class="plan-row-spacer"></span>${fix}${run}</div>
+    ${err}${_checklistHtml(items)}
+    <div class="plan-ticket-rows">${rows.map(_ticketRowHtml).join("")}</div>
+  </div>`;
+  }
+  async function _getPreflight(label, repo, fetchFn) {
+    const r = await fetchFn(
+      `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
+    );
+    if (!r.ok)
+      throw new Error(`preflight ${r.status}`);
+    return r.json();
+  }
+  async function planFixReadiness(view) {
+    const { label, repo, state } = view;
+    const f = view.fetch || globalThis.fetch;
+    if (state.busy)
+      return;
+    state.busy = true;
+    state.error = null;
+    view.render();
+    try {
+      const res = await f(
+        `/api/sprints/${encodeURIComponent(label)}/preflight-fix?project=${encodeURIComponent(repo)}`,
+        { method: "POST" }
+      );
+      if (!res.ok)
+        throw new Error(`Fix readiness failed (${res.status})`);
+      if (res.text)
+        await res.text();
+      state.pf = await _getPreflight(label, repo, f);
+    } catch (e) {
+      state.error = e && e.message ? e.message : "Fix readiness failed";
+    } finally {
+      state.busy = false;
+      view.render();
+    }
+  }
+  var _states = /* @__PURE__ */ new Map();
+  function _capOpts() {
+    const g = globalThis;
+    return {
+      budgetMinutes: typeof g._smgmtBudgetMinutes === "function" ? g._smgmtBudgetMinutes() : 180,
+      sizeMinutes: typeof g._sizeMinutes === "function" ? g._sizeMinutes : void 0
+    };
+  }
+  function _renderInto(label, display) {
+    const st = _states.get(label);
+    const unit = document.getElementById(`smgmt-unit-${label}`);
+    if (!st || !unit)
+      return;
+    unit.innerHTML = planNotReadyHtml(label, { display, ...st, ..._capOpts() });
+  }
+  async function planHydrateNotReady(label, display, repo, fetchFn = globalThis.fetch) {
+    if (!label || !repo)
+      return;
+    try {
+      const pf = await _getPreflight(label, repo, fetchFn);
+      if (!planIsNotReady(pf, _capOpts()))
+        return;
+      _states.set(label, { pf, busy: false, error: null });
+      _renderInto(label, display);
+    } catch (_) {
+    }
+  }
+  function planNotReadyInit(doc = globalThis.document) {
+    if (!doc || doc.__planNotReadyInit)
+      return;
+    doc.__planNotReadyInit = true;
+    doc.addEventListener("click", (e) => {
+      const btn = e.target.closest && e.target.closest('[data-action="fix-readiness"]');
+      if (!btn || btn.disabled)
+        return;
+      const label = btn.dataset.label;
+      const st = _states.get(label);
+      if (!st)
+        return;
+      const g = globalThis;
+      const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+      const display = typeof g.sprintLabelDisplay === "function" ? g.sprintLabelDisplay(label) : label;
+      planFixReadiness({ label, repo, state: st, render: () => _renderInto(label, display) });
+    });
+    doc.addEventListener("click", (e) => {
+      const btn = e.target.closest && e.target.closest('.plan-not-ready [data-action="run"]');
+      if (!btn || btn.disabled)
+        return;
+      if (typeof globalThis.smgmtRunSprint === "function")
+        globalThis.smgmtRunSprint(btn.dataset.label);
+    });
+  }
+
   // apps/dashboard/static/src/sprint-board/board-render.js
   var _smgmtResolvedAncestors = /* @__PURE__ */ new Set();
   var _smgmtAggregateCards = null;
@@ -5836,6 +6014,7 @@ ${listing}`
       const bucket = _smgmtCardBucket(label, _planStates);
       if (bucket === "running" || bucket === "draft") {
         planRowsInit();
+        planNotReadyInit();
         const isRun = bucket === "running";
         const rowHtml4 = planSprintRowHtml(label, {
           state: isRun ? "running" : "ready",
@@ -5930,6 +6109,11 @@ ${listing}`
       cards += `</div>`;
     }
     listEl.innerHTML = cards || '<div class="loading-msg">No sprints found.</div>';
+    for (const l of orderedLabels) {
+      if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
+        planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo());
+      }
+    }
     _smgmtInitCapacityGauges(orderedLabels);
     _smgmtRenderAllCapBars();
     _smgmtEnsureCapData(false);
@@ -8148,7 +8332,7 @@ ${listing}`
       throw new Error("HTTP " + resp.status);
     return resp.json();
   }
-  function _esc2(s) {
+  function _esc3(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function _sourceLabel(source) {
@@ -8168,9 +8352,9 @@ ${listing}`
       return '<div class="brain-empty">No results found.</div>';
     }
     return hits.map(function(h) {
-      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc2(_sourceLabel(h.source)) + "</span>";
-      const path = _esc2(h.path || "");
-      const snippet = _esc2(h.snippet || "");
+      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc3(_sourceLabel(h.source)) + "</span>";
+      const path = _esc3(h.path || "");
+      const snippet = _esc3(h.snippet || "");
       return '<div class="brain-hit brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-hit-header">' + badge + '<span class="brain-hit-path">' + path + '</span></div><div class="brain-hit-snippet">' + snippet + "</div></div>";
     }).join("");
   }
@@ -8179,8 +8363,8 @@ ${listing}`
       return "<p>No decisions found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc2(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc2(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc2(d.decision) + "</div>" : "") + "</div>";
+      const path = _esc3(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc3(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc3(d.decision) + "</div>" : "") + "</div>";
     }).join("");
   }
   function _renderOpenDecisions(items) {
@@ -8188,8 +8372,8 @@ ${listing}`
       return "<p>No open decision items found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc2(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc2(d.line) + "</div></div>";
+      const path = _esc3(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc3(d.line) + "</div></div>";
     }).join("");
   }
   function _renderLastLearnings(items) {
@@ -8197,7 +8381,7 @@ ${listing}`
       return "<p>No learnings recorded.</p>";
     }
     return "<ul>" + items.map(function(l) {
-      return "<li>" + _esc2(l) + "</li>";
+      return "<li>" + _esc3(l) + "</li>";
     }).join("") + "</ul>";
   }
   function _renderBacklogRationale(items) {
@@ -8205,8 +8389,8 @@ ${listing}`
       return "<p>No ADR entries found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc2(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc2(d.title || d.path) + "</div></div>";
+      const path = _esc3(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc3(d.title || d.path) + "</div></div>";
     }).join("");
   }
   var _panelsLoaded = false;
@@ -8241,7 +8425,7 @@ ${listing}`
     }
     fetchBrainDoc(slug, path).then(function(data) {
       const content = data.content || "";
-      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc2(content) + "</pre>";
+      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc3(content) + "</pre>";
       contentEl.innerHTML = rendered;
     }).catch(function() {
       contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load document.</div>';

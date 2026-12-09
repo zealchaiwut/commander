@@ -24878,6 +24878,28 @@ function _gssRender(data) {
       </div>
     </div>
 
+    <div class="gss-card" id="gss-usage-budgets">
+      <div class="gss-card-head">
+        <i class="ti ti-gauge" style="color:var(--text-muted)"></i>
+        <div><div class="gss-card-title">Usage budgets</div><div class="gss-card-sub">Token budget per provider, shown as a chip on the Overview. Leave tokens empty for no budget.</div></div>
+      </div>
+      <div class="gss-card-body">
+        ${['subscription','ica'].map(function (prov) {
+          const b = (data.usage_budgets && data.usage_budgets[prov]) || {};
+          const win = b.window || (prov === 'ica' ? 'today' : '5h');
+          return `<div class="gss-row">
+          <div class="gss-label">${prov === 'ica' ? 'ICA' : 'Subscription'}<span class="hint">tokens per window</span></div>
+          <div class="gss-control">
+            <input class="gss-inp gss-inp-num" type="number" min="1" data-gss-budget="${prov}" data-gss-budget-field="tokens" value="${b.tokens ?? ''}" style="width:130px">
+            <select class="gss-select gss-inp" data-gss-budget="${prov}" data-gss-budget-field="window">
+              ${['5h','today','7d','30d'].map(w => `<option value="${w}"${w === win ? ' selected' : ''}>${w}</option>`).join('')}
+            </select>
+          </div>
+        </div>`;
+        }).join('')}
+      </div>
+    </div>
+
     <div class="gss-card">
       <div class="gss-card-head">
         <i class="ti ti-lock" style="color:var(--text-muted)"></i>
@@ -25275,6 +25297,18 @@ async function _gssSave() {
       if (raw.trim()) payload[key] = raw.trim();
     }
   });
+
+  const budgets = {};
+  body.querySelectorAll('[data-gss-budget]').forEach(el => {
+    const b = budgets[el.dataset.gssBudget] = budgets[el.dataset.gssBudget] || {};
+    b[el.dataset.gssBudgetField] = el.value;
+  });
+  const budgetOut = {};
+  Object.keys(budgets).forEach(prov => {
+    const n = parseInt(budgets[prov].tokens, 10);
+    if (!isNaN(n) && n > 0) budgetOut[prov] = { window: budgets[prov].window, tokens: n };
+  });
+  payload.usage_budgets = Object.keys(budgetOut).length ? budgetOut : null;
 
   if (saveBtn) saveBtn.disabled = true;
   try {

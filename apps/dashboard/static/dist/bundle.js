@@ -9321,6 +9321,13 @@ ${listing}`
     }
     return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml2).join("") + "</ul>").join("");
   }
+  function fmtTokens(n) {
+    if (n >= 1e6)
+      return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+    if (n >= 1e3)
+      return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+    return String(n);
+  }
   function usageChipsHtml(summary) {
     const prov = summary && summary.providers || {};
     const names = Object.keys(prov);
@@ -9328,8 +9335,32 @@ ${listing}`
       return '<span class="ov-chip-empty" data-ref="overview.usage-empty">No usage data</span>';
     return names.map((n) => {
       const d = prov[n] || {};
-      const pct = d.pct != null ? " " + Math.round(d.pct) + "%" : "";
-      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '">' + esc(n) + " " + esc(Number(d.total || 0).toLocaleString()) + pct + "</span>";
+      const total = Number(d.total || 0);
+      const pct = d.pct != null ? Math.round(d.pct) : null;
+      const win = d.window || "";
+      const isIca = n === "ica";
+      const label = isIca ? "ICA" : n === "subscription" ? "Subscription" : n;
+      let text = label;
+      if (isIca) {
+        text += " " + fmtTokens(total);
+        if (pct != null)
+          text += " \xB7 " + pct + "%";
+        if (win)
+          text += " " + win;
+      } else {
+        if (pct != null)
+          text += " " + pct + "%";
+        if (win)
+          text += " \xB7 " + win;
+      }
+      let style = "";
+      if (pct != null && pct >= 90)
+        style = ' style="background:#FEE2E2;color:#991B1B;border-color:#FCA5A5"';
+      else if (pct != null && pct >= 80)
+        style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
+      const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
+      const tip = total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
+      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";
     }).join("");
   }
   async function _json(url, init) {
@@ -9348,8 +9379,24 @@ ${listing}`
     const host = root2.querySelector('[data-ref="overview.usage"]');
     if (!host)
       return;
+    const get = fetcher || _json;
     try {
-      host.innerHTML = usageChipsHtml(await (fetcher || _json)("/api/usage/summary?window=today"));
+      let budgets = {};
+      try {
+        budgets = (await get("/api/settings")).usage_budgets || {};
+      } catch (_) {
+      }
+      const winOf = (k, dflt) => budgets[k] && budgets[k].window || dflt;
+      const sw = winOf("subscription", "5h");
+      const iw = winOf("ica", "today");
+      const [sub, ica] = await Promise.all([
+        get("/api/usage/summary?window=" + sw),
+        get("/api/usage/summary?window=" + iw)
+      ]);
+      host.innerHTML = usageChipsHtml({ providers: {
+        subscription: sub.providers.subscription,
+        ica: ica.providers.ica
+      } });
     } catch (_) {
       host.innerHTML = usageChipsHtml(null);
     }

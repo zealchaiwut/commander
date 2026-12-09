@@ -173,6 +173,27 @@ def _invalidate_home_cache(slug: str) -> None:
 
 # ── Settings validation helpers ───────────────────────────────────────────────
 
+def _validate_usage_budgets(value) -> None:
+    """usage_budgets: {provider: {"window": 5h|today|7d|30d, "tokens": int > 0}}."""
+    from fastapi import HTTPException
+    windows = ("5h", "today", "7d", "30d")
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="usage_budgets must be an object or null.")
+    for prov, b in value.items():
+        if prov not in ("subscription", "ica"):
+            raise HTTPException(status_code=422, detail=f"usage_budgets: unknown provider {prov!r}.")
+        if b is None:
+            continue
+        ok = (isinstance(b, dict) and b.get("window") in windows
+              and isinstance(b.get("tokens"), int) and not isinstance(b.get("tokens"), bool)
+              and b["tokens"] > 0)
+        if not ok:
+            raise HTTPException(
+                status_code=422,
+                detail=f"usage_budgets.{prov} needs window in {list(windows)} and integer tokens > 0.",
+            )
+
+
 def _validate_settings_body(body: dict) -> None:
     """Validate a PUT settings body. Raises HTTPException 422/400."""
     from fastapi import HTTPException
@@ -212,6 +233,8 @@ def _validate_settings_body(body: dict) -> None:
                     status_code=422,
                     detail=f"Field '{key}' must be between {meta['min']} and {meta['max']}.",
                 )
+    if body.get("usage_budgets") is not None:
+        _validate_usage_budgets(body["usage_budgets"])
     if "coder_backend" in body and body["coder_backend"] not in _VALID_CODER_BACKENDS:
         raise HTTPException(
             status_code=400,

@@ -72,6 +72,9 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     # Token cost price map: {"model-name": {"in": price_per_1m, "out": price_per_1m}}
     # Null default means "not configured" — Cost tab hides $ column when absent.
     "price_map": {"secret": False, "default": None},
+    # Usage budgets: {"subscription": {"window": "5h", "tokens": N}, "ica": {"window": "today", "tokens": N}}
+    # Null default = no budget; usage pct is then null (never a made-up limit).
+    "usage_budgets": {"secret": False, "default": None},
     # XL split suggestions (issue #1424) — surfaced in Run Sprint preflight modal
     # Tickets at or above this minute threshold (or sized XL) trigger a "Consider splitting" nudge.
     "xl_minute_threshold": {"secret": False, "default": 90},

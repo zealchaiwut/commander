@@ -1,6 +1,6 @@
 {
   "project": "zealchaiwut/commander",
-  "fail": 1323,
+  "fail": 1324,
   "pass": 8148,
   "skip": 289,
   "errored": 312,
@@ -1010,6 +1010,7 @@
     "tests/test_ghost_sprint_create__364.py::TestAC11ZeroSprintEdge::test_backend_returns_1_with_no_sprints",
     "tests/test_ghost_sprint_create__364.py::TestAC2NextFreeNumbering::test_server_returns_placeholder_sprint",
     "tests/test_ghost_sprint_create__364.py::TestAC2NextFreeNumbering::test_server_uses_lowest_free_algorithm",
+    "tests/test_history_inbox_feed.py::test_get_sprint_history_excludes_other_project_rows",
     "tests/test_history_ledger_links__durable.py::test_lifecycle_record_falls_back_to_state",
     "tests/test_home_cache_isolation.py::TestHomeResponseShape::test_all_required_fields_present_on_cache_hit",
     "tests/test_home_cache_isolation.py::TestHomeResponseShape::test_all_required_fields_present_on_cold_call",

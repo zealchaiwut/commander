@@ -391,18 +391,12 @@ def test_project_html_settings_panel_no_model_dropdowns():
 # ── AC1: Sidebar link opens global settings page ─────────────────────────────
 
 def test_sidebar_has_global_settings_link():
-    """Sidebar must have a Global settings link that opens the full page."""
-    html_path = DASHBOARD_DIR / "static" / "project.html"
-    content = html_path.read_text(encoding="utf-8")
-    assert 'id="sb-global-settings-link"' in content, (
-        "project.html must have sb-global-settings-link in the sidebar"
-    )
-    assert "openGlobalSettingsPage" in content, (
-        "project.html must wire openGlobalSettingsPage for global settings navigation"
-    )
-    assert "ti-settings" in content, (
-        "project.html must have ti-settings icon for global settings"
-    )
+    """The sidebar shell links Global settings to the full page (#2492 replaced the old sidebar)."""
+    from shell_sidebar_render import sidebar_links
+    links = sidebar_links(path="/project/commander/sprint-mgmt")
+    gs = next(l for l in links if l["ref"] == "shell.sidebar.global-settings")
+    assert gs["href"] == "/project/commander/global-settings"
+    assert gs["label"] == "Global settings"
 
 
 def test_global_settings_is_full_page_not_modal():

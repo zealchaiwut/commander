@@ -199,7 +199,12 @@ def open_issue_numbers_for_label(
         if state != "open":
             continue
         names = {lbl.get("name") for lbl in issue.get("labels", [])}
-        if not names & {DISPATCHABLE_LABEL, REWORK_LABEL}:
+        awaiting = {DISPATCHABLE_LABEL, REWORK_LABEL}
+        if "." in sprint_label:
+            # Child retry sprints (#2489): step-mode retries park the ticket at
+            # SIT so only the tester step reruns.
+            awaiting.add("SIT")
+        if not names & awaiting:
             continue
         try:
             numbers.append(int(issue["number"]))

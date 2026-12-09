@@ -32,10 +32,11 @@ function tab(rawPath) {
 
 // ── AC1 / AC2 / AC3: failures and brain must map to themselves ───────────────
 
-test('failures → "failures"', () => {
+test('failures → History view with failed filter (#2493)', () => {
   const result = _parseUrlImpl('/project/commander/failures', '');
-  assert.equal(result.tab, 'failures',
-    'failures must map to "failures", not fall through to sprint-mgmt');
+  assert.equal(result.tab, 'sprint-mgmt');
+  assert.equal(result.view, 'history');
+  assert.equal(result.filter, 'failed');
   assert.equal(result.slug, 'commander');
 });
 
@@ -129,18 +130,18 @@ test('non-project path → slug=null, tab=sprint-mgmt', () => {
 // ── Query-string parsing (view / filter) ─────────────────────────────────────
 
 test('view param is parsed and lowercased', () => {
-  const result = _parseUrlImpl('/project/commander/failures', '?view=Board');
+  const result = _parseUrlImpl('/project/commander/sprint-mgmt', '?view=Board');
   assert.equal(result.view, 'board');
-  assert.equal(result.tab, 'failures');
+  assert.equal(result.tab, 'sprint-mgmt');
 });
 
 test('filter param is parsed and lowercased', () => {
-  const result = _parseUrlImpl('/project/commander/failures', '?filter=Errors');
+  const result = _parseUrlImpl('/project/commander/sprint-mgmt', '?filter=Errors');
   assert.equal(result.filter, 'errors');
 });
 
 test('absent view/filter → null', () => {
-  const result = _parseUrlImpl('/project/commander/failures', '');
+  const result = _parseUrlImpl('/project/commander/sprint-mgmt', '');
   assert.equal(result.view, null);
   assert.equal(result.filter, null);
 });

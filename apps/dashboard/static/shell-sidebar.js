@@ -1,0 +1,126 @@
+/* Persistent left sidebar shell (issue #2492). Vanilla JS, desktop only, light theme.
+ * Loaded by every page; renders nav[data-ref="shell.sidebar"] from GET /api/sidebar. */
+(function () {
+  "use strict";
+
+  var COLORS = {
+    gray: "#6b7280", blue: "#3b82f6", green: "#16a34a", purple: "#8b5cf6",
+    red: "#dc2626", orange: "#ea580c", yellow: "#ca8a04", pink: "#db2777",
+    cyan: "#0891b2", indigo: "#4f46e5", amber: "#d97706",
+  };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function currentSlug(pathname) {
+    var m = /^\/project\/([^/]+)/.exec(pathname || "");
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function isSettingsPath(pathname) {
+    return /^\/project\/[^/]+\/global-settings\/?$/.test(pathname || "");
+  }
+
+  function sprintPillText(sr) {
+    var label = String(sr.label || "").replace(/^sprint-/, "S");
+    var p = sr.progress;
+    return p && p.total ? label + " " + p.done + "/" + p.total : label;
+  }
+
+  /* Pure renderer — exported for tests. */
+  function renderSidebar(data, pathname) {
+    var projects = (data && data.projects) || [];
+    var count = (data && data.attention_count) || 0;
+    var slug = currentSlug(pathname);
+    var onSettings = isSettingsPath(pathname);
+    var onOverview = pathname === "/" || pathname === "/home";
+    var h = "";
+
+    h += '<div class="ss-brand" data-ref="shell.sidebar.brand"><b>Commander</b></div>';
+    h += '<a class="ss-item' + (onOverview ? " ss-on" : "") + '" href="/" data-ref="shell.sidebar.overview"' +
+      (onOverview ? ' aria-current="page"' : "") + ">Overview" +
+      (count > 0
+        ? '<span class="ss-badge" data-ref="shell.sidebar.attention-badge">' + esc(count) + "</span>"
+        : "") + "</a>";
+    h += '<div class="ss-hdr">PROJECTS</div>';
+    h += '<div class="ss-projects" data-ref="shell.sidebar.projects">';
+    projects.forEach(function (p) {
+      var active = !onSettings && p.slug === slug;
+      var col = COLORS[p.color] || p.color || COLORS.gray;
+      h += '<a class="ss-item' + (active ? " ss-on" : "") + '" href="/project/' + encodeURIComponent(p.slug) +
+        '/sprint-mgmt" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
+        (active ? ' aria-current="page"' : "") + '><span class="ss-dot" style="background:' + esc(col) + '"></span>' +
+        '<span class="ss-name">' + esc(p.name) + "</span>" +
+        (p.sprint_running
+          ? '<span class="ss-pill" data-ref="shell.sidebar.sprint-pill">' + esc(sprintPillText(p.sprint_running)) + "</span>"
+          : "") + "</a>";
+    });
+    h += "</div>";
+    /* Utility pages the old top nav linked to (#2263 diagnostics, #2290 dev report). */
+    h += '<div class="ss-tools" data-ref="shell.sidebar.tools">';
+    [["/report", "Dev report", "shell.sidebar.dev-report"], ["/diagnostics", "Diagnostics", "shell.sidebar.diagnostics"]]
+      .forEach(function (t) {
+        var on = pathname === t[0];
+        h += '<a class="ss-item' + (on ? " ss-on" : "") + '" href="' + t[0] + '" data-ref="' + t[2] + '"' +
+          (on ? ' aria-current="page"' : "") + ">" + t[1] + "</a>";
+      });
+    h += "</div>";
+    var settingsSlug = slug || (projects[0] && projects[0].slug) || "";
+    h += '<a class="ss-item ss-settings' + (onSettings ? " ss-on" : "") + '" data-ref="shell.sidebar.global-settings" href="' +
+      (settingsSlug ? "/project/" + encodeURIComponent(settingsSlug) + "/global-settings" : "/") + '"' +
+      (onSettings ? ' aria-current="page"' : "") + ">Global settings</a>";
+    return h;
+  }
+
+  var CSS =
+    'body{padding-left:240px;box-sizing:border-box}' +
+    'nav[data-ref="shell.sidebar"]{position:fixed;left:0;top:0;bottom:0;width:240px;z-index:900;box-sizing:border-box;' +
+    "background:#FAFAFA;border-right:1px solid #E4E4E7;padding:16px 12px;display:flex;flex-direction:column;gap:2px;" +
+    "font:13px/1.4 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:#18181B}" +
+    ".ss-brand{padding:4px 10px 18px;font-size:14px}" +
+    ".ss-hdr{font-size:11px;font-weight:600;color:#71717A;padding:18px 10px 6px;letter-spacing:.04em}" +
+    ".ss-projects{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px}" +
+    ".ss-item{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:#3F3F46;text-decoration:none}" +
+    ".ss-item:hover{background:#F4F4F5}.ss-on{background:#E4E4E7;color:#18181B;font-weight:600}" +
+    ".ss-dot{width:10px;height:10px;border-radius:3px;flex:none}.ss-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    ".ss-badge{margin-left:auto;background:#FEE2E2;color:#991B1B;border-radius:9px;padding:0 7px;font-size:11px;font-weight:600}" +
+    ".ss-pill{margin-left:auto;font-size:11px;color:#1D4ED8;background:#DBEAFE;border-radius:9px;padding:0 7px;white-space:nowrap}" +
+    ".ss-tools{flex:none;margin-top:8px;display:flex;flex-direction:column;gap:2px}" +
+    ".ss-settings{flex:none;margin-top:8px;border-top:1px solid #E4E4E7;border-radius:0 0 6px 6px;padding-top:12px}" +
+    "@media (max-width:699px){body{padding-left:0}nav[data-ref=\"shell.sidebar\"]{display:none}}";
+
+  function mount(doc, data, pathname) {
+    var nav = doc.querySelector('[data-ref="shell.sidebar"]');
+    if (!nav) {
+      var style = doc.createElement("style");
+      style.textContent = CSS;
+      doc.head.appendChild(style);
+      nav = doc.createElement("nav");
+      nav.setAttribute("data-ref", "shell.sidebar");
+      nav.setAttribute("aria-label", "Commander");
+      doc.body.insertBefore(nav, doc.body.firstChild);
+    }
+    nav.innerHTML = renderSidebar(data, pathname);
+    return nav;
+  }
+
+  function load() {
+    var loc = window.location;
+    mount(document, { projects: [], attention_count: 0 }, loc.pathname);
+    fetch("/api/sidebar", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d) mount(document, d, loc.pathname); })
+      .catch(function () { /* keep the skeleton */ });
+  }
+
+  if (typeof window !== "undefined") window.commanderSidebar = { renderSidebar: renderSidebar, sprintPillText: sprintPillText };
+  if (typeof module !== "undefined" && module.exports) module.exports = { renderSidebar: renderSidebar, sprintPillText: sprintPillText, CSS: CSS };
+  if (typeof document !== "undefined" && document.body !== undefined) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load);
+    else load();
+    setInterval(function () { if (!document.hidden) load(); }, 60000);
+  }
+})();

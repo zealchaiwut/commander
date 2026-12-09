@@ -42,7 +42,7 @@
       }
 
       /* ── top nav ── */
-      .top-nav {
+      .report-toolbar {
         position: sticky;
         top: 0;
         z-index: var(--z-nav);
@@ -282,11 +282,7 @@
     </style>
   </head>
   <body>
-    <nav class="top-nav" aria-label="Commander">
-      <a href="/" class="nav-back" aria-label="Back to projects">
-        <i class="ti ti-arrow-left" aria-hidden="true"></i> Projects
-      </a>
-      <span class="nav-sep" aria-hidden="true"></span>
+    <nav class="report-toolbar" aria-label="Report date">
       <span class="nav-title" id="nav-title">Dev Report</span>
       <div class="nav-date-group">
         <button class="nav-btn" id="prev-day" title="Previous day" aria-label="Previous day">
@@ -541,5 +537,6 @@
         return html;
       }
     </script>
-  </body>
+  <script src="/static/shell-sidebar.js" defer></script>
+</body>
 </html>

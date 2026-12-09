@@ -40,10 +40,12 @@ def test_demote_dev_report__date_picker_navigation(client):
 def test_demote_dev_report__home_page_has_plain_link(client):
     # AC3: The home page links to `/report` — a plain navigation link
     # /home is a 301 redirect; the actual home page content is served at /
+    # Since #2492 the link lives in the sidebar shell the home page loads.
+    from shell_sidebar_render import hrefs
     r = client.get("/")
     assert r.status_code == 200
-    # Check for a link to /report
-    assert 'href="/report"' in r.text or "href='/report'" in r.text
+    assert r.text.count("/static/shell-sidebar.js") == 1
+    assert "/report" in hrefs(path="/")
 
 
 def test_demote_dev_report__home_html_no_dev_report_references(client):

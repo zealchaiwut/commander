@@ -1,0 +1,219 @@
+"""GET /api/overview/attention — cross-project "Needs attention" list (issue #2494).
+
+One row per item the operator should act on, across every project:
+
+  failed          open ticket labelled ``needs-rework``            (Open log / Retry)
+  ready_to_merge  sprint whose lifecycle is ``ready_to_merge``     (Finish)
+  uat_waiting     sprint with open ``UAT`` tickets                 (Sign off)
+  not_ready       draft sprint with a ticket missing acceptance
+                  criteria                                          (Fix readiness)
+
+A sprint appears in at most one row. Precedence (highest first):
+ready_to_merge > uat_waiting > not_ready. Failed tickets are ticket rows, not
+sprint rows, so they never compete with a sprint row. Rows are ordered by
+category (failed, ready_to_merge, uat_waiting, not_ready), then project order,
+then sprint/ticket. A project that cannot be read is skipped, not fatal.
+Reads are mirror-backed (no GitHub calls beyond what the mirror does).
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter
+
+_DASHBOARD_ROOT = Path(__file__).resolve().parent.parent
+if str(_DASHBOARD_ROOT) not in sys.path:
+    sys.path.insert(0, str(_DASHBOARD_ROOT))
+
+import db  # noqa: E402
+import github_client  # noqa: E402
+import projects as projects_module  # noqa: E402
+from sprint_label_re import SPRINT_BASE_LABEL_RE  # noqa: E402
+from home_service import _project_identity  # noqa: E402
+from project_resolver import resolve_project_path as _project_root_path  # noqa: E402
+
+router = APIRouter(tags=["overview"])
+
+KIND_ORDER = ("failed", "ready_to_merge", "uat_waiting", "not_ready")
+_SPRINT_RE = SPRINT_BASE_LABEL_RE
+_AC_RE = re.compile(r"acceptance criteria", re.IGNORECASE)
+_NON_WORK = {"sprint-summary", "docs", "documentation"}
+
+
+def _labels(issue: dict) -> set[str]:
+    return {lbl.get("name", "") for lbl in issue.get("labels", [])}
+
+
+def _sprint_of(issue: dict) -> str | None:
+    return next((n for n in sorted(_labels(issue)) if _SPRINT_RE.match(n)), None)
+
+
+def _base(slug: str) -> str:
+    return f"/project/{quote(slug, safe='')}/sprint-mgmt"
+
+
+def _row(kind: str, repo: str, slug: str, name: str, sprint: str | None,
+         ticket: int | None, title: str, href: str, actions: list[dict]) -> dict:
+    ident = f"{kind}:{repo}:{ticket if ticket is not None else sprint}"
+    return {"id": ident, "kind": kind, "project": name, "slug": slug, "repo": repo,
+            "sprint": sprint, "ticket": ticket, "title": title, "href": href,
+            "actions": actions}
+
+
+def _project_rows(proj: dict) -> list[dict]:
+    repo = proj["repo"]
+    slug = repo.split("/")[-1]
+    name = _project_identity(repo, proj, slug)["name"]
+    base = _base(slug)
+    issues = [i for i in (github_client.cached_open_issues_with_body(repo) or [])
+              if i.get("state", "open") == "open"]
+    lifecycle = {}
+    for r in db.list_sprints_lifecycle():
+        if r.get("project") == repo and r.get("label"):
+            lifecycle[r["label"]] = db.canonical_lifecycle(r.get("state"))
+
+    rows: list[dict] = []
+    taken: set[str] = set()
+
+    for i in sorted(issues, key=lambda x: x.get("number", 0)):
+        if "needs-rework" not in _labels(i):
+            continue
+        n = i["number"]
+        sprint = _sprint_of(i)
+        log = f"{base}?view=history&filter=failed&ticket={n}"
+        rows.append(_row("failed", repo, slug, name, sprint, n, i.get("title", ""), log, [
+            {"type": "open_log", "label": "Open log", "href": log},
+            {"type": "retry", "label": "Retry", "method": "POST",
+             "url": f"/api/sprints/{quote(sprint or '', safe='')}/retry-child",
+             "body": {"project": repo, "tickets": [n]}},
+        ]))
+
+    by_sprint: dict[str, list[dict]] = {}
+    for i in issues:
+        s = _sprint_of(i)
+        if s and not (_labels(i) & _NON_WORK):
+            by_sprint.setdefault(s, []).append(i)
+
+    def sprint_row(kind: str, s: str, action_type: str, label: str, href: str):
+        taken.add(s)
+        rows.append(_row(kind, repo, slug, name, s, None, s, href,
+                         [{"type": action_type, "label": label, "href": href}]))
+
+    sprints = sorted(set(lifecycle) | set(by_sprint), key=lambda s: int(s.split("-")[1]))
+    sprints = [s for s in sprints if _SPRINT_RE.match(s)]
+    for s in sprints:
+        if lifecycle.get(s) == "ready_to_merge":
+            sprint_row("ready_to_merge", s, "finish", "Finish",
+                       f"{base}?view=board&sprint={s}&action=finish")
+    for s in sprints:
+        if s not in taken and lifecycle.get(s) != "deleted" and any(
+                "UAT" in _labels(i) for i in by_sprint.get(s, [])):
+            sprint_row("uat_waiting", s, "sign_off", "Sign off",
+                       f"{base}?view=history&sprint={s}&action=signoff")
+    for s in sprints:
+        if s in taken or lifecycle.get(s) not in (None, "draft", "unknown"):
+            continue
+        if any(not _AC_RE.search(i.get("body") or "") for i in by_sprint.get(s, [])):
+            sprint_row("not_ready", s, "fix_readiness", "Fix readiness",
+                       f"{base}?view=preflight-fix&sprint={s}")
+    return rows
+
+
+@router.get("/api/overview/attention")
+def get_overview_attention():
+    per_project: list[list[dict]] = []
+    for proj in projects_module.load_projects():
+        try:
+            per_project.append(_project_rows(proj))
+        except Exception:  # unknown / deleted / unreadable project
+            continue
+    rows = [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+    return {"count": len(rows), "rows": rows}
+
+
+# ── GET /api/overview/projects — dense projects table (issue #2495) ──────────
+
+def _sprint_counts(issues: list[dict], sprint: str | None) -> dict:
+    """done/failed/running/total for *sprint*; UAT counts as done (CLAUDE.md)."""
+    out = {"done": 0, "failed": 0, "running": 0, "total": 0}
+    if not sprint:
+        return out
+    for i in issues:
+        if sprint not in _labels(i) or (_labels(i) & _NON_WORK):
+            continue
+        col = github_client.classify_issue(i)
+        out["total"] += 1
+        if col in ("done", "uat"):
+            out["done"] += 1
+        elif "needs-rework" in _labels(i):
+            out["failed"] += 1
+        elif col in ("in-progress", "sit"):
+            out["running"] += 1
+    return out
+
+
+def _latest_run(repo: str) -> dict | None:
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    runs = list_dispatch_runs(
+        Path(__file__).resolve().parent.parent.parent.parent, statuses=None, repo=repo)
+    runs = [r for r in runs if r.get("started_at")]
+    return max(runs, key=lambda r: r["started_at"]) if runs else None
+
+
+def _quality(srv, repo: str) -> tuple[float | None, float | None]:
+    """(1st-pass %, rework %) from the existing analytics metrics definition."""
+    try:
+        m = srv._compute_analytics_metrics(_project_root_path(repo))
+    except Exception:
+        return None, None
+    if not (m.get("first_pass_rate") or {}).get("total_completed"):
+        return None, None
+    return (round(m["first_pass_rate"]["rate"] * 100, 1),
+            round(m["rework_rate"]["rate"] * 100, 1))
+
+
+def _table_row(srv, proj: dict, running: list[dict]) -> dict:
+    from home_service import home_project_data  # noqa: PLC0415
+    repo = proj["repo"]
+    home = home_project_data(proj, running, srv._sprint_statuses)
+    run = _latest_run(repo)
+    live = next((r for r in running if r.get("project") == repo), None)
+    sprint = (live or {}).get("sprint_label") or (run or {}).get("sprint_label")
+    if not sprint:
+        sprint = next(iter(sorted((proj.get("active_sprints") or {}), key=int, reverse=True)), None)
+        sprint = f"sprint-{sprint}" if sprint else None
+    try:
+        issues = db.get_mirrored_issues(repo)
+    except Exception:
+        issues = []
+    active = bool(run and run.get("status") in ("queued", "running"))
+    last_sprint = home.get("last_sprint") or {}
+    first_pass, rework = _quality(srv, repo)
+    return {
+        "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
+        "color": home.get("color"), "status": home.get("status"),
+        "sprint": sprint, "counts": _sprint_counts(issues, sprint),
+        "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
+                   if active and run.get("current_step") else None),
+        "started_by": (run or {}).get("started_by") or ("unknown" if run else None),
+        "last_run": (run or {}).get("started_at") or last_sprint.get("date"),
+        "backlog": home.get("backlog_count", 0),
+        "first_pass_rate": first_pass, "rework_rate": rework,
+        "href": f"/project/{quote(repo.split('/')[-1], safe='')}/sprint-mgmt",
+    }
+
+
+@router.get("/api/overview/projects")
+def get_overview_projects():
+    import server as srv  # noqa: PLC0415 — deferred, avoids circular import
+    running = srv._merge_dispatch_running(srv._all_sprints_running())
+    rows = []
+    for proj in projects_module.load_projects():
+        try:
+            rows.append(_table_row(srv, proj, running))
+        except Exception:  # an unreadable project must not hide the others
+            continue
+    return {"count": len(rows), "projects": rows}

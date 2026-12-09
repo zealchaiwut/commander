@@ -34,10 +34,6 @@
     />
     <link rel="stylesheet" href="/static/css/tokens.css" />
     <style>
-    .usage-chips { display: inline-flex; gap: 6px; align-items: center; }
-    .usage-chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); white-space: nowrap; }
-    .usage-chip--amber { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }
-    .usage-chip--red { background: var(--red-bg); border-color: var(--red); color: var(--red); }
 
       /* ── local token ── */
       :root {
@@ -820,26 +816,6 @@
     </style>
   </head>
   <body>
-    <nav class="top-nav" aria-label="Commander">
-      <span class="top-nav-brand">Commander</span>
-      <span class="top-nav-sep" aria-hidden="true" role="presentation"></span>
-      <span class="top-nav-page">Projects</span>
-      <div class="top-nav-date-nav">
-        <span id="usage-chips" class="usage-chips" role="status" aria-live="polite"></span>
-        <a href="/report" class="nav-btn" title="Dev Report">Report</a>
-        <a href="/diagnostics" class="nav-btn" title="System diagnostics">Diagnostics</a>
-        <button class="nav-btn" id="refresh-btn" onclick="loadReport()">
-          Refresh
-        </button>
-        <span
-          id="dr-live-ts"
-          class="dr-live-ts"
-          aria-live="polite"
-          role="status"
-          title="Last refreshed"
-        ></span>
-      </div>
-    </nav>
 
     <div class="page-body">
       <div id="home">
@@ -849,6 +825,7 @@
       </div>
     </div>
 
+    <script src="/static/shell-sidebar.js" defer></script>
     <script src="/static/visibility.js"></script>
     <script src="/static/add-project-modal.js"></script>
     <script>
@@ -951,47 +928,8 @@
         return true;
       }
 
-      // ── Usage chips (token usage by provider) ───────────────────────────────────
-      function _usageFmt(n) {
-        if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-        if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
-        return String(n);
-      }
-      function _usageChipHtml(name, label, d) {
-        var cls = "usage-chip";
-        if (d.pct != null && d.pct >= 90) cls += " usage-chip--red";
-        else if (d.pct != null && d.pct >= 80) cls += " usage-chip--amber";
-        var text = name === "ica" ? label + " " + _usageFmt(d.total) : label;
-        if (d.pct != null) text += (name === "ica" ? " · " : " ") + Math.round(d.pct) + "%";
-        text += name === "ica" ? " " + d.window : " · " + d.window;
-        var tip = d.total.toLocaleString() + " tokens" +
-          (d.budget_tokens ? " of " + d.budget_tokens.toLocaleString() : "") + " (" + d.window + ")";
-        var el = document.createElement("span");
-        el.className = cls; el.title = tip; el.textContent = text;
-        return el;
-      }
-      async function loadUsageChips() {
-        var host = document.getElementById("usage-chips");
-        if (!host) return;
-        try {
-          var cfg = await (await fetch("/api/settings")).json();
-          var b = cfg.usage_budgets || {};
-          var sw = (b.subscription && b.subscription.window) || "5h";
-          var iw = (b.ica && b.ica.window) || "today";
-          var rs = await Promise.all([
-            fetch("/api/usage/summary?window=" + sw), fetch("/api/usage/summary?window=" + iw)]);
-          if (!rs[0].ok || !rs[1].ok) return;
-          var sub = (await rs[0].json()).providers.subscription;
-          var ica = (await rs[1].json()).providers.ica;
-          host.replaceChildren(
-            _usageChipHtml("subscription", "Subscription", sub),
-            _usageChipHtml("ica", "ICA", ica));
-        } catch (_) { /* chips are optional */ }
-      }
-
       async function init() {
         if (_deckRedirect()) return;
-        loadUsageChips();
         await loadReport();
       }
 

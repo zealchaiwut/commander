@@ -42,12 +42,16 @@ export function _parseUrlImpl(pathname, search = '') {
   const tab = (rawTab === 'tickets')         ? 'tickets'
             : (rawTab === 'sprint')          ? 'sprint-mgmt'
             : (rawTab === 'bulk-create')     ? 'bulk-create'
-            : (rawTab === 'failures')        ? 'failures'
+            : (rawTab === 'failures')        ? 'sprint-mgmt'   // #2493: Failures tab removed → History(failed)
             : (rawTab === 'brain')           ? 'brain'
             : (rawTab === 'deploy')          ? 'deploy'
             : (rawTab === 'settings')        ? 'settings'
             : (rawTab === 'global-settings') ? 'global-settings'
             : 'sprint-mgmt';
+  // Legacy /project/<slug>/failures → History view with the failed filter (#2493).
+  if (rawTab === 'failures') {
+    return { slug, tab, view: 'history', filter: 'failed' };
+  }
   return { slug, tab, view, filter };
 }
 
@@ -57,5 +61,10 @@ export function _parseUrlImpl(pathname, search = '') {
  */
 export function parseUrl() {
   const loc = window.location;
-  return _parseUrlImpl(loc.pathname, loc.search);
+  const st = _parseUrlImpl(loc.pathname, loc.search);
+  // Legacy `#failures` hash → History view with the failed filter (#2493).
+  if (/^#\/?failures$/i.test(loc.hash || '')) {
+    return { ...st, tab: 'sprint-mgmt', view: 'history', filter: 'failed' };
+  }
+  return st;
 }

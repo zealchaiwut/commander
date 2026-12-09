@@ -118,6 +118,27 @@ def rerun_sprint(sprint_label: str, body: SprintRerunBody | None = None):
     return result.to_dict()
 
 
+class RetryChildBody(BaseModel):
+    """Body for POST /api/sprints/{label}/retry-child (issue #2489)."""
+
+    project: str
+    tickets: list[int] = []  # empty -> every failed ticket in the sprint
+    mode: str = "ticket"  # "ticket" | "step"
+    note: str | None = None
+
+
+@router.post("/api/sprints/{sprint_label}/retry-child")
+def retry_child_sprint(sprint_label: str, body: RetryChildBody):
+    """Move failed tickets into a child sprint ``sprint-N.k`` and reset them.
+
+    Does not dispatch; call ``/api/sprints/{child}/dispatch`` afterwards.
+    """
+    result = sprints_service.retry_child(
+        sprint_label, body.project, body.tickets, body.mode, body.note)
+    invalidate_board(body.project)
+    return result
+
+
 class SprintDispatchBody(BaseModel):
     """Body for POST /api/sprints/{label}/dispatch (issue #2315 / #2353).
 
@@ -134,6 +155,9 @@ class SprintDispatchBody(BaseModel):
     repo: str | None = None
     cwd: str | None = None
     baseline_note: str | None = None
+    # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
+    # session; absent -> "api" (#2495).
+    started_by: str | None = None
 
 
 def _commander_repo_root():
@@ -293,6 +317,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         cwd=cwd,
         config=config,
         sprint_branch=sprint_branch,
+        started_by=(body.started_by or "").strip() or "api",
         **kwargs,
     )
     return run.to_dict()
@@ -301,12 +326,87 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
 @router.get("/api/sprints/dispatch/{run_id}")
 def get_dispatch_run(run_id: str):
     """Live status of a dispatch run: current ticket, step, and outcomes."""
-    from services.sprint_manager.dispatch_runner import load_run
+    from services.sprint_manager.dispatch_runner import run_state
 
-    data = load_run(run_id, _commander_repo_root())
+    data = run_state(run_id, _commander_repo_root())
     if data is None:
         raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
     return data
+
+
+@router.get("/api/sprints/dispatch/{run_id}/events")
+def get_dispatch_run_events(run_id: str):
+    """Chronological events for a run: dispatched, babysitter reset, failure (#2502)."""
+    from services.sprint_manager.dispatch_runner import run_events
+
+    events = run_events(run_id, _commander_repo_root())
+    if events is None:
+        raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
+    return {"run_id": run_id, "events": events}
+
+
+@router.get("/api/run/idle")
+def get_run_idle(project: str):
+    """Last run's result + next ready sprint for the idle Run tab (#2502). No GitHub calls."""
+    import db  # noqa: PLC0415
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    from .brief_service import _build_up_next  # noqa: PLC0415
+
+    repo = resolve_project_repo(project)
+    runs = [r for r in list_dispatch_runs(
+                _commander_repo_root(),
+                statuses={"queued", "running", "paused", "done", "failed", "stopped", "interrupted"},
+                repo=repo)
+            if r.get("started_at")]
+    last = max(runs, key=lambda r: r["started_at"]) if runs else None
+    up = _build_up_next(db, repo, repo.split("/")[-1])
+    return {
+        "last_run": ({"run_id": last.get("run_id"), "status": last.get("status"),
+                      "sprint_label": last.get("sprint_label"),
+                      "finished_at": last.get("finished_at") or None} if last else None),
+        "next_sprint": up if up and up.get("ready") and up.get("ticket_count") else None,
+        "repo": repo,
+    }
+
+
+def _active_run_state(run_id: str, *, allow_paused: bool = False) -> dict:
+    from services.sprint_manager.dispatch_runner import run_state
+
+    state = run_state(run_id, _commander_repo_root())
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
+    ok = {"queued", "running"} | ({"paused"} if allow_paused else set())
+    if state.get("status") not in ok:
+        raise HTTPException(
+            status_code=409,
+            detail=f"dispatch run {run_id} is not active (status: {state.get('status')})",
+        )
+    return state
+
+
+@router.post("/api/sprints/dispatch/{run_id}/pause")
+def pause_dispatch_run(run_id: str):
+    """Pause after the current ticket finishes (#2500). Idempotent."""
+    from services.sprint_manager.dispatch_runner import request_pause, run_state
+
+    _active_run_state(run_id, allow_paused=True)
+    request_pause(run_id, _commander_repo_root())
+    return run_state(run_id, _commander_repo_root())
+
+
+@router.post("/api/sprints/dispatch/{run_id}/skip")
+def skip_dispatch_run(run_id: str):
+    """Terminate the current ticket's agent, mark it skipped, move on (#2500)."""
+    from services.sprint_manager.dispatch_runner import request_skip, run_state
+
+    state = _active_run_state(run_id)
+    if state.get("status") != "running" or state.get("current_issue") is None:
+        raise HTTPException(
+            status_code=409, detail=f"dispatch run {run_id} has no ticket currently running"
+        )
+    request_skip(run_id, _commander_repo_root())
+    return run_state(run_id, _commander_repo_root())
 
 
 @router.post("/api/sprints/dispatch/{run_id}/stop")

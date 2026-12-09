@@ -396,5 +396,4 @@ from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa:
 app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 # ── Static files ──────────────────────────────────────────────────────────────
-
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

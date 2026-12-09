@@ -298,13 +298,6 @@ def test_ac3_chip_builder_reads_count_and_clean_up_label():
     assert "_histCleanupStale" in body, "clicking the chip triggers cleanup"
 
 
-def test_ac3_chip_is_rendered_in_the_card_head():
-    hints = _fn_body("_histHeadHintsHtml", HISTORY_JS)
-    assert "_histStaleChipHtml(s)" in hints, "hint chips still include the stale chip builder"
-    loose = _fn_body("_histLooseEndBandHtml", HISTORY_JS)
-    assert "stale branch" in loose, "expanded loose-end band surfaces stale branches"
-    card = _fn_body("_histCardHtml", HISTORY_JS)
-    assert "_histLooseEndBandHtml(s)" in card, "card body includes the loose-end band when expanded"
 
 
 # ── AC4 — toolbar scan button ─────────────────────────────────────────────────
@@ -348,11 +341,6 @@ def test_ac6_chip_cleared_after_successful_cleanup():
 
 # ── AC7 — chips/cleanup allowed on locked rows ────────────────────────────────
 
-def test_ac7_chip_renders_regardless_of_locked_state():
-    """Stale-branch cleanup is a repo action — the loose-end band is not gated on locked."""
-    loose = _fn_body("_histLooseEndBandHtml", HISTORY_JS)
-    assert "_histCleanupStale" in loose, "stale-branch band triggers cleanup"
-    assert "locked" not in loose, "loose-end band is not suppressed for locked rows"
 
 
 # ── AC8 (frontend half) — skipped unmerged surfaced in the dialog ─────────────

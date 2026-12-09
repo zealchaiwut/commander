@@ -443,6 +443,21 @@ function _histFailedBlockHtml(s) {
   </div>`;
 }
 
+// Inline failed-ticket list shown on the card itself (issue #2504). Empty
+// string — no placeholder — when the sprint has no failed tickets.
+export function _histFailedInlineHtml(s) {
+  const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
+  if (!failed.length) return "";
+  const rows = failed
+    .map((ft) => {
+      const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
+      const title = _histFailedIssueMeta(ft, s).title;
+      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
+    })
+    .join("");
+  return `<ul class="hist-failed-inline">${rows}</ul>`;
+}
+
 function _histPartialChildrenHtml(s) {
   const state = (s.lifecycle_state || "").toLowerCase();
   if (state !== "partial_finished") return "";
@@ -1561,7 +1576,7 @@ function _histChildCardHtml(s, group, opts) {
     : "";
 
   return (
-    `<div class="${cls.join(" ")}" data-label="${lbl}">
+    `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
     <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-child-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -1575,7 +1590,9 @@ function _histChildCardHtml(s, group, opts) {
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
+    ${opts.nestedHtml || ""}
   </div>`
   );
 }
@@ -1853,7 +1870,7 @@ function _histCardHtml(s, opts) {
     </div>`
     : "";
 
-  return `<div class="${cls.join(" ")}" data-label="${lbl}">
+  return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
     <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-card-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -1864,6 +1881,7 @@ function _histCardHtml(s, opts) {
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
 }
@@ -2027,40 +2045,38 @@ function _histGroupHasActionable(group) {
   });
 }
 
-function _histSynthParent(baseLabel, group) {
-  const children = group.children || [];
-  return {
-    label: baseLabel,
-    lifecycle_state: "partial_finished",
-    partial_children: children.map((c) => c.label).filter(Boolean),
-    issues: [],
-  };
-}
-
 function _histGroupHtml(group) {
   const bulkBtn = _histBulkCompleteBtnHtml(group);
   const children = group.children || [];
+  // Parent not in the loaded history: children render as top-level cards
+  // rather than under a synthesized parent (issue #2504).
+  if (!group.baseSprint) {
+    return children
+      .map((c) =>
+        _histChildCardHtml(c, group, { dataRef: "history.sprint-card" }),
+      )
+      .join("");
+  }
   if (children.length) {
-    const baseLbl =
-      group.baseLabel || (group.baseSprint && group.baseSprint.label) || "";
+    const baseLbl = group.baseLabel || group.baseSprint.label || "";
     const groupCls =
       "hist-sprint-group" + (_histExpanded.has(baseLbl) ? "" : " collapsed");
-    const parentSprint = group.baseSprint || _histSynthParent(baseLbl, group);
-    const parentCard = _histChildCardHtml(parentSprint, group, {
-      isLineageParent: true,
-      bulkCompleteBtn: bulkBtn,
-    });
     const childHtml = children
       .map((c) => _histChildCardHtml(c, group))
       .join("");
-    return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}<div class="hist-child-wrap">${childHtml}</div></div>`;
+    const parentCard = _histChildCardHtml(group.baseSprint, group, {
+      isLineageParent: true,
+      bulkCompleteBtn: bulkBtn,
+      dataRef: "history.sprint-card",
+      nestedHtml: `<div class="hist-child-wrap">${childHtml}</div>`,
+    });
+    return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}</div>`;
   }
-  if (group.baseSprint) {
-    return _histIsChild(group.baseSprint.label)
-      ? _histChildCardHtml(group.baseSprint, group)
-      : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
-  }
-  return "";
+  return _histIsChild(group.baseSprint.label)
+    ? _histChildCardHtml(group.baseSprint, group, {
+        dataRef: "history.sprint-card",
+      })
+    : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
 }
 
 // ── Folding (issue #807) ────────────────────────────────────────────────────

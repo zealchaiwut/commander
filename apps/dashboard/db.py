@@ -392,6 +392,8 @@ def init_db():
             ("model_name", "TEXT"),
             ("cache_read_tokens", "INTEGER DEFAULT 0"),
             ("cache_write_tokens", "INTEGER DEFAULT 0"),
+            # Dispatch run that spawned the agent (#2695); NULL for manual sessions.
+            ("run_id", "TEXT"),
             # Legacy: written by the removed claude-proxy/ICA routing. Kept so
             # existing databases need no migration; nothing reads or writes it.
             ("ccproxy_profile", "TEXT"),
@@ -1851,6 +1853,10 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
         ("transcript_path", "TEXT"),
         # Hook-driven session key for manual runs (issue #2246).
         ("session_id", "TEXT"),
+        # Dispatch run id + split token counts (#2695).
+        ("dispatch_run_id", "TEXT"),
+        ("input_tokens", "INTEGER"),
+        ("output_tokens", "INTEGER"),
     ):
         try:
             conn.execute(f"ALTER TABLE agent_runs ADD COLUMN {col} {typedef}")
@@ -1985,6 +1991,7 @@ def record_agent_start(
     backend: str | None = None,
     project: str | None = None,
     provider: str | None = None,
+    dispatch_run_id: str | None = None,
 ) -> int | None:
     """Insert an agent_runs row at dispatch time and return its id (issue #764).
 
@@ -2005,10 +2012,12 @@ def record_agent_start(
         cur = conn.execute(
             "INSERT INTO agent_runs "
             "(issue_number, sprint_label, agent, started_at, risk_tier, model_used, routing_reason, "
-            "worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider, "
+            "dispatch_run_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (int(issue_number), sprint_label, agent, started_at, risk_tier, model_used, routing_reason,
-             worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider),
+             worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider,
+             dispatch_run_id),
         )
         conn.commit()
         return cur.lastrowid
@@ -2025,6 +2034,8 @@ def record_agent_finish(
     run_id: int | None = None,
     cost_usd: float | None = None,
     transcript_path: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
 ) -> None:
     """Close the open agent_runs row with finish time, duration and outcome (#764).
 
@@ -2063,7 +2074,8 @@ def record_agent_finish(
         conn.execute(
             "UPDATE agent_runs SET finished_at = ?, duration_seconds = ?, "
             "outcome = ?, total_tokens = ?, cost_usd = ?, "
-            "final_message = ?, transcript_path = ? WHERE id = ?",
+            "final_message = ?, transcript_path = ?, "
+            "input_tokens = ?, output_tokens = ? WHERE id = ?",
             (
                 finished_at,
                 None if duration_seconds is None else int(duration_seconds),
@@ -2072,6 +2084,8 @@ def record_agent_finish(
                 cost_usd,
                 final_message,
                 transcript_path,
+                None if input_tokens is None else int(input_tokens),
+                None if output_tokens is None else int(output_tokens),
                 row["id"],
             ),
         )
@@ -2966,16 +2980,18 @@ def record_token_usage(
     model_name: str | None = None,
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
+    run_id: str | None = None,
 ) -> None:
     now = utc_now()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO token_usage
                (session_id, project, input_tokens, output_tokens, recorded_at,
-                agent_role, model_name, cache_read_tokens, cache_write_tokens)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                agent_role, model_name, cache_read_tokens, cache_write_tokens, run_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (session_id, project, input_tokens, output_tokens, now,
-             agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0),
+             agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0,
+             run_id),
         )
         conn.commit()
 

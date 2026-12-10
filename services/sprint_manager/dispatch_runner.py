@@ -790,6 +790,77 @@ _FAILURE_MARKERS = (
 )
 
 
+# ── Telemetry (#2695) ────────────────────────────────────────────────────────
+# Every spawned step is recorded in agent_runs with real seconds and the input /
+# output tokens the agent reported, keyed by run_id + sprint + project.
+
+_STEP_AGENT = {"documentor": "documenter"}  # run-stats names the agent "documenter"
+
+
+def report_usage(input_tokens: int = 0, output_tokens: int = 0,
+                 duration_s: Optional[float] = None) -> None:
+    """Called by a spawn (real or fake) to report the usage of the step it ran."""
+    _CURRENT.last_usage = {
+        "input_tokens": int(input_tokens or 0),
+        "output_tokens": int(output_tokens or 0),
+        "duration_s": duration_s,
+    }
+
+
+def usage_from_envelope(stdout: str) -> Optional[dict]:
+    """Extract input/output tokens from the agent's JSON result envelope."""
+    for line in reversed((stdout or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                env = json.loads(line)
+            except ValueError:
+                continue
+            usage = env.get("usage") if isinstance(env, dict) else None
+            if not isinstance(usage, dict):
+                return None
+            dur = env.get("duration_ms")
+            return {
+                "input_tokens": int(usage.get("input_tokens") or 0),
+                "output_tokens": int(usage.get("output_tokens") or 0),
+                "duration_s": (dur / 1000.0) if isinstance(dur, (int, float)) else None,
+            }
+    return None
+
+
+def _record_step_telemetry(run: "DispatchRun", step: str, issue: int,
+                           started_iso: str, elapsed: float, ok: bool) -> None:
+    """Persist one step's real duration and token usage. Best-effort."""
+    usage = getattr(_CURRENT, "last_usage", None) or {}
+    _CURRENT.last_usage = None
+    try:
+        import math
+        import db as _db  # noqa: PLC0415
+
+        # Real wall time of the agent run; at least 1s so a ran step is never 0.
+        secs = usage.get("duration_s")
+        if secs is None:
+            secs = elapsed
+        secs = max(1, int(math.ceil(secs)))
+        in_tok = int(usage.get("input_tokens") or 0)
+        out_tok = int(usage.get("output_tokens") or 0)
+        agent = _STEP_AGENT.get(step, step)
+        rid = _db.record_agent_start(
+            issue, run.sprint_label, agent,
+            started_at=started_iso, project=run.repo,
+            dispatch_run_id=run.run_id,
+        )
+        _db.record_agent_finish(
+            issue, run.sprint_label, agent,
+            duration_seconds=secs,
+            outcome="completed" if ok else "failed",
+            total_tokens=in_tok + out_tok, run_id=rid,
+            input_tokens=in_tok, output_tokens=out_tok,
+        )
+    except Exception:  # noqa: BLE001 — telemetry must never fail a dispatch
+        pass
+
+
 def judge_agent_result(returncode: int, stdout: str, stderr: str) -> tuple[bool, str]:
     """Decide whether an agent run actually succeeded.
 
@@ -909,6 +980,9 @@ def _spawn_agent(
     prompt = prompt.rstrip() + "\n\n" + AGENT_PREAMBLE.format(baseline_note=baseline_note)
 
     env = build_agent_env(step, issue, extra_env)
+    _rid = getattr(_CURRENT, "run_id", None)
+    if _rid:
+        env["COMMANDER_RUN_ID"] = _rid  # hook token rows carry the run (#2695)
 
     # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
     # tell them apart (#2415).
@@ -961,6 +1035,9 @@ def _spawn_agent(
     if run_id and repo_root is not None and stop_requested(run_id, repo_root):
         return False, f"{step} agent stopped by operator request"
     proc_returncode, proc_stdout, proc_stderr = proc.returncode, stdout or "", stderr or ""
+    _usage = usage_from_envelope(proc_stdout)
+    if _usage:
+        report_usage(**_usage)
     return judge_agent_result(proc_returncode, proc_stdout, proc_stderr)
 
 
@@ -1439,6 +1516,9 @@ def _execute_run_inner(
                     step_prompt = step_prompt.rstrip() + "\n\n" + extra
             step_model = config.model_for(step) if config else None
 
+            _CURRENT.last_usage = None
+            _spawn_started = _now()
+            _spawn_t0 = time.monotonic()
             ok, detail = spawn(
                 step, issue, run.repo,
                 cwd=step_cwd,
@@ -1446,6 +1526,8 @@ def _execute_run_inner(
                 prompt=step_prompt,
                 model=step_model,
             )
+            _record_step_telemetry(run, step, issue, _spawn_started,
+                                   time.monotonic() - _spawn_t0, ok)
 
             # An agent that ran cleanly has not necessarily moved the ticket
             # (issue #2328). Check its verdict and the board before believing it.
@@ -1516,6 +1598,9 @@ def _execute_run_inner(
             spawn_kwargs = {}
             if step == "reviewer":
                 spawn_kwargs["extra_env"] = reviewer_env(run.repo)
+            _CURRENT.last_usage = None
+            _spawn_started = _now()
+            _spawn_t0 = time.monotonic()
             ok, detail = spawn(
                 step, 0, run.repo,
                 cwd=step_cwd,
@@ -1524,6 +1609,8 @@ def _execute_run_inner(
                 model=_wrapup_model(step, config),
                 **spawn_kwargs,
             )
+            _record_step_telemetry(run, step, 0, _spawn_started,
+                                   time.monotonic() - _spawn_t0, ok)
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
             if ok and step == "reviewer":
                 run.reviewer_findings = parse_reviewer_line(detail)

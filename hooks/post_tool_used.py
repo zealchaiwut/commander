@@ -131,7 +131,11 @@ def main():
     # which can't split cost per project once several projects share a machine.
     project = os.environ.get("COMMANDER_PROJECT") or None
 
+    # COMMANDER_RUN_ID is set by dispatch_runner so token rows carry the run (#2695).
+    run_id = os.environ.get("COMMANDER_RUN_ID") or None
+
     event = {
+        "run_id":            run_id,
         "session_id":        session_id,
         "event_type":        "token_usage",
         "working_dir":       working_dir,

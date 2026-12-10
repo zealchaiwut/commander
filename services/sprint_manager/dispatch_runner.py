@@ -1503,6 +1503,32 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
     return n
 
 
+def _emit(run: "DispatchRun", type: str, *, ticket: Optional[int] = None,
+          step: Optional[str] = None, **payload) -> None:
+    """Append a dispatch event (issue #2701). Call after the state is saved.
+
+    Never raises: the events feed must not be able to fail a run.
+    """
+    try:
+        import db as _db  # noqa: PLC0415
+        _db.record_dispatch_event(
+            type, project=run.repo, run_id=run.run_id,
+            ticket=ticket, step=step, payload=payload)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _stopped(run: "DispatchRun", repo_root: Path, issue=None, step=None) -> "DispatchRun":
+    """Commit the stopped state, then emit run_stopped."""
+    run.status = "stopped"
+    run.current_issue = None
+    run.current_step = None
+    run.finished_at = _now()
+    save_run(run, repo_root)
+    _emit(run, "run_stopped", ticket=issue, step=step)
+    return run
+
+
 def _execute_run_inner(
     run: DispatchRun,
     *,
@@ -1527,6 +1553,7 @@ def _execute_run_inner(
     run.status = "running"
     run.started_at = run.started_at or _now()
     save_run(run, repo_root)
+    _emit(run, "run_started", sprint=run.sprint_label, tickets=list(run.tickets))
 
     for issue in run.tickets:
         if issue in run.skipped:
@@ -1543,12 +1570,7 @@ def _execute_run_inner(
         _clear_flag(skip_flag_path(run.run_id, repo_root))
         for step in STEPS:
             if stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, issue, step)
 
             if step == "coder" and _skip_coder_for_step_retry(run, issue, verify):
                 continue
@@ -1558,6 +1580,7 @@ def _execute_run_inner(
             run.step_started_at = _now()
             _step_t0 = time.monotonic()
             save_run(run, repo_root)
+            _emit(run, "step_started", ticket=issue, step=step)
 
             # Per-step prompt, worktree and model come from the project's
             # sprint.yaml. coder and tester have separate clones (#2325).
@@ -1599,20 +1622,18 @@ def _execute_run_inner(
                 run.current_issue = None
                 run.current_step = None
                 save_run(run, repo_root)
+                _emit(run, "step_finished", ticket=issue, step=step, ok=False, skipped=True)
                 break
 
             run.outcomes.append(StepOutcome(
                 issue=issue, step=step, ok=ok, detail=detail,
                 duration_s=round(time.monotonic() - _step_t0, 1)))
+            _emit(run, "step_finished", ticket=issue, step=step, ok=ok,
+                  duration_s=run.outcomes[-1].duration_s)
 
             # Stop killed the agent mid-step: that is a stop, not a failure.
             if not ok and stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, issue, step)
 
             if not ok:
                 run.status = "failed"
@@ -1622,9 +1643,13 @@ def _execute_run_inner(
                 run.current_step = None
                 run.finished_at = _now()
                 save_run(run, repo_root)
+                _emit(run, "ticket_failed", ticket=issue, step=step, detail=str(detail)[:500])
+                _emit(run, "run_finished", status="failed")
                 return run
 
             save_run(run, repo_root)
+            if step == STEPS[-1]:
+                _emit(run, "queue_advanced", ticket=issue, remaining=run.remaining())
 
     # Once-per-sprint wrap-up before the sprint→develop PR (issue #2343).
     # Skipped when there is no sprint branch — there is nothing to review/doc
@@ -1632,12 +1657,7 @@ def _execute_run_inner(
     if run.sprint_branch:
         for step in WRAPUP_STEPS:
             if stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, None, step)
 
             if _wrapup_skipped(step):
                 run.outcomes.append(StepOutcome(
@@ -1668,16 +1688,12 @@ def _execute_run_inner(
             _record_step_telemetry(run, step, 0, _spawn_started,
                                    time.monotonic() - _spawn_t0, ok)
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
+            _emit(run, "step_finished", step=step, ok=ok)
             if ok and step == "reviewer":
                 run.reviewer_findings = parse_reviewer_line(detail)
 
             if not ok and stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, None, step)
 
             if not ok:
                 run.status = "failed"
@@ -1686,6 +1702,7 @@ def _execute_run_inner(
                 run.current_step = None
                 run.finished_at = _now()
                 save_run(run, repo_root)
+                _emit(run, "run_finished", status="failed")
                 return run
 
             save_run(run, repo_root)
@@ -1706,6 +1723,7 @@ def _execute_run_inner(
         run.sprint_pr_number = pr_num
 
     save_run(run, repo_root)
+    _emit(run, "run_finished", status="done")
     return run
 
 

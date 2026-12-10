@@ -718,11 +718,14 @@ def get_sprint_live_snapshot(sprint_label: str, project: str):
             }
             step = d_runs[0].get("current_step")
             if step in ("coder", "tester") and not active_agents:
+                steps = [c for c in (d_runs[0].get("current_steps") or [])
+                         if c.get("step") in ("coder", "tester")] or [
+                    {"issue": d_runs[0]["current_issue"], "step": step}]
                 payload["active_agents"] = [{
-                    "name": step,
-                    "ticket": payload["current_ticket"],
+                    "name": c["step"],
+                    "ticket": {"number": c["issue"], "title": ""},
                     "pid": None,
-                }]
+                } for c in steps]
                 payload["active_agent"] = {
                     "name": step, "model": None, "pid": None,
                     "ticket": payload["current_ticket"],

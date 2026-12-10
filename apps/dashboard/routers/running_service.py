@@ -80,6 +80,12 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
     failed_issue = run.get("failed_issue")
     current_issue = run.get("current_issue")
     current_step = run.get("current_step")
+    # Pipelined runs have two in-flight steps (#2510); older runs only the one.
+    steps = [c for c in (run.get("current_steps") or [])
+             if c.get("step") in ("coder", "tester")]
+    if not steps and current_issue is not None and current_step in ("coder", "tester"):
+        steps = [{"issue": current_issue, "step": current_step}]
+    step_by_issue = {c["issue"]: c["step"] for c in steps}
 
     issues_out: list[dict] = []
     done_count = 0
@@ -95,10 +101,11 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
             failed_count += 1
             agent_status = "failed"
             agent = None
-        elif current_issue is not None and num == current_issue:
+        elif num in step_by_issue or (current_issue is not None and num == current_issue):
             status = "in-progress"
             agent_status = "running"
-            agent = current_step if current_step in ("coder", "tester") else None
+            agent = step_by_issue.get(num) or (
+                current_step if current_step in ("coder", "tester") else None)
         else:
             status = "pending"
             agent_status = None
@@ -118,7 +125,8 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
             "coder_provider": None,
             "tester_attempt_count": 0,
             "coder_attempt": 0,
-            "pipeline_stage": current_step if num == current_issue else None,
+            "pipeline_stage": step_by_issue.get(num) or (
+                current_step if num == current_issue else None),
             "category": None,
             "failure_reason": None,
         })
@@ -130,12 +138,12 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
         {"number": current_issue, "title": ""} if current_issue is not None else None
     )
     active_agents: list[dict] = []
-    if current_issue is not None and current_step in ("coder", "tester"):
-        active_agents = [{
-            "name": current_step,
-            "ticket": current_ticket,
+    for c in steps:
+        active_agents.append({
+            "name": c["step"],
+            "ticket": {"number": c["issue"], "title": ""},
             "pid": None,
-        }]
+        })
 
     dispatch = dispatch_live_fields(run)
     return {
@@ -148,7 +156,7 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
         "started_at": run.get("started_at") or None,
         "current_ticket": current_ticket,
         "active_agents": active_agents,
-        "pipeline_mode": False,
+        "pipeline_mode": bool(run.get("pipeline")),
         "levels": [],
         "done_count": done_count,
         "failed_count": failed_count,
@@ -158,8 +166,8 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
         "complete_count": complete_count,
         "est_remaining_minutes": 0,
         "issues": issues_out,
-        "active_coder_slots": 1 if current_step == "coder" else 0,
-        "active_tester_slots": 1 if current_step == "tester" else 0,
+        "active_coder_slots": sum(1 for c in steps if c["step"] == "coder"),
+        "active_tester_slots": sum(1 for c in steps if c["step"] == "tester"),
         "max_coder_slots": 1,
         "max_tester_slots": 1,
         "run_state": "running",

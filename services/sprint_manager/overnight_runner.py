@@ -16,6 +16,7 @@ from typing import Callable, Optional
 
 from services.sprint_manager.dispatch_runner import (
     DispatchRun,
+    derive_stop_reason,
     ProjectDispatchConfig,
     load_run,
     runtime_dir,
@@ -49,6 +50,8 @@ class OvernightRun:
     started_at: str = ""
     finished_at: str = ""
     detail: str = ""
+    last_failed_step: Optional[str] = None
+    stop_reason: Optional[str] = None  # why the run ended (#2696)
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +69,8 @@ class OvernightRun:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "detail": self.detail,
+            "last_failed_step": self.last_failed_step,
+            "stop_reason": self.stop_reason,
         }
 
 
@@ -78,6 +83,10 @@ def stop_flag_path(overnight_id: str, repo_root: Path) -> Path:
 
 
 def save_overnight(run: OvernightRun, repo_root: Path) -> Path:
+    if run.stop_reason is None and run.status in ("done", "exhausted", "stopped", "interrupted"):
+        d = run.to_dict()
+        d["failed_step"] = run.last_failed_step
+        run.stop_reason = derive_stop_reason(d)
     path = overnight_path(run.overnight_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
@@ -209,6 +218,7 @@ def execute_overnight(
         # failed
         failed_issue = data.get("failed_issue")
         run.last_failed_issue = failed_issue
+        run.last_failed_step = data.get("failed_step")
         remaining = list(data.get("remaining") or [])
         if not remaining and failed_issue is not None:
             remaining = [failed_issue]

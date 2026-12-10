@@ -402,6 +402,7 @@ def init_db():
                 conn.execute(f"ALTER TABLE token_usage ADD COLUMN {col} {coltype}")
             except Exception:
                 pass  # column already exists — ignore
+        _create_dispatch_events_table(conn)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS project_events (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2880,6 +2881,76 @@ def record_event(
             (project, now, source, actor, type, target, action_id, json.dumps(detail)),
         )
         conn.commit()
+
+
+# ── Dispatch events feed (issue #2701) ────────────────────────────────────────
+# Append-only. The name `events` is already the structured activity log, so the
+# feed lives in `dispatch_events`. Only INSERT and SELECT exist for it; its
+# AUTOINCREMENT id is the monotonically increasing cursor.
+
+def _create_dispatch_events_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS dispatch_events (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            type       TEXT NOT NULL,
+            project    TEXT NOT NULL DEFAULT '',
+            run_id     TEXT,
+            ticket     INTEGER,
+            step       TEXT,
+            payload    TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def record_dispatch_event(
+    type: str,
+    project: str | None = None,
+    run_id: str | None = None,
+    ticket: int | None = None,
+    step: str | None = None,
+    payload: dict | None = None,
+) -> int:
+    """Append one row to dispatch_events; returns its id (the cursor)."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with get_conn() as conn:
+        _create_dispatch_events_table(conn)
+        cur = conn.execute(
+            "INSERT INTO dispatch_events "
+            "(type, project, run_id, ticket, step, payload, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (type, project or "", run_id, ticket, step,
+             json.dumps(payload or {}), now),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
+
+def get_dispatch_events(
+    since: int = 0, project: str | None = None, limit: int = 500
+) -> list[dict]:
+    """Events with id > since, ascending, optionally for one project."""
+    sql = "SELECT * FROM dispatch_events WHERE id > ?"
+    args: list = [since]
+    if project:
+        sql += " AND project = ?"
+        args.append(project)
+    sql += " ORDER BY id ASC LIMIT ?"
+    args.append(limit)
+    with get_conn() as conn:
+        _create_dispatch_events_table(conn)
+        rows = conn.execute(sql, args).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["payload"] = json.loads(d["payload"])
+        except (TypeError, ValueError):
+            d["payload"] = {}
+        out.append(d)
+    return out
 
 
 def record_project_event(

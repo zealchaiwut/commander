@@ -97,7 +97,18 @@ def _read_last_usage_from_transcript(transcript_path: str) -> tuple[int, int, in
     return 0, 0, 0, 0
 
 
+def _touch_heartbeat():
+    """Tell the dispatch runner this step is alive (stall detection, #2702)."""
+    path = os.environ.get("COMMANDER_HEARTBEAT_FILE")
+    if path:
+        try:
+            os.utime(path, None) if os.path.exists(path) else open(path, "a").close()
+        except OSError:
+            pass
+
+
 def main():
+    _touch_heartbeat()
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw)

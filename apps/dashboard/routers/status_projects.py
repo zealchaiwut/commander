@@ -70,6 +70,20 @@ def _running(repo: str, project_root: Path) -> Optional[dict]:
     }
 
 
+def _stalled_runs(repo: str, project_root: Path) -> list[dict]:
+    """Runs ended as stalled or crashed (issue #2702)."""
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+
+    out = []
+    for run in list_dispatch_runs(project_root, statuses=None, repo=repo):
+        reason = run.get("stop_reason")
+        if reason in ("stalled", "crashed"):
+            out.append({"run_id": run.get("run_id"), "label": run.get("sprint_label"),
+                        "stop_reason": reason, "step": run.get("failed_step"),
+                        "issue": run.get("failed_issue")})
+    return out
+
+
 def _needs_attention(repo: str, project_root: Path) -> dict:
     import db  # noqa: PLC0415
     from routers import brief_service as bs  # noqa: PLC0415
@@ -87,6 +101,7 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
                            or ", ".join(sorted(names & _FAILED_LABELS))})
         elif "uat" in names:
             waiting_uat.append(entry)
+    stalled = _stalled_runs(repo, project_root)
     ready = [{"label": s.get("label")}
              for s in bs._sprints_in_state(db, {"ready_to_merge"}, repo, slug)]
     drafts = [{"label": s.get("label"), "state": s.get("state")}
@@ -98,6 +113,7 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
 
     return {
         "failed": sorted(failed, key=key),
+        "stalled": stalled,
         "ready_to_merge": ready,
         "waiting_uat": sorted(waiting_uat, key=key),
         "needs_human": sorted(needs_human, key=key),

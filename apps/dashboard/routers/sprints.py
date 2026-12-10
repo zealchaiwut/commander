@@ -323,6 +323,16 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
     return run.to_dict()
 
 
+@router.get("/api/sprints/{sprint_label}/runs")
+def get_sprint_runs(sprint_label: str, project: str):
+    """All dispatch/overnight/queue runs for a sprint, newest first, with stop reasons (#2696)."""
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_sprint_runs  # noqa: PLC0415
+
+    repo = resolve_project_repo(project)
+    return list_sprint_runs(_commander_repo_root(), sprint_label, repo=repo)
+
+
 @router.get("/api/sprints/dispatch/{run_id}")
 def get_dispatch_run(run_id: str):
     """Live status of a dispatch run: current ticket, step, and outcomes."""

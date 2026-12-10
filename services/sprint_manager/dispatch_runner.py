@@ -114,6 +114,8 @@ class DispatchRun:
     skipped: list[int] = field(default_factory=list)
     # When the current step began (#2501); drives the live step timer.
     step_started_at: Optional[str] = None
+    # Why the run ended (#2696); written once the run is terminal.
+    stop_reason: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -139,6 +141,7 @@ class DispatchRun:
             "started_by": self.started_by,
             "skipped": list(self.skipped),
             "step_started_at": self.step_started_at,
+            "stop_reason": self.stop_reason,
         }
 
     def remaining(self) -> list[int]:
@@ -162,7 +165,43 @@ def stop_flag_path(run_id: str, repo_root: Path) -> Path:
     return runtime_dir(repo_root) / f"dispatch-{run_id}.stop"
 
 
+def derive_stop_reason(data: dict) -> Optional[str]:
+    """Stop reason for a run record, or None while it is still active (#2696).
+
+    One of ``completed``, ``failed:<issue>/<step>``, ``stopped_by_user``,
+    ``stalled``, ``server_restart``, ``crashed``. Works for dispatch and
+    overnight records; an explicit ``stop_reason`` always wins.
+    """
+    if data.get("stop_reason"):
+        return data["stop_reason"]
+    status = data.get("status")
+    if status in ("done",):
+        return "completed"
+    if status == "stopped":
+        return "stopped_by_user"
+    if status == "interrupted":
+        return "server_restart"
+    if status in ("failed", "exhausted"):
+        if str(data.get("error") or "").startswith("runner crashed"):
+            return "crashed"
+        issue = data.get("failed_issue", data.get("last_failed_issue"))
+        step = data.get("failed_step")
+        if issue is not None and step:
+            return f"failed:{issue}/{step}"
+        if issue is None and step:  # wrap-up step failure: no ticket
+            return f"failed:0/{step}"
+        if status == "failed":
+            outs = [o for o in data.get("outcomes") or [] if not o.get("ok")]
+            if outs:
+                return f"failed:{outs[-1].get('issue')}/{outs[-1].get('step')}"
+            return "crashed"
+        return "stalled"
+    return None
+
+
 def save_run(run: DispatchRun, repo_root: Path) -> Path:
+    if run.stop_reason is None and run.status in ("done", "failed", "stopped", "interrupted"):
+        run.stop_reason = derive_stop_reason(run.to_dict())
     path = run_path(run.run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Atomic write: a concurrent poll must never read a partial file.
@@ -1410,6 +1449,7 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             continue
         if data.get("status") in ("running", "queued"):
             data["status"] = "interrupted"
+            data["stop_reason"] = "server_restart"
             data["finished_at"] = _now()
             # An agent the dead server spawned may still be running: terminate
             # it when it verifiably is ours, otherwise just record the pid.
@@ -1430,6 +1470,22 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, f)
             n += 1
+    # Overnight / queue records left active by the dead process (#2696).
+    for pat, active in (("overnight-*.json", ("queued", "dispatching", "retrying")),
+                        ("queue-*.json", ("queued", "running", "dispatching", "retrying"))):
+        for f in d.glob(pat):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(data, dict) and data.get("status") in active:
+                data["status"] = "interrupted"
+                data["stop_reason"] = "server_restart"
+                data["finished_at"] = _now()
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                os.replace(tmp, f)
+                n += 1
     # Pid files and stop flags that no live run owns are litter.
     for pat in ("dispatch-*.pid", "dispatch-*.stop"):
         for f in d.glob(pat):
@@ -1710,3 +1766,95 @@ def start_run(
     )
     thread.start()
     return run
+
+
+def list_sprint_runs(repo_root: Path, sprint_label: str, repo: Optional[str] = None) -> list[dict]:
+    """Every dispatch / overnight / queue run for a sprint, newest first (#2696).
+
+    Local run files only — no GitHub. Scans the project root and Commander's own
+    runtime dir (cross-project dispatch writes under the latter); de-duplicates
+    by run id.
+    """
+    roots = [runtime_dir(repo_root)]
+    crt = runtime_dir(_COMMANDER_ROOT)
+    if crt not in roots:
+        roots.append(crt)
+    seen: set[str] = set()
+    items: list[dict] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for kind, pat, idkey in (("dispatch", "dispatch-*.json", "run_id"),
+                                 ("overnight", "overnight-*.json", "overnight_id"),
+                                 ("queue", "queue-*.json", "run_id")):
+            for f in sorted(root.glob(pat)):
+                try:
+                    data = json.loads(f.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    continue
+                if not isinstance(data, dict) or data.get("sprint_label") != sprint_label:
+                    continue
+                if repo:
+                    rr = data.get("repo") or ""
+                    if rr and rr != repo and not _repo_aliases_match(rr, repo):
+                        continue
+                rid = data.get(idkey) or data.get("run_id") or f.stem
+                if (kind, rid) in seen:
+                    continue
+                seen.add((kind, rid))
+                items.append(_run_summary(kind, rid, data, root))
+    items.sort(key=lambda r: r.get("started_at") or "", reverse=True)
+    return items
+
+
+def _dispatch_counts(data: dict) -> tuple[int, int, int]:
+    outs = data.get("outcomes") or []
+    done = {o.get("issue") for o in outs if o.get("step") == "tester" and o.get("ok")}
+    failed = {o.get("issue") for o in outs if not o.get("ok") and o.get("issue")}
+    if data.get("failed_issue") is not None:
+        failed.add(data["failed_issue"])
+    if data.get("status") == "done":
+        remaining = 0
+    else:
+        remaining = len(data.get("remaining") or [])
+    return len(done), len(failed), remaining
+
+
+def _run_summary(kind: str, rid: str, data: dict, root: Path) -> dict:
+    status = data.get("status")
+    if kind == "overnight":
+        done = failed = remaining = 0
+        ids = data.get("dispatch_run_ids") or []
+        done_issues: set = set()
+        last: dict = {}
+        for did in ids:
+            try:
+                last = json.loads((root / f"dispatch-{did}.json").read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            done_issues |= {o.get("issue") for o in last.get("outcomes") or []
+                            if o.get("step") == "tester" and o.get("ok")}
+        if last:
+            _, failed, remaining = _dispatch_counts(last)
+            done = len(done_issues)
+        elif status == "done":
+            remaining = 0
+        else:
+            remaining = len(data.get("tickets") or [])
+        if status == "done":
+            remaining = 0
+    else:
+        done, failed, remaining = _dispatch_counts(data)
+    active = status in ("queued", "running", "dispatching", "retrying", "paused")
+    reason = None if active else derive_stop_reason(data)
+    return {
+        "run_id": rid,
+        "kind": kind,
+        "started_at": data.get("started_at") or None,
+        "finished_at": data.get("finished_at") or None,
+        "status": status,
+        "stop_reason": reason,
+        "done": done,
+        "failed": failed,
+        "remaining": remaining,
+    }

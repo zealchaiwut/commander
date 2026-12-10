@@ -179,6 +179,21 @@ def _guard_services_modules():
 
 
 @pytest.fixture(autouse=True)
+def _block_real_baseline_recorder(monkeypatch, tmp_path_factory):
+    """No test may launch a real detached record_test_baseline.py (issue #2514).
+
+    The sprint-finish merge path calls regenerate_baseline_after_sprint_merge,
+    which Popens a full-suite recorder that outlives a pytest timeout as an
+    orphan. merge_baseline's default launcher refuses while this is set; tests
+    that observe the launch inject their own ``popen``.
+    """
+    monkeypatch.setenv("COMMANDER_BASELINE_NO_REAL_POPEN", "1")
+    monkeypatch.setenv(
+        "COMMANDER_REGEN_LOCK_DIR", str(tmp_path_factory.mktemp("regen-locks"))
+    )
+
+
+@pytest.fixture(autouse=True)
 def _guard_os_environ():
     """Restore os.environ after each test.
 

@@ -91,3 +91,5 @@ apps/dashboard/.commander/
 # projects on this host stay local.
 .commander/baselines/*
 !.commander/baselines/zealchaiwut-commander.json
+.commander/pending/
+.commander/regen-locks/

@@ -36,6 +36,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+from services.sprint_manager import stall_detector as _stall
+
 RUNTIME_DIRNAME = "runtime"
 STEPS = ("coder", "tester")
 # Once-per-sprint wrap-up after every ticket's tester step succeeds, before the
@@ -323,6 +325,7 @@ def pid_path(run_id: str, repo_root: Path) -> Path:
 # without a spawn-signature change (custom spawns in tests stay valid).
 _ACTIVE_PROCS: dict[str, "subprocess.Popen"] = {}
 _CURRENT = threading.local()
+
 
 
 def _kill_group(pid: int, sig: int = signal.SIGTERM) -> bool:
@@ -988,6 +991,48 @@ def default_spawn(
         return _spawn_agent(step, issue, repo, **kwargs)
 
 
+def _watch_agent(proc, *, timeout: int, run_id: Optional[str],
+                 repo_root: Optional[Path], clock=time.time, poll_s: float = 5.0):
+    """Wait for ``proc`` while watching for stalls (#2702).
+
+    Returns ``(verdict, stdout, stderr)``; verdict is ``None`` (exited
+    normally), ``"timeout"``, ``"stalled"`` or ``"crashed"``. Activity is the
+    heartbeat file, touched by the agent's tool hooks. ``claude -p
+    --output-format json`` prints only on exit, so stdout is no live signal.
+    """
+    started = clock()
+    hb = _stall.heartbeat_path(run_id or str(proc.pid), repo_root) if repo_root else None
+    stall_minutes = _stall.get_stall_minutes()
+    verdict = None
+    while True:
+        try:
+            stdout, stderr = proc.communicate(timeout=poll_s)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if clock() - started > timeout:
+            verdict = "timeout"
+        elif hb is not None:
+            verdict = _stall.check_step(
+                heartbeat=hb, started_at=started, pid=proc.pid,
+                stall_minutes=stall_minutes, clock=clock)
+        if verdict:
+            _kill_group(proc.pid, signal.SIGKILL)
+            stdout, stderr = proc.communicate()
+            break
+    # Killed by a signal nobody on our side sent: the process died on its own.
+    rc = getattr(proc, "returncode", None)
+    if (verdict is None and isinstance(rc, int) and rc < 0
+            and not (run_id and repo_root and stop_requested(run_id, repo_root))):
+        verdict = _stall.CRASHED
+    if hb is not None:
+        try:
+            hb.unlink()
+        except OSError:
+            pass
+    return verdict, stdout or "", stderr or ""
+
+
 def _spawn_agent(
     step: str,
     issue: int,
@@ -1020,8 +1065,11 @@ def _spawn_agent(
 
     env = build_agent_env(step, issue, extra_env)
     _rid = getattr(_CURRENT, "run_id", None)
+    _rroot = getattr(_CURRENT, "repo_root", None)
     if _rid:
         env["COMMANDER_RUN_ID"] = _rid  # hook token rows carry the run (#2695)
+        if _rroot is not None:  # hooks touch this file as a heartbeat (#2702)
+            env["COMMANDER_HEARTBEAT_FILE"] = str(_stall.heartbeat_path(_rid, _rroot))
 
     # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
     # tell them apart (#2415).
@@ -1056,12 +1104,16 @@ def _spawn_agent(
         if repo_root is not None and stop_requested(run_id, repo_root):
             _kill_group(proc.pid)
     try:
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _kill_group(proc.pid, signal.SIGKILL)
-            proc.communicate()
+        verdict, stdout, stderr = _watch_agent(
+            proc, timeout=timeout, run_id=run_id, repo_root=repo_root)
+        if verdict == "timeout":
             return False, f"{step} agent exceeded {timeout}s"
+        if verdict in (_stall.STALLED, _stall.CRASHED):
+            _CURRENT.stop_reason = verdict
+            if verdict == _stall.STALLED:
+                return False, (f"{step} agent produced no output or heartbeat for "
+                               f"{_stall.get_stall_minutes():g} minutes; ended as stalled")
+            return False, f"{step} agent process no longer exists; ended as crashed"
     finally:
         if run_id:
             _ACTIVE_PROCS.pop(run_id, None)
@@ -1518,6 +1570,22 @@ def _emit(run: "DispatchRun", type: str, *, ticket: Optional[int] = None,
         pass
 
 
+def _apply_stall_reason(run: "DispatchRun") -> None:
+    """Persist stalled/crashed as the run's stop_reason (A2 mechanism, #2702)."""
+    reason = getattr(_CURRENT, "stop_reason", None)
+    if reason:
+        run.stop_reason = reason
+        _CURRENT.stop_reason = None
+
+
+def _emit_stalled(run: "DispatchRun", ticket, step) -> None:
+    """Emit run_stopped with the stop_reason when a stall/crash ended the run.
+    ``_emit`` is a no-op-on-failure, so a missing events feed is harmless."""
+    if run.stop_reason in (_stall.STALLED, _stall.CRASHED):
+        _emit(run, "run_stopped", ticket=ticket, step=step,
+              stop_reason=run.stop_reason)
+
+
 def _stopped(run: "DispatchRun", repo_root: Path, issue=None, step=None) -> "DispatchRun":
     """Commit the stopped state, then emit run_stopped."""
     run.status = "stopped"
@@ -1596,6 +1664,7 @@ def _execute_run_inner(
             step_model = config.model_for(step) if config else None
 
             _CURRENT.last_usage = None
+            _CURRENT.stop_reason = None
             _spawn_started = _now()
             _spawn_t0 = time.monotonic()
             ok, detail = spawn(
@@ -1642,8 +1711,10 @@ def _execute_run_inner(
                 run.current_issue = None
                 run.current_step = None
                 run.finished_at = _now()
+                _apply_stall_reason(run)
                 save_run(run, repo_root)
                 _emit(run, "ticket_failed", ticket=issue, step=step, detail=str(detail)[:500])
+                _emit_stalled(run, issue, step)
                 _emit(run, "run_finished", status="failed")
                 return run
 
@@ -1675,6 +1746,7 @@ def _execute_run_inner(
             if step == "reviewer":
                 spawn_kwargs["extra_env"] = reviewer_env(run.repo)
             _CURRENT.last_usage = None
+            _CURRENT.stop_reason = None
             _spawn_started = _now()
             _spawn_t0 = time.monotonic()
             ok, detail = spawn(
@@ -1701,7 +1773,9 @@ def _execute_run_inner(
                 run.current_issue = None
                 run.current_step = None
                 run.finished_at = _now()
+                _apply_stall_reason(run)
                 save_run(run, repo_root)
+                _emit_stalled(run, None, step)
                 _emit(run, "run_finished", status="failed")
                 return run
 

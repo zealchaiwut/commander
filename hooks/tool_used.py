@@ -45,6 +45,12 @@ def _compose_name(session_id: str, working_dir: str) -> str:
 
 
 def main():
+    _hb = os.environ.get("COMMANDER_HEARTBEAT_FILE")  # stall detection (#2702)
+    if _hb:
+        try:
+            os.utime(_hb, None) if os.path.exists(_hb) else open(_hb, "a").close()
+        except OSError:
+            pass
     try:
         payload = json.loads(sys.stdin.read())
     except Exception:

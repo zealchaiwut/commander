@@ -26,22 +26,72 @@ def _server():
     return server
 
 
-def get_version() -> JSONResponse:
-    """Return build metadata for the running process (issue #421).
+# Capability name -> (HTTP method, route path template) (issue #2698).
+CAPABILITY_ROUTES: dict[str, tuple[str, str]] = {
+    "runs": ("GET", "/api/sprints/{sprint_label}/runs"),
+    "status": ("GET", "/api/status"),
+    "events": ("GET", "/api/events"),
+    "dispatch_log": ("GET", "/api/sprints/dispatch/{run_id}/events"),
+    "retry_child": ("POST", "/api/sprints/{sprint_label}/retry-child"),
+    "usage_summary": ("GET", "/api/usage/summary"),
+    "llm_slots": ("GET", "/api/llm/slots"),
+    "overnight_queue": ("POST", "/api/sprints/{sprint_label}/overnight"),
+}
 
-    Response shape:
-    {
-      "git_sha": "<full-commit-hash>",
-      "branch": "main",
-      "build_timestamp": "2026-05-30T12:00:00+00:00"
-    }
+_VALID_ENVS = ("prd", "uat", "dev")
+
+
+def resolve_env(raw: str | None) -> str:
+    """Map a raw environment value to prd/uat/dev; anything else is dev."""
+    value = (raw or "").strip().lower()
+    return value if value in _VALID_ENVS else "dev"
+
+
+def iter_route_keys(routes, prefix: str = ""):
+    """Yield (METHOD, full_path) for every route, descending into included routers.
+
+    Newer FastAPI wraps ``include_router`` results in lazy objects that expose
+    ``original_router`` + ``include_context`` instead of ``path``.
     """
+    for r in routes:
+        path = getattr(r, "path", None)
+        if path is not None:
+            for m in getattr(r, "methods", None) or ():
+                yield (m, prefix + path)
+            continue
+        inner = getattr(r, "original_router", None)
+        if inner is not None:
+            ctx = getattr(r, "include_context", None)
+            sub = prefix + (getattr(ctx, "prefix", "") or "")
+            yield from iter_route_keys(inner.routes, sub)
+        elif getattr(r, "routes", None):
+            yield from iter_route_keys(r.routes, prefix)
+
+
+def registered_capabilities(app) -> list[str]:
+    """Capabilities whose (method, path) route is registered on ``app``."""
+    routes = set(iter_route_keys(app.routes))
+    return [
+        name for name, (method, path) in CAPABILITY_ROUTES.items()
+        if (method, path) in routes
+    ]
+
+
+def get_version(app=None) -> JSONResponse:
+    """Return build identity and capabilities for the running process.
+
+    Pure in-memory: no DB, git or LLM access at request time (issue #2698).
+    """
+    import os  # noqa: PLC0415
     srv = _server()
+    app = app if app is not None else srv.app
     return JSONResponse(
         content={
-            "git_sha": srv._GIT_SHA,
-            "branch": srv._GIT_BRANCH,
-            "build_timestamp": srv._BUILD_TIMESTAMP,
+            "sha": srv._GIT_SHA or "unknown",
+            "branch": srv._GIT_BRANCH or "unknown",
+            "env": resolve_env(os.environ.get("ENVIRONMENT")),
+            "started_at": srv._STARTED_AT,
+            "capabilities": registered_capabilities(app),
         },
         headers={"Cache-Control": "no-cache, must-revalidate"},
     )

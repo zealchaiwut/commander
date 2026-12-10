@@ -11590,8 +11590,9 @@ async function updateSidebarFooter() {
   if (!footer) return;
   try {
     const data = await getVersion();
-    const sha = data.git_sha && data.git_sha !== 'unknown' ? data.git_sha.slice(0, 7) : 'unknown';
-    footer.textContent = `v ${data.branch}@${sha} built ${data.build_timestamp}`;
+    const fullSha = data.sha || data.git_sha;
+    const sha = fullSha && fullSha !== 'unknown' ? fullSha.slice(0, 7) : 'unknown';
+    footer.textContent = `v ${data.branch}@${sha} built ${data.started_at || data.build_timestamp}`;
     return;
   } catch (_) { /* fall through */ }
   footer.textContent = 'v unknown';

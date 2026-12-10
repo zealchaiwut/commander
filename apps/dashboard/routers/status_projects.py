@@ -75,7 +75,7 @@ def _stalled_runs(repo: str, project_root: Path) -> list[dict]:
     from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
 
     out = []
-    for run in list_dispatch_runs(project_root, statuses=None, repo=repo):
+    for run in list_dispatch_runs(project_root, statuses=frozenset({"failed", "stopped"}), repo=repo):
         reason = run.get("stop_reason")
         if reason in ("stalled", "crashed"):
             out.append({"run_id": run.get("run_id"), "label": run.get("sprint_label"),

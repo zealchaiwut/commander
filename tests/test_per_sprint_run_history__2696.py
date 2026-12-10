@@ -102,7 +102,7 @@ def test_stop_reason_persisted_on_save_dispatch(tmp_path):
 
 
 def test_stop_reason_persisted_on_save_overnight(tmp_path):
-    run = orr.OvernightRun(overnight_id="o9", sprint_label=LABEL, repo=REPO, status="stopped")
+    run = orr.OvernightRun(overnight_id="o9", sprint_label=LABEL, repo=REPO, tickets=[1], status="stopped")
     orr.save_overnight(run, tmp_path)
     data = json.loads(orr.overnight_path("o9", tmp_path).read_text())
     assert data["stop_reason"] == "stopped_by_user"

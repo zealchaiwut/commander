@@ -1724,6 +1724,7 @@ def _maybe_make_sprint_label_nullable(conn: sqlite3.Connection) -> None:
             "base_sha", "attempt_kind", "log_path", "provider", "is_ica",
             "cost_usd", "final_message", "transcript_path", "backend",
             "project", "session_id",
+            "dispatch_run_id", "input_tokens", "output_tokens",
         }
         copy_cols = [r["name"] for r in info if r["name"] in _known]
         col_list = ", ".join(copy_cols)
@@ -1755,7 +1756,10 @@ def _maybe_make_sprint_label_nullable(conn: sqlite3.Connection) -> None:
                     transcript_path  TEXT,
                     backend          TEXT,
                     project          TEXT,
-                    session_id       TEXT
+                    session_id       TEXT,
+                    dispatch_run_id  TEXT,
+                    input_tokens     INTEGER,
+                    output_tokens    INTEGER
                 )
             """)
             conn.execute(

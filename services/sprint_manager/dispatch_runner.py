@@ -36,6 +36,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+from services.sprint_manager import stall_detector as _stall
+
 RUNTIME_DIRNAME = "runtime"
 STEPS = ("coder", "tester")
 # Once-per-sprint wrap-up after every ticket's tester step succeeds, before the
@@ -114,6 +116,8 @@ class DispatchRun:
     skipped: list[int] = field(default_factory=list)
     # When the current step began (#2501); drives the live step timer.
     step_started_at: Optional[str] = None
+    # Why the run ended (#2696); written once the run is terminal.
+    stop_reason: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -139,6 +143,7 @@ class DispatchRun:
             "started_by": self.started_by,
             "skipped": list(self.skipped),
             "step_started_at": self.step_started_at,
+            "stop_reason": self.stop_reason,
         }
 
     def remaining(self) -> list[int]:
@@ -162,7 +167,43 @@ def stop_flag_path(run_id: str, repo_root: Path) -> Path:
     return runtime_dir(repo_root) / f"dispatch-{run_id}.stop"
 
 
+def derive_stop_reason(data: dict) -> Optional[str]:
+    """Stop reason for a run record, or None while it is still active (#2696).
+
+    One of ``completed``, ``failed:<issue>/<step>``, ``stopped_by_user``,
+    ``stalled``, ``server_restart``, ``crashed``. Works for dispatch and
+    overnight records; an explicit ``stop_reason`` always wins.
+    """
+    if data.get("stop_reason"):
+        return data["stop_reason"]
+    status = data.get("status")
+    if status in ("done",):
+        return "completed"
+    if status == "stopped":
+        return "stopped_by_user"
+    if status == "interrupted":
+        return "server_restart"
+    if status in ("failed", "exhausted"):
+        if str(data.get("error") or "").startswith("runner crashed"):
+            return "crashed"
+        issue = data.get("failed_issue", data.get("last_failed_issue"))
+        step = data.get("failed_step")
+        if issue is not None and step:
+            return f"failed:{issue}/{step}"
+        if issue is None and step:  # wrap-up step failure: no ticket
+            return f"failed:0/{step}"
+        if status == "failed":
+            outs = [o for o in data.get("outcomes") or [] if not o.get("ok")]
+            if outs:
+                return f"failed:{outs[-1].get('issue')}/{outs[-1].get('step')}"
+            return "crashed"
+        return "stalled"
+    return None
+
+
 def save_run(run: DispatchRun, repo_root: Path) -> Path:
+    if run.stop_reason is None and run.status in ("done", "failed", "stopped", "interrupted"):
+        run.stop_reason = derive_stop_reason(run.to_dict())
     path = run_path(run.run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Atomic write: a concurrent poll must never read a partial file.
@@ -284,6 +325,7 @@ def pid_path(run_id: str, repo_root: Path) -> Path:
 # without a spawn-signature change (custom spawns in tests stay valid).
 _ACTIVE_PROCS: dict[str, "subprocess.Popen"] = {}
 _CURRENT = threading.local()
+
 
 
 def _kill_group(pid: int, sig: int = signal.SIGTERM) -> bool:
@@ -790,6 +832,77 @@ _FAILURE_MARKERS = (
 )
 
 
+# ── Telemetry (#2695) ────────────────────────────────────────────────────────
+# Every spawned step is recorded in agent_runs with real seconds and the input /
+# output tokens the agent reported, keyed by run_id + sprint + project.
+
+_STEP_AGENT = {"documentor": "documenter"}  # run-stats names the agent "documenter"
+
+
+def report_usage(input_tokens: int = 0, output_tokens: int = 0,
+                 duration_s: Optional[float] = None) -> None:
+    """Called by a spawn (real or fake) to report the usage of the step it ran."""
+    _CURRENT.last_usage = {
+        "input_tokens": int(input_tokens or 0),
+        "output_tokens": int(output_tokens or 0),
+        "duration_s": duration_s,
+    }
+
+
+def usage_from_envelope(stdout: str) -> Optional[dict]:
+    """Extract input/output tokens from the agent's JSON result envelope."""
+    for line in reversed((stdout or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                env = json.loads(line)
+            except ValueError:
+                continue
+            usage = env.get("usage") if isinstance(env, dict) else None
+            if not isinstance(usage, dict):
+                return None
+            dur = env.get("duration_ms")
+            return {
+                "input_tokens": int(usage.get("input_tokens") or 0),
+                "output_tokens": int(usage.get("output_tokens") or 0),
+                "duration_s": (dur / 1000.0) if isinstance(dur, (int, float)) else None,
+            }
+    return None
+
+
+def _record_step_telemetry(run: "DispatchRun", step: str, issue: int,
+                           started_iso: str, elapsed: float, ok: bool) -> None:
+    """Persist one step's real duration and token usage. Best-effort."""
+    usage = getattr(_CURRENT, "last_usage", None) or {}
+    _CURRENT.last_usage = None
+    try:
+        import math
+        import db as _db  # noqa: PLC0415
+
+        # Real wall time of the agent run; at least 1s so a ran step is never 0.
+        secs = usage.get("duration_s")
+        if secs is None:
+            secs = elapsed
+        secs = max(1, int(math.ceil(secs)))
+        in_tok = int(usage.get("input_tokens") or 0)
+        out_tok = int(usage.get("output_tokens") or 0)
+        agent = _STEP_AGENT.get(step, step)
+        rid = _db.record_agent_start(
+            issue, run.sprint_label, agent,
+            started_at=started_iso, project=run.repo,
+            dispatch_run_id=run.run_id,
+        )
+        _db.record_agent_finish(
+            issue, run.sprint_label, agent,
+            duration_seconds=secs,
+            outcome="completed" if ok else "failed",
+            total_tokens=in_tok + out_tok, run_id=rid,
+            input_tokens=in_tok, output_tokens=out_tok,
+        )
+    except Exception:  # noqa: BLE001 — telemetry must never fail a dispatch
+        pass
+
+
 def judge_agent_result(returncode: int, stdout: str, stderr: str) -> tuple[bool, str]:
     """Decide whether an agent run actually succeeded.
 
@@ -878,6 +991,48 @@ def default_spawn(
         return _spawn_agent(step, issue, repo, **kwargs)
 
 
+def _watch_agent(proc, *, timeout: int, run_id: Optional[str],
+                 repo_root: Optional[Path], clock=time.time, poll_s: float = 5.0):
+    """Wait for ``proc`` while watching for stalls (#2702).
+
+    Returns ``(verdict, stdout, stderr)``; verdict is ``None`` (exited
+    normally), ``"timeout"``, ``"stalled"`` or ``"crashed"``. Activity is the
+    heartbeat file, touched by the agent's tool hooks. ``claude -p
+    --output-format json`` prints only on exit, so stdout is no live signal.
+    """
+    started = clock()
+    hb = _stall.heartbeat_path(run_id or str(proc.pid), repo_root) if repo_root else None
+    stall_minutes = _stall.get_stall_minutes()
+    verdict = None
+    while True:
+        try:
+            stdout, stderr = proc.communicate(timeout=poll_s)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if clock() - started > timeout:
+            verdict = "timeout"
+        elif hb is not None:
+            verdict = _stall.check_step(
+                heartbeat=hb, started_at=started, pid=proc.pid,
+                stall_minutes=stall_minutes, clock=clock)
+        if verdict:
+            _kill_group(proc.pid, signal.SIGKILL)
+            stdout, stderr = proc.communicate()
+            break
+    # Killed by a signal nobody on our side sent: the process died on its own.
+    rc = getattr(proc, "returncode", None)
+    if (verdict is None and isinstance(rc, int) and rc < 0
+            and not (run_id and repo_root and stop_requested(run_id, repo_root))):
+        verdict = _stall.CRASHED
+    if hb is not None:
+        try:
+            hb.unlink()
+        except OSError:
+            pass
+    return verdict, stdout or "", stderr or ""
+
+
 def _spawn_agent(
     step: str,
     issue: int,
@@ -909,6 +1064,12 @@ def _spawn_agent(
     prompt = prompt.rstrip() + "\n\n" + AGENT_PREAMBLE.format(baseline_note=baseline_note)
 
     env = build_agent_env(step, issue, extra_env)
+    _rid = getattr(_CURRENT, "run_id", None)
+    _rroot = getattr(_CURRENT, "repo_root", None)
+    if _rid:
+        env["COMMANDER_RUN_ID"] = _rid  # hook token rows carry the run (#2695)
+        if _rroot is not None:  # hooks touch this file as a heartbeat (#2702)
+            env["COMMANDER_HEARTBEAT_FILE"] = str(_stall.heartbeat_path(_rid, _rroot))
 
     # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
     # tell them apart (#2415).
@@ -943,12 +1104,16 @@ def _spawn_agent(
         if repo_root is not None and stop_requested(run_id, repo_root):
             _kill_group(proc.pid)
     try:
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _kill_group(proc.pid, signal.SIGKILL)
-            proc.communicate()
+        verdict, stdout, stderr = _watch_agent(
+            proc, timeout=timeout, run_id=run_id, repo_root=repo_root)
+        if verdict == "timeout":
             return False, f"{step} agent exceeded {timeout}s"
+        if verdict in (_stall.STALLED, _stall.CRASHED):
+            _CURRENT.stop_reason = verdict
+            if verdict == _stall.STALLED:
+                return False, (f"{step} agent produced no output or heartbeat for "
+                               f"{_stall.get_stall_minutes():g} minutes; ended as stalled")
+            return False, f"{step} agent process no longer exists; ended as crashed"
     finally:
         if run_id:
             _ACTIVE_PROCS.pop(run_id, None)
@@ -961,6 +1126,9 @@ def _spawn_agent(
     if run_id and repo_root is not None and stop_requested(run_id, repo_root):
         return False, f"{step} agent stopped by operator request"
     proc_returncode, proc_stdout, proc_stderr = proc.returncode, stdout or "", stderr or ""
+    _usage = usage_from_envelope(proc_stdout)
+    if _usage:
+        report_usage(**_usage)
     return judge_agent_result(proc_returncode, proc_stdout, proc_stderr)
 
 
@@ -1333,6 +1501,7 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             continue
         if data.get("status") in ("running", "queued"):
             data["status"] = "interrupted"
+            data["stop_reason"] = "server_restart"
             data["finished_at"] = _now()
             # An agent the dead server spawned may still be running: terminate
             # it when it verifiably is ours, otherwise just record the pid.
@@ -1353,6 +1522,22 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, f)
             n += 1
+    # Overnight / queue records left active by the dead process (#2696).
+    for pat, active in (("overnight-*.json", ("queued", "dispatching", "retrying")),
+                        ("queue-*.json", ("queued", "running", "dispatching", "retrying"))):
+        for f in d.glob(pat):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(data, dict) and data.get("status") in active:
+                data["status"] = "interrupted"
+                data["stop_reason"] = "server_restart"
+                data["finished_at"] = _now()
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                os.replace(tmp, f)
+                n += 1
     # Pid files and stop flags that no live run owns are litter.
     for pat in ("dispatch-*.pid", "dispatch-*.stop"):
         for f in d.glob(pat):
@@ -1368,6 +1553,48 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
                 except OSError:
                     pass
     return n
+
+
+def _emit(run: "DispatchRun", type: str, *, ticket: Optional[int] = None,
+          step: Optional[str] = None, **payload) -> None:
+    """Append a dispatch event (issue #2701). Call after the state is saved.
+
+    Never raises: the events feed must not be able to fail a run.
+    """
+    try:
+        import db as _db  # noqa: PLC0415
+        _db.record_dispatch_event(
+            type, project=run.repo, run_id=run.run_id,
+            ticket=ticket, step=step, payload=payload)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _apply_stall_reason(run: "DispatchRun") -> None:
+    """Persist stalled/crashed as the run's stop_reason (A2 mechanism, #2702)."""
+    reason = getattr(_CURRENT, "stop_reason", None)
+    if reason:
+        run.stop_reason = reason
+        _CURRENT.stop_reason = None
+
+
+def _emit_stalled(run: "DispatchRun", ticket, step) -> None:
+    """Emit run_stopped with the stop_reason when a stall/crash ended the run.
+    ``_emit`` is a no-op-on-failure, so a missing events feed is harmless."""
+    if run.stop_reason in (_stall.STALLED, _stall.CRASHED):
+        _emit(run, "run_stopped", ticket=ticket, step=step,
+              stop_reason=run.stop_reason)
+
+
+def _stopped(run: "DispatchRun", repo_root: Path, issue=None, step=None) -> "DispatchRun":
+    """Commit the stopped state, then emit run_stopped."""
+    run.status = "stopped"
+    run.current_issue = None
+    run.current_step = None
+    run.finished_at = _now()
+    save_run(run, repo_root)
+    _emit(run, "run_stopped", ticket=issue, step=step)
+    return run
 
 
 def _execute_run_inner(
@@ -1394,6 +1621,7 @@ def _execute_run_inner(
     run.status = "running"
     run.started_at = run.started_at or _now()
     save_run(run, repo_root)
+    _emit(run, "run_started", sprint=run.sprint_label, tickets=list(run.tickets))
 
     for issue in run.tickets:
         if issue in run.skipped:
@@ -1410,12 +1638,7 @@ def _execute_run_inner(
         _clear_flag(skip_flag_path(run.run_id, repo_root))
         for step in STEPS:
             if stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, issue, step)
 
             if step == "coder" and _skip_coder_for_step_retry(run, issue, verify):
                 continue
@@ -1425,6 +1648,7 @@ def _execute_run_inner(
             run.step_started_at = _now()
             _step_t0 = time.monotonic()
             save_run(run, repo_root)
+            _emit(run, "step_started", ticket=issue, step=step)
 
             # Per-step prompt, worktree and model come from the project's
             # sprint.yaml. coder and tester have separate clones (#2325).
@@ -1439,6 +1663,10 @@ def _execute_run_inner(
                     step_prompt = step_prompt.rstrip() + "\n\n" + extra
             step_model = config.model_for(step) if config else None
 
+            _CURRENT.last_usage = None
+            _CURRENT.stop_reason = None
+            _spawn_started = _now()
+            _spawn_t0 = time.monotonic()
             ok, detail = spawn(
                 step, issue, run.repo,
                 cwd=step_cwd,
@@ -1446,6 +1674,8 @@ def _execute_run_inner(
                 prompt=step_prompt,
                 model=step_model,
             )
+            _record_step_telemetry(run, step, issue, _spawn_started,
+                                   time.monotonic() - _spawn_t0, ok)
 
             # An agent that ran cleanly has not necessarily moved the ticket
             # (issue #2328). Check its verdict and the board before believing it.
@@ -1461,20 +1691,18 @@ def _execute_run_inner(
                 run.current_issue = None
                 run.current_step = None
                 save_run(run, repo_root)
+                _emit(run, "step_finished", ticket=issue, step=step, ok=False, skipped=True)
                 break
 
             run.outcomes.append(StepOutcome(
                 issue=issue, step=step, ok=ok, detail=detail,
                 duration_s=round(time.monotonic() - _step_t0, 1)))
+            _emit(run, "step_finished", ticket=issue, step=step, ok=ok,
+                  duration_s=run.outcomes[-1].duration_s)
 
             # Stop killed the agent mid-step: that is a stop, not a failure.
             if not ok and stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, issue, step)
 
             if not ok:
                 run.status = "failed"
@@ -1483,10 +1711,16 @@ def _execute_run_inner(
                 run.current_issue = None
                 run.current_step = None
                 run.finished_at = _now()
+                _apply_stall_reason(run)
                 save_run(run, repo_root)
+                _emit(run, "ticket_failed", ticket=issue, step=step, detail=str(detail)[:500])
+                _emit_stalled(run, issue, step)
+                _emit(run, "run_finished", status="failed")
                 return run
 
             save_run(run, repo_root)
+            if step == STEPS[-1]:
+                _emit(run, "queue_advanced", ticket=issue, remaining=run.remaining())
 
     # Once-per-sprint wrap-up before the sprint→develop PR (issue #2343).
     # Skipped when there is no sprint branch — there is nothing to review/doc
@@ -1494,12 +1728,7 @@ def _execute_run_inner(
     if run.sprint_branch:
         for step in WRAPUP_STEPS:
             if stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, None, step)
 
             if _wrapup_skipped(step):
                 run.outcomes.append(StepOutcome(
@@ -1516,6 +1745,10 @@ def _execute_run_inner(
             spawn_kwargs = {}
             if step == "reviewer":
                 spawn_kwargs["extra_env"] = reviewer_env(run.repo)
+            _CURRENT.last_usage = None
+            _CURRENT.stop_reason = None
+            _spawn_started = _now()
+            _spawn_t0 = time.monotonic()
             ok, detail = spawn(
                 step, 0, run.repo,
                 cwd=step_cwd,
@@ -1524,17 +1757,15 @@ def _execute_run_inner(
                 model=_wrapup_model(step, config),
                 **spawn_kwargs,
             )
+            _record_step_telemetry(run, step, 0, _spawn_started,
+                                   time.monotonic() - _spawn_t0, ok)
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
+            _emit(run, "step_finished", step=step, ok=ok)
             if ok and step == "reviewer":
                 run.reviewer_findings = parse_reviewer_line(detail)
 
             if not ok and stop_requested(run.run_id, repo_root):
-                run.status = "stopped"
-                run.current_issue = None
-                run.current_step = None
-                run.finished_at = _now()
-                save_run(run, repo_root)
-                return run
+                return _stopped(run, repo_root, None, step)
 
             if not ok:
                 run.status = "failed"
@@ -1542,7 +1773,10 @@ def _execute_run_inner(
                 run.current_issue = None
                 run.current_step = None
                 run.finished_at = _now()
+                _apply_stall_reason(run)
                 save_run(run, repo_root)
+                _emit_stalled(run, None, step)
+                _emit(run, "run_finished", status="failed")
                 return run
 
             save_run(run, repo_root)
@@ -1563,6 +1797,7 @@ def _execute_run_inner(
         run.sprint_pr_number = pr_num
 
     save_run(run, repo_root)
+    _emit(run, "run_finished", status="done")
     return run
 
 
@@ -1623,3 +1858,95 @@ def start_run(
     )
     thread.start()
     return run
+
+
+def list_sprint_runs(repo_root: Path, sprint_label: str, repo: Optional[str] = None) -> list[dict]:
+    """Every dispatch / overnight / queue run for a sprint, newest first (#2696).
+
+    Local run files only — no GitHub. Scans the project root and Commander's own
+    runtime dir (cross-project dispatch writes under the latter); de-duplicates
+    by run id.
+    """
+    roots = [runtime_dir(repo_root)]
+    crt = runtime_dir(_COMMANDER_ROOT)
+    if crt not in roots:
+        roots.append(crt)
+    seen: set[str] = set()
+    items: list[dict] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for kind, pat, idkey in (("dispatch", "dispatch-*.json", "run_id"),
+                                 ("overnight", "overnight-*.json", "overnight_id"),
+                                 ("queue", "queue-*.json", "run_id")):
+            for f in sorted(root.glob(pat)):
+                try:
+                    data = json.loads(f.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    continue
+                if not isinstance(data, dict) or data.get("sprint_label") != sprint_label:
+                    continue
+                if repo:
+                    rr = data.get("repo") or ""
+                    if rr and rr != repo and not _repo_aliases_match(rr, repo):
+                        continue
+                rid = data.get(idkey) or data.get("run_id") or f.stem
+                if (kind, rid) in seen:
+                    continue
+                seen.add((kind, rid))
+                items.append(_run_summary(kind, rid, data, root))
+    items.sort(key=lambda r: r.get("started_at") or "", reverse=True)
+    return items
+
+
+def _dispatch_counts(data: dict) -> tuple[int, int, int]:
+    outs = data.get("outcomes") or []
+    done = {o.get("issue") for o in outs if o.get("step") == "tester" and o.get("ok")}
+    failed = {o.get("issue") for o in outs if not o.get("ok") and o.get("issue")}
+    if data.get("failed_issue") is not None:
+        failed.add(data["failed_issue"])
+    if data.get("status") == "done":
+        remaining = 0
+    else:
+        remaining = len(data.get("remaining") or [])
+    return len(done), len(failed), remaining
+
+
+def _run_summary(kind: str, rid: str, data: dict, root: Path) -> dict:
+    status = data.get("status")
+    if kind == "overnight":
+        done = failed = remaining = 0
+        ids = data.get("dispatch_run_ids") or []
+        done_issues: set = set()
+        last: dict = {}
+        for did in ids:
+            try:
+                last = json.loads((root / f"dispatch-{did}.json").read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            done_issues |= {o.get("issue") for o in last.get("outcomes") or []
+                            if o.get("step") == "tester" and o.get("ok")}
+        if last:
+            _, failed, remaining = _dispatch_counts(last)
+            done = len(done_issues)
+        elif status == "done":
+            remaining = 0
+        else:
+            remaining = len(data.get("tickets") or [])
+        if status == "done":
+            remaining = 0
+    else:
+        done, failed, remaining = _dispatch_counts(data)
+    active = status in ("queued", "running", "dispatching", "retrying", "paused")
+    reason = None if active else derive_stop_reason(data)
+    return {
+        "run_id": rid,
+        "kind": kind,
+        "started_at": data.get("started_at") or None,
+        "finished_at": data.get("finished_at") or None,
+        "status": status,
+        "stop_reason": reason,
+        "done": done,
+        "failed": failed,
+        "remaining": remaining,
+    }

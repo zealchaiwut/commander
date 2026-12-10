@@ -97,7 +97,18 @@ def _read_last_usage_from_transcript(transcript_path: str) -> tuple[int, int, in
     return 0, 0, 0, 0
 
 
+def _touch_heartbeat():
+    """Tell the dispatch runner this step is alive (stall detection, #2702)."""
+    path = os.environ.get("COMMANDER_HEARTBEAT_FILE")
+    if path:
+        try:
+            os.utime(path, None) if os.path.exists(path) else open(path, "a").close()
+        except OSError:
+            pass
+
+
 def main():
+    _touch_heartbeat()
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw)
@@ -131,7 +142,11 @@ def main():
     # which can't split cost per project once several projects share a machine.
     project = os.environ.get("COMMANDER_PROJECT") or None
 
+    # COMMANDER_RUN_ID is set by dispatch_runner so token rows carry the run (#2695).
+    run_id = os.environ.get("COMMANDER_RUN_ID") or None
+
     event = {
+        "run_id":            run_id,
         "session_id":        session_id,
         "event_type":        "token_usage",
         "working_dir":       working_dir,

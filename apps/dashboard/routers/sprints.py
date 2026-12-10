@@ -233,7 +233,11 @@ def _ensure_sprint_branch_best_effort(sprint_label, repo, cwd):
 
 
 def _refuse_if_dispatch_active(repo_root, sprint_label, repo):
-    """409 when a dispatch for this sprint/repo is already queued or running."""
+    """409 when a dispatch for this sprint/repo is already queued or running.
+
+    Kept for existing callers/tests; the dispatch/overnight endpoints now use
+    ``_reuse_or_refuse_active`` (#2697).
+    """
     from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
     active = list_dispatch_runs(repo_root, sprint_label=sprint_label, repo=repo)
     if active:
@@ -244,6 +248,36 @@ def _refuse_if_dispatch_active(repo_root, sprint_label, repo):
                 f"(run {active[0].get('run_id')}); stop it or wait for it to finish"
             ),
         )
+
+
+def _reuse_or_refuse_active(repo_root, sprint_label, repo):
+    """Handle an already-active run in this project (#2697).
+
+    Same sprint running -> return the existing run payload with
+    ``reused: true`` (no new run). A different sprint running in the same
+    project -> 409 with ``running_label`` and ``run_id``. Runs in other
+    projects are ignored by the repo filter. Returns None when clear.
+    """
+    from fastapi.responses import JSONResponse  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    active = list_dispatch_runs(repo_root, repo=repo)
+    if not active:
+        return None
+    same = [r for r in active if r.get("sprint_label") == sprint_label]
+    if same:
+        return {**same[0], "reused": True}
+    other = active[0]
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": (
+                f"sprint {other.get('sprint_label')} is already running "
+                f"(run {other.get('run_id')}); wait for it to finish or stop it"
+            ),
+            "running_label": other.get("sprint_label"),
+            "run_id": other.get("run_id"),
+        },
+    )
 
 
 @router.post("/api/sprints/{sprint_label}/dispatch")
@@ -290,7 +324,9 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
 
     repo = body.repo or config.repo_name or None
 
-    _refuse_if_dispatch_active(repo_root, sprint_label, repo)
+    existing = _reuse_or_refuse_active(repo_root, sprint_label, repo)
+    if existing is not None:
+        return existing
 
     tickets = _resolve_dispatch_tickets(sprint_label, body, repo=repo)
 
@@ -321,6 +357,16 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         **kwargs,
     )
     return run.to_dict()
+
+
+@router.get("/api/sprints/{sprint_label}/runs")
+def get_sprint_runs(sprint_label: str, project: str):
+    """All dispatch/overnight/queue runs for a sprint, newest first, with stop reasons (#2696)."""
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_sprint_runs  # noqa: PLC0415
+
+    repo = resolve_project_repo(project)
+    return list_sprint_runs(_commander_repo_root(), sprint_label, repo=repo)
 
 
 @router.get("/api/sprints/dispatch/{run_id}")
@@ -476,7 +522,9 @@ def overnight_sprint(sprint_label: str, body: SprintOvernightBody):
         cwd=str(cwd),
         baseline_note=body.baseline_note,
     )
-    _refuse_if_dispatch_active(repo_root, sprint_label, repo)
+    existing = _reuse_or_refuse_active(repo_root, sprint_label, repo)
+    if existing is not None:
+        return existing
     tickets = _resolve_dispatch_tickets(sprint_label, dispatch_body, repo=repo)
 
     if body.max_retries < 0:

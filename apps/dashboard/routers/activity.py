@@ -5,9 +5,9 @@ logic lives in the sibling ``activity_service`` module.
 """
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
-from . import activity_service
+from . import activity_service, events_feed
 
 router = APIRouter(tags=["activity"])
 
@@ -18,8 +18,16 @@ def list_agents():
 
 
 @router.get("/api/events")
-def list_events():
-    return activity_service.list_events()
+async def list_events(
+    since: Optional[int] = Query(None, ge=0),
+    wait: Optional[float] = Query(None, ge=0, le=events_feed.MAX_WAIT),
+    project: Optional[str] = None,
+):
+    """Dispatch events feed (#2701) when since/wait/project is given; else the
+    legacy agent-event list, which existing callers still expect."""
+    if since is None and wait is None and project is None:
+        return activity_service.list_events()
+    return await events_feed.get_events(since or 0, wait or 0, project)
 
 
 @router.get("/api/projects/{slug}/events")

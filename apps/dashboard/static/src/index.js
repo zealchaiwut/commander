@@ -75,6 +75,8 @@ import {
   _psCleanupPaneConfirm,
 } from "./settings/cleanup.js";
 import "./sprint-board/index.js";
+import { failureDrawerInit } from "./sprint-board/failure-drawer.js";
+failureDrawerInit();
 
 // Preserve the historical global API. project.html and run_browser.html call
 // these helpers on `window` (see static/AGENTS.md "What NOT to Touch"); the

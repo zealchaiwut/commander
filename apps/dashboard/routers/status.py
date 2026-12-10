@@ -12,17 +12,25 @@ Thin sub-resources return the matching slice of the same snapshot:
 """
 from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Optional
 
-from . import status_service
+from fastapi import APIRouter, Request
+
+from . import status_projects, status_service
 
 router = APIRouter(tags=["status"])
 
 
 @router.get("/api/status")
-def get_status() -> dict:
-    """Full domain-grouped status snapshot. Local sources only; never raises."""
-    return status_service.build_status()
+def get_status(request: Request, project: Optional[str] = None) -> dict:
+    """Full domain-grouped status snapshot. Local sources only.
+
+    Also carries per-project ``running`` / ``needs_attention`` under
+    ``projects`` (issue #2700); ``?project=`` narrows that list and 404s on an
+    unknown project. The existing deck keys are unchanged.
+    """
+    extra = status_projects.build_projects_status(request.app, project)
+    return {**status_service.build_status(), **extra}
 
 
 @router.get("/api/status/sprints")

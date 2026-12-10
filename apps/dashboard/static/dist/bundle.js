@@ -2316,6 +2316,17 @@ Replace the existing draft (${data.existing_label})?`
       return false;
     return true;
   }
+  function _histFailedInlineHtml(s) {
+    const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
+    if (!failed.length)
+      return "";
+    const rows = failed.map((ft) => {
+      const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
+      const title = _histFailedIssueMeta(ft, s).title;
+      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
+    }).join("");
+    return `<ul class="hist-failed-inline">${rows}</ul>`;
+  }
   function _histPartialChildrenHtml(s) {
     const state = (s.lifecycle_state || "").toLowerCase();
     if (state !== "partial_finished")
@@ -3035,7 +3046,7 @@ Replace the existing draft (${data.existing_label})?`
         ${_histWhatListHtml(s, group)}
         ${_histCardOutcomeHtml(s, group)}
       </div>` : "";
-    return `<div class="${cls.join(" ")}" data-label="${lbl}">
+    return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
     <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-child-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -3045,7 +3056,9 @@ Replace the existing draft (${data.existing_label})?`
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
+    ${opts.nestedHtml || ""}
   </div>`;
   }
   function _histWhatListHtml(s, group) {
@@ -3257,7 +3270,7 @@ Replace the existing draft (${data.existing_label})?`
       ${_histDetailsHtml(s)}
       ${locked ? _histLinksHtml(s) : ""}
     </div>` : "";
-    return `<div class="${cls.join(" ")}" data-label="${lbl}">
+    return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
     <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-card-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -3268,6 +3281,7 @@ Replace the existing draft (${data.existing_label})?`
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
   }
@@ -3409,33 +3423,29 @@ Replace the existing draft (${data.existing_label})?`
       return _HIST_INBOX_STATES.has(st);
     });
   }
-  function _histSynthParent(baseLabel, group) {
-    const children = group.children || [];
-    return {
-      label: baseLabel,
-      lifecycle_state: "partial_finished",
-      partial_children: children.map((c) => c.label).filter(Boolean),
-      issues: []
-    };
-  }
   function _histGroupHtml(group) {
     const bulkBtn = _histBulkCompleteBtnHtml(group);
     const children = group.children || [];
+    if (!group.baseSprint) {
+      return children.map(
+        (c) => _histChildCardHtml(c, group, { dataRef: "history.sprint-card" })
+      ).join("");
+    }
     if (children.length) {
-      const baseLbl = group.baseLabel || group.baseSprint && group.baseSprint.label || "";
+      const baseLbl = group.baseLabel || group.baseSprint.label || "";
       const groupCls = "hist-sprint-group" + (_histExpanded.has(baseLbl) ? "" : " collapsed");
-      const parentSprint = group.baseSprint || _histSynthParent(baseLbl, group);
-      const parentCard = _histChildCardHtml(parentSprint, group, {
-        isLineageParent: true,
-        bulkCompleteBtn: bulkBtn
-      });
       const childHtml = children.map((c) => _histChildCardHtml(c, group)).join("");
-      return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}<div class="hist-child-wrap">${childHtml}</div></div>`;
+      const parentCard = _histChildCardHtml(group.baseSprint, group, {
+        isLineageParent: true,
+        bulkCompleteBtn: bulkBtn,
+        dataRef: "history.sprint-card",
+        nestedHtml: `<div class="hist-child-wrap">${childHtml}</div>`
+      });
+      return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}</div>`;
     }
-    if (group.baseSprint) {
-      return _histIsChild(group.baseSprint.label) ? _histChildCardHtml(group.baseSprint, group) : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
-    }
-    return "";
+    return _histIsChild(group.baseSprint.label) ? _histChildCardHtml(group.baseSprint, group, {
+      dataRef: "history.sprint-card"
+    }) : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
   }
   function _histTicketsDone(s) {
     const issues = Array.isArray(s.issues) ? s.issues : [];

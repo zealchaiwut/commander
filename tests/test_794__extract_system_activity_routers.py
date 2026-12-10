@@ -87,7 +87,8 @@ def test_ac1_system_endpoints_behave_identically():
     v = client.get("/api/version")
     assert v.status_code == 200
     body = v.json()
-    assert set(body.keys()) == {"git_sha", "branch", "build_timestamp"}
+    # Contract changed by #2698: build identity + capabilities.
+    assert set(body.keys()) == {"sha", "branch", "env", "started_at", "capabilities"}
     assert "no-cache" in v.headers.get("cache-control", "")
 
     # /api/gh-auth-status — startup preflight dict + no-cache header

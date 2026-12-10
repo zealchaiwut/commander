@@ -22,9 +22,9 @@ async def diagnostics_page():
 
 
 @router.get("/api/version")
-def get_version():
-    """Return build metadata for the running process (issue #421)."""
-    return system_service.get_version()
+def get_version(request: Request):
+    """Return build identity and capabilities (issues #421, #2698)."""
+    return system_service.get_version(request.app)
 
 
 @router.get("/api/gh-auth-status")

@@ -606,18 +606,18 @@
     /* Desktop: surface Logs / Deploy / Analytics as flat top-level tabs and hide
        the Manage dropdown; the dropdown stays only on narrow/mobile screens. */
     @media (min-width: 768px) {
-      #stab-group-manage > .stab-trigger { display: none; }
-      #stab-group-manage > .stab-dropdown {
+      #stab-group-more > .stab-trigger { display: none; }
+      #stab-group-more > .stab-dropdown {
         display: flex !important; position: static; flex-direction: row;
         background: none; border: none; box-shadow: none; padding: 0; min-width: 0;
         gap: var(--space-4);
       }
-      #stab-group-manage > .stab-dropdown .stab {
+      #stab-group-more > .stab-dropdown .stab {
         width: auto; justify-content: center; border-radius: 0;
         padding: var(--space-3) var(--space-2); margin-right: 0; border-bottom: 2px solid transparent;
       }
-      #stab-group-manage > .stab-dropdown .stab.active { background: none; border-bottom-color: var(--blue); }
-      #stab-group-manage > .stab-dropdown .stab:hover:not(.active):not(.disabled) {
+      #stab-group-more > .stab-dropdown .stab.active { background: none; border-bottom-color: var(--blue); }
+      #stab-group-more > .stab-dropdown .stab:hover:not(.active):not(.disabled) {
         background: var(--surface-hover); border-radius: var(--radius-sm) var(--radius-sm) 0 0;
       }
     }
@@ -1951,6 +1951,9 @@
       border-left: 2px solid var(--border); border-bottom: 2px solid var(--border);
       border-bottom-left-radius: 10px;
     }
+    .hist-failed-inline { list-style: none; margin: 0; padding: 6px 14px 8px; font-size: 12px; color: var(--red); }
+    .hist-failed-inline .fail-id { font-weight: 700; margin-right: 4px; }
+    .hist-child-card > .hist-child-wrap { margin: 4px 12px 10px 32px; }
     .hist-child-card {
       border: 1px solid var(--border); border-radius: 11px;
       background: var(--surface); overflow: hidden;
@@ -2296,6 +2299,11 @@
     .recon-failed-item i { color: var(--amber); }
 
     /* Loose-end amber band: one per failing recon check + stale branches (#1041, #1154) */
+    .hist-status-chips { display:inline-flex; flex-wrap:wrap; gap:6px; }
+    .hist-status-chip.on { background:#18181B; color:#fff; border-color:#18181B; }
+    .hist-search { height:28px; width:200px; border:1px solid #D4D4D8; border-radius:6px; padding:0 10px; font:12px Inter,sans-serif; }
+    .hist-tidy-chip { background:#FEF3C7; color:#92400E; border:0; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
+    .hist-tidy-list { margin:6px 0 10px; padding-left:18px; font-size:12px; }
     .hist-loose-end-band {
       display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
       margin: 0; padding: 8px 12px;
@@ -3885,6 +3893,74 @@
       display: flex; align-items: center; justify-content: center;
       flex-shrink: 0; font-size: 12px;
     }
+    /* Plan view collapsed sprint rows (#2497) */
+    .plan-row { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+      background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin-bottom: 8px; }
+    .plan-row-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+    .plan-row-chip--running { background: #DBEAFE; color: #1E40AF; }
+    .plan-row-chip--ready { background: #DCFCE7; color: #166534; }
+    .plan-row-meta { color: #71717A; font-size: 13px; }
+    .plan-row-spacer { flex: 1; }
+    .plan-row-bar { width: 160px; height: 6px; background: #E4E4E7; border-radius: 3px; overflow: hidden; }
+    .plan-row-bar > div { height: 100%; background: #16A34A; }
+    .plan-row-btn { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
+    .plan-row-btn--pri { background: #18181B; color: #fff; border-color: #18181B; }
+    .plan-row-more { background: #F4F4F5; }
+    .plan-row-menu { position: absolute; right: 16px; top: 46px; z-index: 5; width: 250px; background: #fff;
+      border: 1px solid #E4E4E7; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.08); padding: 4px; }
+    .plan-row-menu[hidden] { display: none; }
+    .plan-row-menu-item { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 6px 10px; border: 0; background: none; cursor: pointer; border-radius: 4px; }
+    .plan-row-menu-item:hover:not([disabled]), .plan-row-menu-item:focus-visible { background: #F4F4F5; }
+    .plan-row-menu-item[disabled] { color: #A1A1AA; cursor: not-allowed; }
+    /* Run view live header (#2500) */
+    .run-hdr { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; background: #fff; border: 1px solid #E4E4E7; border-radius: 10px; }
+    .run-hdr-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .run-hdr .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: #F4F4F5; color: #3F3F46; }
+    .run-hdr .run-hdr-status[data-status="running"] { background: #DBEAFE; color: #1E40AF; }
+    .run-hdr .run-hdr-status[data-status="paused"] { background: #FEF3C7; color: #92400E; }
+    .run-hdr .run-hdr-status[data-status="failed"] { background: #FEE2E2; color: #991B1B; }
+    .run-hdr .run-hdr-status[data-status="done"] { background: #DCFCE7; color: #166534; }
+    .run-hdr-sprint { margin: 0; font-size: 17px; }
+    .run-hdr-controls { margin-left: auto; display: flex; gap: 8px; }
+    .run-hdr-btn { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid #D4D4D8; border-radius: 6px; background: #fff; cursor: pointer; }
+    .run-hdr-btn[data-action="stop"] { color: #B91C1C; border-color: #FCA5A5; }
+    .run-hdr-btn[aria-pressed="true"] { background: #F4F4F5; }
+    .run-hdr-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .run-hdr-barrow { display: flex; align-items: center; gap: 12px; }
+    .run-hdr-bar { flex: 1; height: 8px; background: #E4E4E7; border-radius: 4px; display: flex; gap: 1px; overflow: hidden; }
+    .run-hdr-counters { display: flex; gap: 20px; color: #52525B; font-size: 13px; }
+    .run-hdr-error { padding: 6px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B; font-size: 12px; }
+    /* Plan not-ready sprint block (#2498) */
+    .plan-bl-panel { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin: 8px 0; max-width: 400px; }
+    .plan-bl-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
+    .plan-bl-controls { padding: 0 16px 10px; }
+    .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
+    .plan-bl-chips-row { display: flex; gap: 6px; margin-top: 8px; }
+    .plan-bl-chip { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
+    .plan-bl-chip.is-active { background: #18181B; color: #fff; border-color: #18181B; }
+    .plan-bl-error { margin: 0 16px 8px; padding: 6px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B; font-size: 12px; }
+    .plan-bl-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
+    .plan-bl-handle { color: #A1A1AA; cursor: grab; user-select: none; }
+    .plan-bl-main { flex: 1; min-width: 0; }
+    .plan-bl-chips { display: flex; gap: 4px; margin-top: 4px; }
+    .plan-bl-empty { padding: 16px; text-align: center; color: #71717A; font-size: 12px; }
+    .plan-not-ready { background: #fff; border: 1px solid #F59E0B; border-radius: 8px; margin-bottom: 8px; }
+    .plan-not-ready--ready { border-color: #E4E4E7; }
+    .plan-not-ready-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+    .plan-row-chip--warn { background: #FEF3C7; color: #92400E; }
+    .plan-row-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .plan-checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 16px 12px; }
+    .plan-check { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+    .plan-check--fail { background: #FEF2F2; } .plan-check--fail .plan-check-icon { color: #B91C1C; font-weight: 700; }
+    .plan-check--pass { background: #F0FDF4; } .plan-check--pass .plan-check-icon { color: #15803D; font-weight: 700; }
+    .plan-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .plan-fix-error { margin: 0 16px 8px; padding: 8px 10px; background: #FEF2F2; color: #B91C1C; border-radius: 6px; font-size: 13px; }
+    .plan-ticket-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
+    .plan-ticket-num { color: #71717A; }
+    .plan-ticket-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .plan-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+    .plan-chip--ok { background: #DCFCE7; color: #166534; } .plan-chip--warn { background: #FEF3C7; color: #92400E; }
+    .plan-chip--size { background: #DBEAFE; color: #1E40AF; } .plan-chip--none { background: #F4F4F5; color: #71717A; }
     .smgmt-section-label {
       font-size: 10px; font-weight: 700; letter-spacing: .08em;
       text-transform: uppercase; color: var(--text-muted);
@@ -6298,6 +6374,13 @@
       font-size: 12px; padding: 8px 12px; border-radius: 6px;
     }
 
+    /* Rejected-human card (issue #2488): red, not selectable */
+    .bc-card--rejected_human { border-color: var(--red); background: var(--red-bg); }
+    .bc-status-dot--rejected_human { background: var(--red); }
+    .bc-card-label--rejected, .bc-rejected-reason { color: var(--red); }
+    .bc-rejected-reason { font-size: 12px; margin: 4px 0; }
+    .bc-rejected-steps { font-size: 12px; margin: 4px 0 4px 18px; padding: 0; }
+
     /* Draft-ready card (issue #374) */
     .bc-card--draft_ready { border-color: var(--blue); }
     .bc-status-dot--draft_ready {
@@ -8372,6 +8455,13 @@
       color: var(--blue); text-decoration: none; }
     .ai-full-log-link:hover { text-decoration: underline; }
 
+    /* #2493: Board/Running/History are driven by the header Plan/Run/History tabs. */
+    .subnav > .subtab { display: none; }
+    .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
+    .proj-header-name { margin: 0; }
+    .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
+    .proj-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #a1a1aa; }
+    .proj-live[data-state="live"] .proj-live-dot { background: #16a34a; }
     .smgmt-subview { display: none; }
     .smgmt-subview.show { display: block; animation: smgmt-fade-in .18s ease; }
     @keyframes smgmt-fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -9326,106 +9416,17 @@
 <body>
 
 <!-- ── Top nav ── -->
-<nav class="top-nav" aria-label="Site navigation">
-  <div class="top-nav-left">
-    <a href="/" class="brand-mark" title="Commander Home"><i class="ti ti-bolt"></i></a>
-    <span class="brand-wordmark">Commander</span>
-    <span class="env-badge" id="env-badge" hidden></span>
-  </div>
-  <div class="global-search-wrap">
-    <i class="ti ti-search global-search-icon"></i>
-    <input type="search" class="global-search-input" id="global-search-input"
-           placeholder="Search tickets…" autocomplete="off" aria-label="Search tickets"
-           oninput="_gsOnInput(event)" onkeydown="_gsOnKeydown(event)">
-    <div class="global-search-dropdown" id="global-search-dropdown"></div>
-  </div>
-  <div class="top-nav-right">
-    <a href="/diagnostics" class="btn-icon" title="System diagnostics" aria-label="System diagnostics">
-      <i class="ti ti-heartbeat"></i>
-    </a>
-    <button class="btn-icon" onclick="toggleTheme()" id="theme-toggle-btn" title="Toggle theme" aria-label="Toggle dark/light theme">
-      <i class="ti ti-moon" id="theme-icon"></i>
-    </button>
-  </div>
-</nav>
-<script>
-  // Environment indicator (#5): colour the top nav blue + show the port when this
-  // dashboard is the PRD instance; leave grey for UAT. Default grey on any error.
-  // Runs in DOMContentLoaded so getEnvironment() (from bundle.js) is available.
-  document.addEventListener('DOMContentLoaded', function () {
-    getEnvironment().then(function (d) {
-      var env = (d && d.environment ? String(d.environment) : '').toLowerCase();
-      var port = (d && d.port) ? String(d.port) : '';
-      var nav = document.querySelector('.top-nav');
-      var badge = document.getElementById('env-badge');
-      var isPrd = env && env !== 'uat' && env !== 'dev';
-      if (nav && isPrd) nav.classList.add('env-prd');
-      if (badge) {
-        var label = (env ? env.toUpperCase() : (isPrd ? 'PRD' : '')) + (port ? ' · :' + port : '');
-        if (label) { badge.textContent = label; badge.hidden = false; }
-      }
-      // Stale-deploy warning: dashboard served from a leftover feature branch
-      // instead of develop/master (the recurring "fix not showing" cause).
-      if (d && d.branch_stale && d.serving_branch) {
-        var nav2 = document.querySelector('.top-nav');
-        if (nav2 && !document.getElementById('env-stale-badge')) {
-          var w = document.createElement('span');
-          w.id = 'env-stale-badge';
-          w.className = 'env-badge env-badge-stale';
-          w.title = 'Dashboard is served from ' + d.serving_branch + ' — not develop/master. Likely a stale deploy.';
-          w.innerHTML = '<i class="ti ti-git-branch"></i> stale: ' + d.serving_branch;
-          var left = nav2.querySelector('.top-nav-left');
-          (left || nav2).appendChild(w);
-        }
-      }
-    }).catch(function () { /* leave the default grey bar */ });
-  });
-</script>
 
 <!-- ── Page layout: sidebar + main ── -->
 <div class="page-layout">
 
-  <!-- ── Sidebar ── -->
-  <aside class="sidebar" aria-label="Project navigation" id="sidebar">
-    <div class="sidebar-body">
-
-      <!-- Home link -->
-      <a href="/" class="sb-home-link">
-        <i class="ti ti-home"></i>
-        <span>Home</span>
-      </a>
-
-      <!-- Projects section -->
-      <div class="sb-section-hdr">Projects</div>
-      <div id="sb-project-list">
-        <!-- populated by JS -->
-      </div>
-
-      <!-- Add project tile -->
-      <button class="sb-add-tile" onclick="openAddProjectModal()" title="Add a new project" aria-label="Add project">
-        <i class="ti ti-plus"></i>
-        <span>Add project</span>
-      </button>
-
-      <!-- Global settings (issue #641 — full page, sidebar nav) -->
-      <button class="sb-settings-link" id="sb-global-settings-link"
-              onclick="openGlobalSettingsPage(event)" title="Global settings" aria-label="Global settings">
-        <i class="ti ti-settings"></i>
-        <span>Global settings</span>
-      </button>
-
-    </div>
-    <footer class="sidebar-footer">
-      <span class="sb-footer-version" id="sidebar-footer"></span>
-    </footer>
-  </aside>
 
   <!-- ── Main content ── -->
   <div class="main-area" id="main-area">
 
     <div class="proj-sticky-chrome" id="proj-sticky-chrome">
     <!-- Project header -->
-    <header class="proj-header" id="proj-header">
+    <header class="proj-header" id="proj-header" data-ref="project.header">
       <div class="proj-header-row">
         <div class="proj-header-title">
           <div class="proj-header-icon" id="proj-header-icon">
@@ -9433,7 +9434,8 @@
           </div>
           <select id="proj-mobile-switcher" class="proj-mobile-switcher" aria-label="Switch project"
                   onchange="projMobileSwitch(this.value)"></select>
-          <span class="proj-header-name" id="proj-header-name">Loading…</span>
+          <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
+          <span class="proj-header-repo" id="proj-header-repo" data-ref="project.header.repo"></span>
           <a class="proj-header-gh-link hidden" id="proj-header-gh-link"
              href="#" target="_blank" rel="noopener noreferrer"
              title="Open repository on GitHub" aria-label="Open repository on GitHub">
@@ -9467,23 +9469,29 @@
               <button class="smgmt-ar-menu-item smgmt-ar-turn-off" onclick="_smgmtArTurnOff()">Turn off</button>
             </div>
           </div>
+          <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="offline" role="status" aria-live="polite">
+            <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text">Offline</span>
+          </span>
+          <button class="btn-primary" id="proj-new-ticket-btn" data-ref="project.header.new-ticket" type="button"
+                  onclick="openNewTicket()" title="Draft one issue with the BA">
+            <i class="ti ti-plus"></i> New ticket
+          </button>
           <div class="proj-create-wrap" id="proj-create-wrap">
-            <button class="btn-primary" id="proj-create-btn" onclick="toggleCreateMenu(event)"
-                    aria-haspopup="true" aria-expanded="false" title="Create tickets">
-              <i class="ti ti-plus"></i>
-              Create
-              <i class="ti ti-chevron-down" style="font-size:11px;opacity:.7;margin-left:2px"></i>
+            <button class="btn-ghost" id="proj-create-btn" data-ref="project.header.menu-trigger" type="button"
+                    onclick="toggleCreateMenu(event)" aria-haspopup="true" aria-expanded="false"
+                    aria-label="More actions" title="More actions">
+              <i class="ti ti-dots"></i>
             </button>
-            <div class="proj-create-menu hidden" id="proj-create-menu" role="menu">
-              <button class="proj-create-item" role="menuitem"
-                      onclick="closeCreateMenu();openNewTicket()">
-                <i class="ti ti-file-plus"></i>
-                <span><strong>New ticket</strong><small>Draft one issue with the BA</small></span>
-              </button>
-              <button class="proj-create-item" role="menuitem"
+            <div class="proj-create-menu hidden" id="proj-create-menu" data-ref="project.header.menu" role="menu">
+              <button class="proj-create-item" role="menuitem" type="button"
                       onclick="closeCreateMenu();openBulkCreate()">
                 <i class="ti ti-stack-2"></i>
                 <span><strong>Bulk create</strong><small>Draft many issues at once</small></span>
+              </button>
+              <button class="proj-create-item" role="menuitem" type="button"
+                      onclick="closeCreateMenu();_smgmtArRefreshNow(event)">
+                <i class="ti ti-refresh"></i>
+                <span><strong>Refresh now</strong><small>Reload the board and history</small></span>
               </button>
             </div>
           </div>
@@ -9493,44 +9501,42 @@
       <!-- Sub-tab strip (+ project-scoped sprint status pill, right-aligned) -->
       <div class="sub-tabs-row">
       <nav class="sub-tabs" role="tablist" aria-label="Project sections" id="sub-tabs">
-        <button class="stab active" role="tab" id="stab-sprint-mgmt"
-                aria-selected="true" tabindex="0" onclick="switchTab('sprint-mgmt')">
-          <i class="ti ti-layout-kanban"></i>Sprint
-        </button>
-        <button class="stab" role="tab" id="stab-tickets"
-                aria-selected="false" tabindex="-1" onclick="switchTab('tickets')">
-          <i class="ti ti-list"></i>Issues
-        </button>
-        <!-- Failures inbox: top-level tab (issue #2020) -->
-        <button class="stab" role="tab" id="stab-failures"
-                aria-selected="false" tabindex="-1" onclick="switchTab('failures')">
-          <i class="ti ti-alert-circle"></i>Failures
-        </button>
-        <!-- Brain search tab (issue #2028) -->
-        <button class="stab" role="tab" id="stab-brain"
-                aria-selected="false" tabindex="-1" onclick="switchTab('brain')">
-          <i class="ti ti-brain"></i>Brain
-        </button>
-        <!-- Manage: Deploy + Bulk Create (Logs removed in #2025) -->
-        <div class="stab-group" id="stab-group-manage">
-          <button class="stab stab-trigger" type="button" id="stab-manage-trigger"
-                  aria-haspopup="true" aria-expanded="false" tabindex="-1"
-                  onclick="toggleStabDropdown('manage', event)">
-            <i class="ti ti-tool"></i>Manage
+        <button class="stab active" role="tab" id="stab-plan" data-ref="project.tab.plan"
+                aria-selected="true" tabindex="0" onclick="projNavTop('plan')">Plan</button>
+        <button class="stab" role="tab" id="stab-run" data-ref="project.tab.run"
+                aria-selected="false" tabindex="-1" onclick="projNavTop('run')">Run<span
+                class="subtab-live-dot" id="nav-run-dot" aria-label="A sprint is running" hidden></span></button>
+        <button class="stab" role="tab" id="stab-history" data-ref="project.tab.history"
+                aria-selected="false" tabindex="-1" onclick="projNavTop('history')">History<span
+                class="subtab-badge needs-action" id="nav-failed-badge" data-ref="project.tab.history.failed-badge"
+                aria-label="Failed tickets" hidden>0</span></button>
+        <!-- More: Issues, Brain, Deploy, Settings (#2493) -->
+        <div class="stab-group" id="stab-group-more">
+          <button class="stab stab-trigger" type="button" id="stab-more-trigger" data-ref="project.tab.more"
+                  role="tab" aria-haspopup="true" aria-expanded="false" aria-selected="false" tabindex="-1"
+                  onclick="toggleStabDropdown('more', event)">
+            More
             <i class="ti ti-chevron-down stab-caret"></i>
           </button>
-          <div class="stab-dropdown" role="menu">
-            <button class="stab" role="menuitem" id="stab-deploy"
+          <div class="stab-dropdown" role="menu" data-ref="project.tab.more.menu">
+            <button class="stab" role="menuitem" id="stab-tickets" data-ref="project.tab.more.issues"
+                    aria-selected="false" onclick="switchTab('tickets')">
+              <i class="ti ti-list"></i>Issues
+            </button>
+            <button class="stab" role="menuitem" id="stab-brain" data-ref="project.tab.more.brain"
+                    aria-selected="false" onclick="switchTab('brain')">
+              <i class="ti ti-brain"></i>Brain
+            </button>
+            <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
               <i class="ti ti-rocket"></i>Deploy
             </button>
+            <button class="stab" role="menuitem" id="stab-settings" data-ref="project.tab.more.settings"
+                    aria-selected="false" onclick="switchTab('settings')">
+              <i class="ti ti-adjustments-cog"></i>Settings
+            </button>
           </div>
         </div>
-        <!-- Settings (top level) -->
-        <button class="stab" role="tab" id="stab-settings"
-                aria-selected="false" tabindex="-1" onclick="switchTab('settings')">
-          <i class="ti ti-adjustments-cog"></i>Settings
-        </button>
       </nav>
       <!-- Sprint status pill (GitHub-backed; works cross-machine while traveling) -->
       <div class="snav-wrap">
@@ -9555,7 +9561,7 @@
     <div class="tab-content">
 
       <!-- Sprint Mgmt tab -->
-      <div class="tab-pane active" id="pane-sprint-mgmt" role="tabpanel" aria-labelledby="stab-sprint-mgmt">
+      <div class="tab-pane active" id="pane-sprint-mgmt" role="tabpanel" aria-labelledby="stab-plan">
 
         <!-- Blocking operation overlay (issue #276) — full-screen, message set per operation -->
         <div class="smgmt-move-overlay" id="smgmt-move-overlay" role="alertdialog" aria-busy="true" aria-live="assertive" aria-label="Working, please wait">
@@ -9662,6 +9668,8 @@
             <div class="loading-msg" id="smgmt-loading">Loading sprints…</div>
           </div>
 
+          <div id="plan-backlog-mount"></div>
+
           <!-- Backlog panel (issue #800) — full-width bottom panel: filter pills,
                checkbox multi-select picker, and a live what-if delta line.
                Drag-and-drop removed from board (issue #1044). -->
@@ -9754,8 +9762,13 @@
             <p class="smgmt-running-empty-title">No sprint is running</p>
             <p class="smgmt-running-empty-sub">Start a sprint from the Board to watch it live here.</p>
           </div>
+          <div id="run-idle-mount" aria-live="polite"></div>
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
           <div class="run-shell" id="smgmt-run-shell" hidden>
+            <div id="run-header-mount" aria-live="polite"></div>
+            <div id="run-tickets-mount"></div>
+            <div id="run-log-mount"></div>
+            <div id="run-events-mount"></div>
             <div id="smgmt-run-head" aria-live="polite"></div>
             <!-- Orchestrator log panel (issue #1106) -->
             <div class="orch-panel" id="smgmt-orch-panel" role="region" aria-label="Orchestrator log"></div>
@@ -9781,17 +9794,55 @@
           <!-- The legacy Sprint Summaries pane was removed — each ledger card
                carries its own Summary link pill now. -->
           <!-- Sprints-table CSV export/import (PRD→UAT data sync for testing) -->
+          <div class="hist-filter-row" data-ref="history.filters">
+            <span id="hist-status-chips" class="hist-status-chips"></span>
+            <label class="hist-search-label"><span class="sr-only" style="position:absolute;left:-9999px">Search sprints and tickets</span>
+              <input type="search" id="hist-search-input" class="hist-search" data-ref="history.search"
+                     placeholder="Search sprint or #ticket…" oninput="_histSearchChange(this.value)"></label>
+          </div>
           <div class="hist-csv-toolbar">
             <button type="button" class="btn-ghost" id="hist-refresh-btn" onclick="_histForceRefresh()" title="Reload sprint history now (clears cache)">
               <i class="ti ti-refresh"></i> Refresh all</button>
-            <button type="button" class="btn-ghost" id="hist-show-closed-btn" onclick="_histToggleShowClosed()" title="Load the full closed-sprint history">
-              <i class="ti ti-history"></i> Show completed</button>
             <span style="flex:1"></span>
             <button type="button" class="btn-ghost" onclick="_histCsvExport()" title="Download this project's sprints table as CSV">
               <i class="ti ti-download"></i> Export CSV</button>
             <button type="button" class="btn-ghost" onclick="document.getElementById('hist-csv-file').click()" title="Load a sprints CSV into this project">
               <i class="ti ti-upload"></i> Import CSV</button>
             <input type="file" id="hist-csv-file" accept=".csv,text/csv" hidden onchange="_histCsvImportPicked(event)">
+          </div>
+          <!-- Failed-ticket list (issue #2493): the old Failures tab, now a History filter -->
+          <div class="hist-failed-wrap" id="hist-failed-wrap" hidden>
+          <div class="fbox-header">
+          <h2 class="fbox-title"><i class="ti ti-alert-circle" style="margin-right:8px;vertical-align:-2px;"></i>Failed tickets</h2>
+          <div class="fbox-controls">
+            <label class="fbox-cat-label" for="fbox-cat-select">Category</label>
+            <select id="fbox-cat-select" class="fbox-cat-select"
+                    aria-label="Filter by category"
+                    onchange="failuresCategoryChange(this.value)">
+              <option value="">All categories</option>
+              <!-- Outcome vocabulary (agent_runs / agents sources) -->
+              <option value="failed">failed</option>
+              <option value="timed_out">timed_out</option>
+              <!-- FailureCategory vocabulary (events source) -->
+              <option value="crash">crash</option>
+              <option value="gate_fail">gate_fail</option>
+              <option value="hang">hang</option>
+              <option value="tester_rejected">tester_rejected</option>
+              <option value="retry_exhausted">retry_exhausted</option>
+              <option value="coder_no_work">coder_no_work</option>
+              <option value="merge_conflict">merge_conflict</option>
+              <option value="lint_fail">lint_fail</option>
+              <option value="pytest_fail">pytest_fail</option>
+              <option value="rebase_conflict">rebase_conflict</option>
+              <option value="env_error">env_error</option>
+              <option value="design_docs_missing">design_docs_missing</option>
+              <option value="dispatch-blocked">dispatch-blocked</option>
+            </select>
+          </div>
+        </div>
+          <div id="fbox-root">
+          <div class="fbox-state"><i class="ti ti-loader fbox-spinner"></i>Loading failures…</div>
+        </div>
           </div>
           <div class="hist-ledger" id="hist-ledger"></div>
         </div><!-- /smgmt-subview-history -->
@@ -10644,40 +10695,6 @@
         </div><!-- /proj-settings-wrap -->
       </div><!-- /pane-settings -->
 
-      <!-- Failures inbox tab (issue #2020) -->
-      <div class="tab-pane" id="pane-failures" role="tabpanel" aria-labelledby="stab-failures">
-        <div class="fbox-header">
-          <h2 class="fbox-title"><i class="ti ti-alert-circle" style="margin-right:8px;vertical-align:-2px;"></i>Failures</h2>
-          <div class="fbox-controls">
-            <label class="fbox-cat-label" for="fbox-cat-select">Category</label>
-            <select id="fbox-cat-select" class="fbox-cat-select"
-                    aria-label="Filter by category"
-                    onchange="failuresCategoryChange(this.value)">
-              <option value="">All categories</option>
-              <!-- Outcome vocabulary (agent_runs / agents sources) -->
-              <option value="failed">failed</option>
-              <option value="timed_out">timed_out</option>
-              <!-- FailureCategory vocabulary (events source) -->
-              <option value="crash">crash</option>
-              <option value="gate_fail">gate_fail</option>
-              <option value="hang">hang</option>
-              <option value="tester_rejected">tester_rejected</option>
-              <option value="retry_exhausted">retry_exhausted</option>
-              <option value="coder_no_work">coder_no_work</option>
-              <option value="merge_conflict">merge_conflict</option>
-              <option value="lint_fail">lint_fail</option>
-              <option value="pytest_fail">pytest_fail</option>
-              <option value="rebase_conflict">rebase_conflict</option>
-              <option value="env_error">env_error</option>
-              <option value="design_docs_missing">design_docs_missing</option>
-              <option value="dispatch-blocked">dispatch-blocked</option>
-            </select>
-          </div>
-        </div>
-        <div id="fbox-root">
-          <div class="fbox-state"><i class="ti ti-loader fbox-spinner"></i>Loading failures…</div>
-        </div>
-      </div><!-- /pane-failures -->
 
       <!-- Brain search tab (issue #2028) -->
       <div class="tab-pane" id="pane-brain" role="tabpanel" aria-labelledby="stab-brain">
@@ -11532,6 +11549,9 @@ function updateProjectHeader(proj) {
   if (nameEl) nameEl.textContent = proj.name || _slug;
 
   const repo = proj.repo || _cachedFullRepo[_slug];
+  const repoEl = document.getElementById('proj-header-repo');
+  if (repoEl) repoEl.textContent = repo || '';
+  if (typeof refreshFailedBadge === 'function') refreshFailedBadge();
   if (ghLink) {
     if (repo) {
       ghLink.href = `https://github.com/${repo}`;
@@ -12846,6 +12866,13 @@ function _smgmtShowSubView(view) {
     const live = lbl ? _smgmtLingerLive(lbl) : null;
     _smgmtRunningViewUpdate(lbl || null, live);
   }
+  if (typeof histFilterChange === 'function') {
+    const wantFailed = view === 'history' && _deepLinkFilter === 'failed';
+    if (view !== 'history') histFilterChange('');
+    else if (wantFailed) { histFilterChange('failed'); _deepLinkFilter = null; }
+    else histFilterChange(document.getElementById('hist-filter-select')?.value || '');
+  }
+  if (typeof syncTopTabs === 'function') syncTopTabs();
   if (typeof _smgmtUpdateSelectionUI === 'function') _smgmtUpdateSelectionUI();
 }
 
@@ -12858,6 +12885,8 @@ function _smgmtUpdateSubnav() {
     dot.hidden = !_smgmtAnySprintRunning && !hasLinger;
     dot.classList.toggle('linger', hasLinger && !_smgmtAnySprintRunning);
   }
+  const navRunDot = document.getElementById('nav-run-dot');
+  if (navRunDot) navRunDot.hidden = !_smgmtAnySprintRunning && !hasLinger;
   const badge = document.getElementById('smgmt-history-count');
   if (badge) {
     // Notification semantics, not an inventory count: show only sprints that
@@ -12904,8 +12933,10 @@ function _projConnectSse() {
   // Events pushed while the stream was down are lost; EventSource reconnects on
   // its own, so catch up with a refresh on the open that follows an error.
   let _wasDisconnected = false;
-  es.onerror = () => { _wasDisconnected = true; };
+  if (typeof setLiveState === 'function') setLiveState(false);
+  es.onerror = () => { _wasDisconnected = true; if (typeof setLiveState === 'function') setLiveState(false); };
   es.onopen = () => {
+    if (typeof setLiveState === 'function') setLiveState(true);
     if (!_wasDisconnected) return;
     _wasDisconnected = false;
     try {
@@ -15405,8 +15436,14 @@ function _smgmtRunningViewUpdate(label, live) {
     shellEl.classList.toggle('linger', isLinger);
   }
   if (!showShell) {
+    if (typeof runIdleUpdate === 'function') runIdleUpdate(repo);
     return;
   }
+  const idleM = document.getElementById('run-idle-mount');
+  if (idleM && idleM.firstChild) idleM.innerHTML = '';
+  if (typeof runLogEventsUpdate === 'function') runLogEventsUpdate(snap);
+  if (typeof runHeaderUpdate === 'function') runHeaderUpdate(snap);
+  if (typeof runTicketsUpdate === 'function') runTicketsUpdate(snap);
   _smgmtRunHeadUpdate(primary, snap, isLinger);
   _smgmtMetricsUpdate(primary, snap);
   _smgmtOrchPanelUpdate(primary, snap);
@@ -23950,6 +23987,21 @@ function _bcRenderCard(t) {
           </div>
         </div>
       </div>`;
+  } else if (t.state === 'rejected_human') {
+    const steps = (t.human_steps || []).map(x => `<li>${escHtml(x)}</li>`).join('');
+    return `
+      <div class="bc-card bc-card--rejected_human" id="bc-card-${t.index}">
+        <div class="bc-status-dot bc-status-dot--rejected_human"></div>
+        <div class="bc-card-body" style="min-width:0;flex:1;">
+          <div class="bc-card-head"><span class="bc-card-label bc-card-label--rejected">Needs a human</span></div>
+          <div class="bc-card-preview">${escHtml((t.prompt || '').slice(0, 200))}</div>
+          <div class="bc-rejected-reason">${escHtml(t.human_reason || t.error || '')}</div>
+          ${steps ? `<ul class="bc-rejected-steps">${steps}</ul>` : ''}
+          <div class="bc-draft-card-actions">
+            <button class="bc-btn-remove-row" onclick="bcRemoveRow(${t.index})" title="Remove">Remove</button>
+          </div>
+        </div>
+      </div>`;
   } else if (t.state === 'skipped') {
     preview = escHtml((t.prompt || '').slice(0, 80));
     label   = 'Skipped';
@@ -24783,6 +24835,10 @@ function _gssRender(data) {
           <div class="gss-control"><input class="gss-inp gss-inp-num" type="number" min="1" max="20" data-gss-key="bulk_create_concurrency" value="${data.bulk_create_concurrency ?? ''}"></div>
         </div>
         <div class="gss-row">
+          <div class="gss-label">ICA max concurrency<span class="hint">concurrent ICA claude sessions (1–5)</span></div>
+          <div class="gss-control"><input class="gss-inp gss-inp-num" type="number" min="1" max="5" data-gss-key="ica_max_concurrency" value="${data.ica_max_concurrency ?? ''}"></div>
+        </div>
+        <div class="gss-row">
           <div class="gss-label">Log level</div>
           <div class="gss-control">
             <select class="gss-select gss-inp" data-gss-key="log_level">
@@ -24823,6 +24879,28 @@ function _gssRender(data) {
             </select>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div class="gss-card" id="gss-usage-budgets">
+      <div class="gss-card-head">
+        <i class="ti ti-gauge" style="color:var(--text-muted)"></i>
+        <div><div class="gss-card-title">Usage budgets</div><div class="gss-card-sub">Token budget per provider, shown as a chip on the Overview. Leave tokens empty for no budget.</div></div>
+      </div>
+      <div class="gss-card-body">
+        ${['subscription','ica'].map(function (prov) {
+          const b = (data.usage_budgets && data.usage_budgets[prov]) || {};
+          const win = b.window || (prov === 'ica' ? 'today' : '5h');
+          return `<div class="gss-row">
+          <div class="gss-label">${prov === 'ica' ? 'ICA' : 'Subscription'}<span class="hint">tokens per window</span></div>
+          <div class="gss-control">
+            <input class="gss-inp gss-inp-num" type="number" min="1" data-gss-budget="${prov}" data-gss-budget-field="tokens" value="${b.tokens ?? ''}" style="width:130px">
+            <select class="gss-select gss-inp" data-gss-budget="${prov}" data-gss-budget-field="window">
+              ${['5h','today','7d','30d'].map(w => `<option value="${w}"${w === win ? ' selected' : ''}>${w}</option>`).join('')}
+            </select>
+          </div>
+        </div>`;
+        }).join('')}
       </div>
     </div>
 
@@ -25223,6 +25301,18 @@ async function _gssSave() {
       if (raw.trim()) payload[key] = raw.trim();
     }
   });
+
+  const budgets = {};
+  body.querySelectorAll('[data-gss-budget]').forEach(el => {
+    const b = budgets[el.dataset.gssBudget] = budgets[el.dataset.gssBudget] || {};
+    b[el.dataset.gssBudgetField] = el.value;
+  });
+  const budgetOut = {};
+  Object.keys(budgets).forEach(prov => {
+    const n = parseInt(budgets[prov].tokens, 10);
+    if (!isNaN(n) && n > 0) budgetOut[prov] = { window: budgets[prov].window, tokens: n };
+  });
+  payload.usage_budgets = Object.keys(budgetOut).length ? budgetOut : null;
 
   if (saveBtn) saveBtn.disabled = true;
   try {
@@ -28595,6 +28685,7 @@ async function scaffoldApplyConfirm() {
      build step, so the committed bundle is loaded directly. It re-exposes
      window.colorizeLogLine / escapeLogHtml / extractRaw, preserving the page's
      historical global API. -->
+<script src="/static/shell-sidebar.js" defer></script>
 <script src="/static/dist/bundle.js"></script>
 <!-- Shared Add Project modal logic (single source of truth for home + project) -->
 <script src="/static/add-project-modal.js"></script>

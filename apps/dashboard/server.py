@@ -228,10 +228,10 @@ async def lifespan(app: FastAPI):
 # ── App factory ───────────────────────────────────────────────────────────────
 
 app = FastAPI(lifespan=lifespan)
-
 from routers import (  # noqa: E402
     agent_guide_router,
     api_volume_router,
+    usage_router,
     docs_router,
     estimate_jobs_router,
     activity_router,
@@ -240,6 +240,7 @@ from routers import (  # noqa: E402
     bulk_tickets_router,
     calibration_router,
     doctor_router,
+    llm_router,
     environments_router,
     estimates_router,
     finish_card_router,
@@ -254,6 +255,7 @@ from routers import (  # noqa: E402
     xl_suggestions_router,
     sprint_collisions_router,
     running_router,
+    sidebar_router,
     dev_report_router,
     failures_router,
     brain_router,
@@ -287,6 +289,7 @@ from routers.logs_service import broadcast, _subscribers  # noqa: E402
 from routers.milestones_service import resolve_bulk_milestone as _resolve_bulk_milestone  # noqa: E402
 
 app.include_router(api_volume_router)
+app.include_router(usage_router)
 app.include_router(token_usage_debug_router)
 app.include_router(pages_router)
 app.include_router(activity_router)
@@ -294,6 +297,7 @@ app.include_router(analytics_router)
 app.include_router(backup_router)
 app.include_router(calibration_router)
 app.include_router(doctor_router)
+app.include_router(llm_router)
 app.include_router(environments_router)
 app.include_router(estimates_router)
 app.include_router(finish_card_router)
@@ -333,6 +337,7 @@ app.include_router(timeline_router)
 app.include_router(project_branches_router)
 app.include_router(bulk_tickets_router)
 app.include_router(running_router)
+app.include_router(sidebar_router)
 app.include_router(dev_report_router)
 app.include_router(docs_router)
 app.include_router(agent_guide_router)
@@ -390,7 +395,5 @@ from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa:
 
 app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
-
 # ── Static files ──────────────────────────────────────────────────────────────
-
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

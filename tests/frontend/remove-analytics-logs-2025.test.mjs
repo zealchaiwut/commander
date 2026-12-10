@@ -59,35 +59,13 @@ test("Top-level tabs list excludes metrics/logs/status", () => {
   );
   const tabsContent = fs.readFileSync(tabsJsPath, "utf-8");
 
-  // Check the _topLevelTabs array in switchTab function
-  const topLevelTabsMatch = tabsContent.match(
-    /const\s+_topLevelTabs\s*=\s*\[([\s\S]*?)\];/
-  );
-  assert.ok(topLevelTabsMatch, "_topLevelTabs array should be defined");
-
-  const tabsList = topLevelTabsMatch[1];
-  assert.strictEqual(
-    tabsList.includes('"metrics"'),
-    false,
-    "metrics should not be in _topLevelTabs"
-  );
-  assert.strictEqual(
-    tabsList.includes('"logs"'),
-    false,
-    "logs should not be in _topLevelTabs"
-  );
-  assert.strictEqual(
-    tabsList.includes('"status"'),
-    false,
-    "status should not be in _topLevelTabs"
-  );
-
-  // Verify failures is still in the list
-  assert.strictEqual(
-    tabsList.includes('"failures"'),
-    true,
-    "failures should be in _topLevelTabs"
-  );
+  // #2493: top-level strip is Plan/Run/History/More; the removed tabs must
+  // not appear in computeRovingTabindex's key list and Failures is gone too.
+  const m = tabsContent.match(/export function computeRovingTabindex[\s\S]*?\]\.map/);
+  assert.ok(m, "computeRovingTabindex key list should exist");
+  for (const t of ["metrics", "logs", "status", "failures"]) {
+    assert.strictEqual(m[0].includes('"' + t + '"'), false, t + " must not be a top-level key");
+  }
 });
 
 // Test 4: Bundle does not contain removed function definitions
@@ -117,7 +95,7 @@ test("computeRovingTabindex does not reference removed tabs", () => {
   const funcBody = funcMatch[0];
   // The array should contain valid tabs
   assert.ok(funcBody.includes('"sprint-mgmt"'), "sprint-mgmt should be in computeRovingTabindex");
-  assert.ok(funcBody.includes('"failures"'), "failures should be in computeRovingTabindex");
+  assert.ok(funcBody.includes('"more"'), "more should be in computeRovingTabindex");
 
   // Should not contain removed tabs in its tab list
   assert.strictEqual(
@@ -136,7 +114,7 @@ test("Deploy tab still exists in roving tabindex and management", () => {
 
   // Verify _GROUP_CHILDREN still has manage with deploy child
   assert.ok(
-    tabsContent.includes('"manage"') && tabsContent.includes('"deploy"'),
-    "Deploy should still be in manage dropdown"
+    tabsContent.includes('more:') && tabsContent.includes('"deploy"'),
+    "Deploy should still be in the More menu"
   );
 });

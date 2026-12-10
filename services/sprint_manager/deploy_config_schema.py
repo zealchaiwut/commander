@@ -219,9 +219,10 @@ def port_default(env: str) -> Optional[int]:
 def enrich_local_working_dirs(resp: dict, env_paths: dict[str, str]) -> None:
     """Fill ``working_dir`` for local entries that lack an explicit override.
 
-  ``shared_working_dir`` (e.g. commander uat → prd clone) lets two deploy
-  environments share one git checkout while using different branches/ports at
-  action time.
+    Each env resolves from its *own* directory in ``env_paths``. The
+    ``shared_working_dir`` seed (e.g. commander uat -> prd clone) is only a
+    fallback for an env with no directory of its own; it must never override
+    or leak into an env that has one (the uat card showed the prd folder).
     """
     for env, entry in resp.items():
         if not isinstance(entry, dict):
@@ -229,10 +230,10 @@ def enrich_local_working_dirs(resp: dict, env_paths: dict[str, str]) -> None:
         if entry.get("host") != "local" or entry.get("working_dir"):
             continue
         shared = entry.get("shared_working_dir")
-        if shared and shared in env_paths:
-            entry["working_dir"] = env_paths[shared]
-        elif env in env_paths:
+        if env in env_paths:
             entry["working_dir"] = env_paths[env]
+        elif shared and shared in env_paths:
+            entry["working_dir"] = env_paths[shared]
 
 
 def port_value(env: str, stored: Any) -> Optional[int]:

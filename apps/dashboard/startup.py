@@ -5907,6 +5907,35 @@ def _parse_ba_draft(output: str) -> tuple[str, str, bool]:
     return first_line or "Draft Ticket", output, False
 
 
+def _parse_ba_feasibility(output: str) -> tuple[bool, str, list[str]]:
+    """Extract (agent_feasible, human_reason, human_steps) from BA JSON output.
+
+    Missing or non-bool ``agent_feasible`` is treated as feasible (backward
+    compatible with older BA output) and logged as a warning (issue #2488).
+    """
+    clean = re.sub(r"^```(?:json)?\s*", "", output.strip(), flags=re.MULTILINE)
+    clean = re.sub(r"\s*```\s*$", "", clean.strip(), flags=re.MULTILINE).strip()
+    data = None
+    try:
+        data = json.loads(clean)
+    except json.JSONDecodeError:
+        start, end = clean.find("{"), clean.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                data = json.loads(clean[start : end + 1])
+            except json.JSONDecodeError:
+                data = None
+    if not isinstance(data, dict) or not isinstance(data.get("agent_feasible"), bool):
+        logger.warning("BA output missing/invalid agent_feasible; treating as feasible")
+        return True, "", []
+    if data["agent_feasible"]:
+        return True, "", []
+    reason = str(data.get("human_reason") or "").strip() or "requires human action"
+    raw_steps = data.get("human_steps")
+    steps = [str(x) for x in raw_steps] if isinstance(raw_steps, list) else []
+    return False, reason, steps
+
+
 def _extract_ba_labels(output: str, allowed: set[str]) -> list[str]:
     """Extract a 'labels' array from BA JSON output, keeping only labels that
     already exist in the repo (`allowed`). Returns [] on any parse failure or
@@ -6555,6 +6584,24 @@ async def _run_single_ba_ticket(
             "The body field must be GitHub-flavored markdown. No text outside the JSON."
         )
 
+    feasibility_spec = (
+        "\nAlso classify feasibility. Add three more JSON fields: "
+        '"agent_feasible" (bool), "human_reason" (string, empty when feasible), '
+        '"human_steps" (array of strings, empty when feasible). '
+        "Coder/tester agents run headless, so agent_feasible is true ONLY if ALL hold: "
+        "(1) the change lives in this repo (code, tests, config, docs, migrations); "
+        "(2) done-ness is checkable by pytest, HTTP calls or a browser against UAT; "
+        "(3) every needed input is in the repo or ticket; "
+        "(4) it needs no secret, account, licence or payment the agent lacks; "
+        "(5) no product/design decision is still open. "
+        "Set agent_feasible false if ANY of these appear: create/rotate credentials, "
+        "API keys, OAuth apps, DNS, certificates or billing; configuring a third-party "
+        "service via its web console; deploying/merging to production or touching prd "
+        "data; physical, legal, HR, purchasing or approval steps; manual data entry or "
+        "manual QA on a device; subjective taste with no concrete spec; an undecided "
+        'choice ("decide whether", "pick a vendor", "X vs Y"). When false, give the '
+        "reason in human_reason and the manual hand-off in human_steps.\n"
+    )
     prompt_text = (
         "You are a BA (Business Analyst) agent writing a GitHub issue.\n\n"
         f"User description: {prompt}\n\n"
@@ -6567,6 +6614,7 @@ async def _run_single_ba_ticket(
         "  - ## Out of Scope (brief list)\n"
         + labels_clause + "\n"
         + json_spec
+        + feasibility_spec
     )
 
     from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
@@ -6578,33 +6626,35 @@ async def _run_single_ba_ticket(
         "--dangerously-skip-permissions",
         "-p", prompt_text,
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=tempfile.gettempdir(),
-            env=sub_env,
-        )
+    from services.sprint_manager import llm_slots
+    async with llm_slots.gate_async('bulk_ba'):
         try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=float(_BULK_BA_TIMEOUT)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=tempfile.gettempdir(),
+                env=sub_env,
             )
-        except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(), timeout=float(_BULK_BA_TIMEOUT)
+                )
+            except asyncio.TimeoutError:
+                proc.kill()
+                ticket["state"] = "failed"
+                ticket["error"] = f"BA polish timed out after {_BULK_BA_TIMEOUT}s"
+                ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
+                _persist_bulk_job(job)
+                await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
+                return
+        except FileNotFoundError:
             ticket["state"] = "failed"
-            ticket["error"] = f"BA polish timed out after {_BULK_BA_TIMEOUT}s"
+            ticket["error"] = "claude CLI not found on server"
             ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
             _persist_bulk_job(job)
             await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
             return
-    except FileNotFoundError:
-        ticket["state"] = "failed"
-        ticket["error"] = "claude CLI not found on server"
-        ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
-        _persist_bulk_job(job)
-        await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
-        return
 
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip()[:300]
@@ -6632,6 +6682,19 @@ async def _run_single_ba_ticket(
             "BA returned malformed JSON — could not parse ticket fields. "
             f"Raw output starts with: {output[:120]!r}"
         )
+        ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
+        _persist_bulk_job(job)
+        await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
+        return
+
+    feasible, human_reason, human_steps = _parse_ba_feasibility(output)
+    if not feasible:
+        ticket["title"] = title
+        ticket["body"] = body
+        ticket["human_reason"] = human_reason
+        ticket["human_steps"] = human_steps
+        ticket["state"] = "rejected_human"
+        ticket["error"] = f"Needs a human: {human_reason}"
         ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
         _persist_bulk_job(job)
         await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
@@ -6694,7 +6757,7 @@ async def _bulk_flusher(job_id: str) -> None:
 
         ticket = job["tickets"][flush_idx]
 
-        if ticket["state"] in ("skipped", "failed"):
+        if ticket["state"] in ("skipped", "failed", "rejected_human"):
             flush_idx += 1
             continue
 
@@ -6737,7 +6800,7 @@ async def _bulk_flusher(job_id: str) -> None:
     job = _get_bulk_job(job_id)
     if job:
         all_drafted = all(
-            t["state"] in ("draft_ready", "failed", "skipped", "size_warning")
+            t["state"] in ("draft_ready", "failed", "skipped", "size_warning", "rejected_human")
             for t in job["tickets"]
         )
         if all_drafted and job.get("status") not in ("done", "stopped", "drafts_ready"):

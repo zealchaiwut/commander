@@ -137,7 +137,7 @@ const DATA_WITH_SPRINTS = {
   throughput: { avg_sprint_length_minutes: 90 },
 };
 
-test('AC4: switchTab("metrics") — the link\'s call — routes to "failures" tab', () => {
+test('AC4: switchTab("metrics") — the link\'s call — routes to History (failed) in the sprint pane', () => {
   globalThis._activeTab = 'sprint-mgmt';
   const warns = [];
   const origWarn = console.warn;
@@ -149,8 +149,8 @@ test('AC4: switchTab("metrics") — the link\'s call — routes to "failures" ta
   }
   assert.equal(
     globalThis._activeTab,
-    'failures',
-    'switchTab("metrics") must set _activeTab to "failures" after coercion'
+    'sprint-mgmt',
+    'switchTab("metrics") must land on the sprint pane (History, failed) after coercion'
   );
   assert.ok(warns.length > 0, 'coercion must emit console.warn (AC3 guard)');
 });

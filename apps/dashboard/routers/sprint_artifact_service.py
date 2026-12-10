@@ -194,6 +194,7 @@ def build_post_sprint(state: dict) -> dict | None:
             "blockers": int(findings.get("blockers") or 0),
             "suggestions": int(findings.get("suggestions") or 0),
             "nits": int(findings.get("nits") or 0),
+            "design_gaps": int(findings.get("design_gaps") or 0),
             "follow_up_tickets": follow_ups,
         }
 

@@ -11,6 +11,7 @@ from .analytics import router as analytics_router
 from .logs import router as logs_router
 from .backup import router as backup_router
 from .doctor import router as doctor_router
+from .llm import router as llm_router
 from .finish_progress import router as finish_progress_router
 from .log_search import router as log_search_router
 from .maintenance import router as maintenance_router
@@ -49,7 +50,9 @@ from .mis_sizing import router as mis_sizing_router
 from .xl_suggestions import router as xl_suggestions_router
 from .sprint_collisions import router as sprint_collisions_router
 from .running import router as running_router
+from .sidebar import router as sidebar_router
 from .api_volume import router as api_volume_router
+from .usage import router as usage_router
 from .docs import router as docs_router
 from .agent_guide import router as agent_guide_router
 from .estimate_jobs import router as estimate_jobs_router
@@ -65,6 +68,7 @@ __all__ = [
     "logs_router",
     "backup_router",
     "doctor_router",
+    "llm_router",
     "finish_progress_router",
     "log_search_router",
     "maintenance_router",
@@ -102,7 +106,9 @@ __all__ = [
     "xl_suggestions_router",
     "sprint_collisions_router",
     "running_router",
+    "sidebar_router",
     "api_volume_router",
+    "usage_router",
     "docs_router",
     "agent_guide_router",
     "estimate_jobs_router",

@@ -19,6 +19,9 @@
 /* eslint-enable no-unused-vars */
 
 import { renderProgressActivity } from "../progress-activity.js";
+import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
+import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
+import { planBacklogRender, planBacklogInit } from "./plan-backlog.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
 let _smgmtResolvedAncestors = new Set();
@@ -550,6 +553,8 @@ export function _smgmtRender(data) {
 
   // Always render the backlog pane regardless of sprint count
   _smgmtRenderBacklog(unassigned);
+  planBacklogInit();
+  planBacklogRender(unassigned);
 
   if (order.length === 0 && sprints.length === 0) {
     listEl.innerHTML =
@@ -675,6 +680,21 @@ export function _smgmtRender(data) {
     // still resolves its real ingested outcome, so the card renders as a settled
     // post-run card (rework / ready-to-merge) rather than a frozen live snapshot.
     // Only an actively-running sprint nulls its outcome (live data drives it).
+    const bucket = _smgmtCardBucket(label, _planStates);
+    if (bucket === "running" || bucket === "draft") {
+      // #2497: collapsed row, one primary action; the rest lives in the ⋯ menu.
+      planRowsInit();
+      planNotReadyInit();
+      const isRun = bucket === "running";
+      const rowHtml = planSprintRowHtml(label, {
+        state: isRun ? "running" : "ready",
+        display: sprintLabelDisplay(label),
+        ticketCount: tickets.length,
+        live: isRun ? _smgmtLiveCache[label] || null : null,
+        canDelete: planCanDeleteDraft(_planStates[label]),
+      });
+      return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml}</div>`;
+    }
     const outcome = _smgmtRunningLabels.has(label)
       ? null
       : _smgmtOutcomeCache[label] || null;
@@ -789,6 +809,13 @@ export function _smgmtRender(data) {
 
   listEl.innerHTML =
     cards || '<div class="loading-msg">No sprints found.</div>';
+
+  // #2498: draft sprints that fail preflight upgrade to the expanded not-ready block.
+  for (const l of orderedLabels) {
+    if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
+      planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo());
+    }
+  }
 
   // Populate capacity gauges (reads localStorage + estimate cache)
   _smgmtInitCapacityGauges(orderedLabels);

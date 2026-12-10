@@ -175,6 +175,28 @@ globalThis.fetchFailures = fetchFailures;
 globalThis.failuresInit = failuresInit;
 globalThis.failuresCategoryChange = failuresCategoryChange;
 
+// Project header + Plan/Run/History/More navigation (issue #2493)
+import * as projNav from "./shell/nav.js";
+for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge", "refreshFailedBadge", "histFilterChange"]) {
+  root[k] = projNav[k];
+  globalThis[k] = projNav[k];
+}
+
+// Run view live header (issue #2500)
+import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
+globalThis.runHeaderUpdate = runHeaderUpdate;
+globalThis.runHeaderInit = runHeaderInit;
+runHeaderInit();
+import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
+globalThis.runTicketsUpdate = runTicketsUpdate;
+globalThis.runTicketsInit = runTicketsInit;
+runTicketsInit();
+import { runLogEventsUpdate, runLogEventsStop, runIdleUpdate, runLogEventsInit } from "./run/run-log-events.js";
+globalThis.runLogEventsUpdate = runLogEventsUpdate;
+globalThis.runLogEventsStop = runLogEventsStop;
+globalThis.runIdleUpdate = runIdleUpdate;
+runLogEventsInit();
+
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";
 root.fetchRunReasoning = fetchRunReasoning;
@@ -239,3 +261,10 @@ globalThis.fetchBrainSearch = fetchBrainSearch;
 globalThis.fetchBrainPanels = fetchBrainPanels;
 globalThis.brainInit = brainInit;
 globalThis.brainSearch = brainSearch;
+
+import * as _overview from "./overview/needs-attention.js";
+globalThis.commanderOverview = _overview;
+import * as _overviewTable from "./overview/projects-table.js";
+globalThis.commanderOverviewTable = _overviewTable;
+import * as _overviewEnv from "./overview/environments.js";
+globalThis.commanderOverviewEnv = _overviewEnv;

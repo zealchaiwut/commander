@@ -55,7 +55,12 @@ let _histLedgerInflight = null;
 // Default to the action inbox (ready_to_merge / needs_rework / failed /
 // partial_finished lineage groups). Running uses the Running tab. "Show completed"
 // loads the full archive with fold groups.
-let _histShowClosed = false;
+let _histShowClosed = true;
+
+// Status filter chips + search (issue #2503). One chip selected at a time.
+let _histStatusFilter = "all";
+let _histSearchText = "";
+let _histTidyOpen = false;
 
 export function _histResetLedgerCache() {
   _histLedgerData = [];
@@ -436,6 +441,21 @@ function _histFailedBlockHtml(s) {
     <div class="fail-head"><i class="ti ti-alert-triangle"></i> Sprint failed</div>
     ${items}${summary}
   </div>`;
+}
+
+// Inline failed-ticket list shown on the card itself (issue #2504). Empty
+// string — no placeholder — when the sprint has no failed tickets.
+export function _histFailedInlineHtml(s) {
+  const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
+  if (!failed.length) return "";
+  const rows = failed
+    .map((ft) => {
+      const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
+      const title = _histFailedIssueMeta(ft, s).title;
+      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
+    })
+    .join("");
+  return `<ul class="hist-failed-inline">${rows}</ul>`;
 }
 
 function _histPartialChildrenHtml(s) {
@@ -1550,14 +1570,13 @@ function _histChildCardHtml(s, group, opts) {
   const body = expanded
     ? `<div class="hist-child-body">
         ${isLineageParent ? _histPartialChildrenHtml(s) : ""}
-        ${_histLooseEndBandHtml(s)}
         ${_histWhatListHtml(s, group)}
         ${_histCardOutcomeHtml(s, group)}
       </div>`
     : "";
 
   return (
-    `<div class="${cls.join(" ")}" data-label="${lbl}">
+    `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
     <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-child-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -1571,77 +1590,11 @@ function _histChildCardHtml(s, group, opts) {
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
+    ${opts.nestedHtml || ""}
   </div>`
   );
-}
-
-// ── Loose-end amber band (issue #1041) ─────────────────────────────────────
-// Exactly ONE amber band per card showing the single highest-priority actionable
-// loose end. Priority: unresolved stale-labels recon check > stale branches.
-// Returns '' when no loose end exists (no band rendered — AC4 / AC7).
-function _histLooseEndBandHtml(s) {
-  const r = s.reconciliation;
-  if (r && Array.isArray(r.checks)) {
-    const prCheck = r.checks.find((c) => !c.ok && c.name === "sprint_pr");
-    if (prCheck) {
-      const looseN = r.checks.filter((c) => !c.ok).length || 1;
-      const prNum = s.pr_number;
-      const prUrl = _histPrUrl(s);
-      const prRef = prNum ? `#${prNum}` : "PR";
-      const msg = `${looseN} loose end — Sprint PR ${prRef} is not yet merged`;
-      const cta = prUrl
-        ? `<a class="hist-band-cta" href="${escHtml(prUrl)}" target="_blank" rel="noopener"
-            onclick="event.stopPropagation()">Merge PR</a>`
-        : "";
-      return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        ${cta}
-      </div>`;
-    }
-    const staleCheck = r.checks.find((c) => !c.ok && c.name === "stale_labels");
-    if (staleCheck) {
-      const offenders = Array.isArray(staleCheck.tickets)
-        ? staleCheck.tickets
-        : [];
-      const looseN = r.checks.filter((c) => !c.ok).length || 1;
-      const offenderCount = offenders.length;
-      const labelParts = offenderCount
-        ? offenders
-            .map((o) => "#" + o.issue + " " + (o.labels || []).join(", "))
-            .join(" · ")
-        : staleCheck.detail || "Clear stale status labels";
-      const msg = offenderCount
-        ? looseN +
-          " loose end — " +
-          offenderCount +
-          " stale status labels to clear: " +
-          labelParts
-        : looseN + " loose end — " + labelParts;
-      const lbl = escHtml(s.label || "");
-      return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        <button type="button" class="hist-band-cta hist-band-cta--clear"
-          onclick="event.stopPropagation();_histClearStaleLabels('${lbl}')">Clear labels</button>
-      </div>`;
-    }
-  }
-  // Priority 2: stale feature branches
-  const g = _histStaleBySprint[s.label];
-  if (g && g.count) {
-    const n = g.count;
-    const word = n === 1 ? "stale branch" : "stale branches";
-    const lbl = escHtml(s.label || "");
-    return `<div class="hist-loose-end-band">
-      <i class="ti ti-git-branch"></i>
-      <span class="hist-band-msg">${n} ${word}</span>
-      <button type="button" class="hist-band-cta"
-        onclick="event.stopPropagation();_histCleanupStale('${lbl}')">Clean up</button>
-    </div>`;
-  }
-  return "";
 }
 
 // ── What-list (issue #1041) ─────────────────────────────────────────────────
@@ -1910,7 +1863,6 @@ function _histCardHtml(s, opts) {
   // Body: loose-end band → what-list → done summary → stats / timeline
   const body = expanded
     ? `<div class="hist-card-body">
-      ${_histLooseEndBandHtml(s)}
       ${_histWhatListHtml(s)}
       ${_histCardOutcomeHtml(s, null)}
       ${_histDetailsHtml(s)}
@@ -1918,7 +1870,7 @@ function _histCardHtml(s, opts) {
     </div>`
     : "";
 
-  return `<div class="${cls.join(" ")}" data-label="${lbl}">
+  return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
     <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-card-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -1929,6 +1881,7 @@ function _histCardHtml(s, opts) {
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
 }
@@ -2092,40 +2045,38 @@ function _histGroupHasActionable(group) {
   });
 }
 
-function _histSynthParent(baseLabel, group) {
-  const children = group.children || [];
-  return {
-    label: baseLabel,
-    lifecycle_state: "partial_finished",
-    partial_children: children.map((c) => c.label).filter(Boolean),
-    issues: [],
-  };
-}
-
 function _histGroupHtml(group) {
   const bulkBtn = _histBulkCompleteBtnHtml(group);
   const children = group.children || [];
+  // Parent not in the loaded history: children render as top-level cards
+  // rather than under a synthesized parent (issue #2504).
+  if (!group.baseSprint) {
+    return children
+      .map((c) =>
+        _histChildCardHtml(c, group, { dataRef: "history.sprint-card" }),
+      )
+      .join("");
+  }
   if (children.length) {
-    const baseLbl =
-      group.baseLabel || (group.baseSprint && group.baseSprint.label) || "";
+    const baseLbl = group.baseLabel || group.baseSprint.label || "";
     const groupCls =
       "hist-sprint-group" + (_histExpanded.has(baseLbl) ? "" : " collapsed");
-    const parentSprint = group.baseSprint || _histSynthParent(baseLbl, group);
-    const parentCard = _histChildCardHtml(parentSprint, group, {
-      isLineageParent: true,
-      bulkCompleteBtn: bulkBtn,
-    });
     const childHtml = children
       .map((c) => _histChildCardHtml(c, group))
       .join("");
-    return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}<div class="hist-child-wrap">${childHtml}</div></div>`;
+    const parentCard = _histChildCardHtml(group.baseSprint, group, {
+      isLineageParent: true,
+      bulkCompleteBtn: bulkBtn,
+      dataRef: "history.sprint-card",
+      nestedHtml: `<div class="hist-child-wrap">${childHtml}</div>`,
+    });
+    return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}</div>`;
   }
-  if (group.baseSprint) {
-    return _histIsChild(group.baseSprint.label)
-      ? _histChildCardHtml(group.baseSprint, group)
-      : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
-  }
-  return "";
+  return _histIsChild(group.baseSprint.label)
+    ? _histChildCardHtml(group.baseSprint, group, {
+        dataRef: "history.sprint-card",
+      })
+    : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
 }
 
 // ── Folding (issue #807) ────────────────────────────────────────────────────
@@ -2274,9 +2225,7 @@ function _histToolbarHtml() {
   const note = _histShowClosed
     ? `<span class="hist-toolbar-note"><i class="ti ti-history"></i> Full archive — older sprint groups collapse into numbered folds; click to expand.</span>`
     : `<span class="hist-toolbar-note"><i class="ti ti-inbox"></i> Action inbox — sprints needing Complete, Re-run, or Bulk complete. Lineage groups stay together (e.g. Sprint 98 with 98.1).</span>`;
-  const signOffBtn = _histShowClosed
-    ? ""
-    : `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn"` +
+  const signOffBtn = `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn"` +
       ` onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox">` +
       `<i class="ti ti-circle-check"></i> Sign off all ready</button>`;
   return `<div class="hist-toolbar">${note}${signOffBtn}</div>`;
@@ -2422,6 +2371,111 @@ export async function _histCleanupStale(label) {
   }
 }
 
+// ── Status chips, search, tidy chip (issue #2503) ───────────────────────────
+const _HIST_STATUS_CHIPS = [
+  ["all", "All"],
+  ["failed", "Failed tickets"],
+  ["partial", "Partial"],
+  ["ready", "Ready to merge"],
+  ["uat", "Waiting UAT"],
+  ["done", "Done"],
+];
+
+/** True when sprint `s` belongs to status bucket `key`. */
+export function _histSprintMatchesStatus(s, key) {
+  if (key === "all") return true;
+  const st = ((s && s.lifecycle_state) || "").toLowerCase();
+  if (key === "failed") {
+    return (
+      _histSprintFailed(s) ||
+      (Array.isArray(s.failed_tickets) && s.failed_tickets.length > 0)
+    );
+  }
+  if (key === "partial") return st === "partial_finished";
+  if (key === "ready") return st === "ready_to_merge";
+  if (key === "uat") return st === "waiting_uat" || st === "uat";
+  if (key === "done") return st === "completed" || st === "finished";
+  return true;
+}
+
+/** True when sprint `s` matches the free-text query (label, ticket #/title). */
+export function _histSprintMatchesText(s, text) {
+  const q = (text || "").trim().toLowerCase();
+  if (!q) return true;
+  const hay = [s.label, sprintLabelDisplay(s.label || "")];
+  for (const i of Array.isArray(s.issues) ? s.issues : []) {
+    hay.push("#" + (i.number != null ? i.number : i.issue), i.title);
+  }
+  return hay.some((h) => h != null && String(h).toLowerCase().includes(q));
+}
+
+/** Keep groups with at least one member matching the status chip and search. */
+export function _histFilterGroups(groups, status, text) {
+  return groups.filter((g) =>
+    _histGroupMembers(g).some(
+      (s) =>
+        s &&
+        _histSprintMatchesStatus(s, status) &&
+        _histSprintMatchesText(s, text),
+    ),
+  );
+}
+
+function _histChipCount(sprints, key) {
+  return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
+}
+
+/** Paint chip selection/counts into the static [data-ref="history.filters"]. */
+function _histRenderFilters(sprints) {
+  const box = document.getElementById("hist-status-chips");
+  if (!box) return;
+  box.innerHTML = _HIST_STATUS_CHIPS.map(([key, label]) => {
+    const on = key === _histStatusFilter;
+    return `<button type="button" class="btn-ghost hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} ${_histChipCount(sprints, key)}</button>`;
+  }).join("");
+}
+
+export function _histSetStatusFilter(key) {
+  _histStatusFilter = key;
+  _histRenderLedger(_histLedgerData);
+}
+
+export function _histSearchChange(value) {
+  _histSearchText = value || "";
+  _histRenderLedger(_histLedgerData);
+}
+
+export function _histToggleTidy() {
+  _histTidyOpen = !_histTidyOpen;
+  _histRenderLedger(_histLedgerData);
+}
+
+/** Single tidy chip: combined loose-end + stale-label count; hidden at 0. */
+function _histTidyHtml(sprints) {
+  const items = sprints
+    .map((s) => ({ s, n: _histLooseEndCount(s) }))
+    .filter((x) => x.n > 0);
+  const total = items.reduce((a, x) => a + x.n, 0);
+  if (!total) return "";
+  const list = _histTidyOpen
+    ? `<ul class="hist-tidy-list">${items
+        .map(({ s, n }) => {
+          const lbl = escHtml(s.label || "");
+          const clear = (s.reconciliation?.checks || []).some(
+            (c) => !c.ok && c.name === "stale_labels",
+          )
+            ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>`
+            : "";
+          const clean = (_histStaleBySprint[s.label] || {}).count
+            ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>`
+            : "";
+          return `<li>${escHtml(sprintLabelDisplay(s.label || ""))} — ${n} to tidy${clear}${clean}</li>`;
+        })
+        .join("")}</ul>`
+    : "";
+  return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">⚠ ${total} to tidy</button>${list}</div>`;
+}
+
 export function _histRenderLedger(sprints) {
   const el = document.getElementById("hist-ledger");
   if (!el) return;
@@ -2435,16 +2489,18 @@ export function _histRenderLedger(sprints) {
     </div>`;
     return;
   }
+  _histRenderFilters(sprints);
   let groups = _histGroupSprints(sprints);
-  if (!_histShowClosed) {
-    groups = groups.filter(_histGroupHasActionable);
-    if (!groups.length) {
-      el.innerHTML = `<div class="hist-ledger-empty" role="status">
+  if (!_histShowClosed) groups = groups.filter(_histGroupHasActionable);
+  groups = _histFilterGroups(groups, _histStatusFilter, _histSearchText);
+  if (!groups.length) {
+    el.innerHTML =
+      _histTidyHtml(sprints) +
+      `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
-        <span>Inbox clear — no sprints need action. Toggle Show completed for the archive.</span>
+        <span>No sprints match the current filter.</span>
       </div>`;
-      return;
-    }
+    return;
   }
   if (!_histDidAutoExpand && groups.length) {
     _histAutoExpandRecent(groups);
@@ -2458,7 +2514,8 @@ export function _histRenderLedger(sprints) {
     bodyHtml =
       recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
   }
-  el.innerHTML = _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+  el.innerHTML =
+    _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml;
 }
 
 export function _histPrefetchLedger(repo) {
@@ -2648,10 +2705,6 @@ function _histBulkSignOffTargets(sprints) {
 
 /** Complete every ready_to_merge sprint in the current inbox (batch sign-off). */
 export async function _histBulkSignOff() {
-  if (_histShowClosed) {
-    alert("Switch to the action inbox first (toggle off Show completed).");
-    return;
-  }
   const targets = _histBulkSignOffTargets(_histLedgerData);
   if (!targets.length) {
     alert("No ready-to-merge sprints in the inbox.");

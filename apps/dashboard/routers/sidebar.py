@@ -1,0 +1,97 @@
+"""GET /api/sidebar — data for the persistent left sidebar shell (issue #2492).
+
+Returns every project plus, per project, the running sprint (label + progress,
+only when one is really running) and a global needs-attention count.
+
+Needs attention = open tickets that are failed (``needs-rework``) or waiting
+for the operator's UAT sign-off (``UAT``), across all projects.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+from fastapi import APIRouter
+
+_DASHBOARD_ROOT = Path(__file__).resolve().parent.parent
+if str(_DASHBOARD_ROOT) not in sys.path:
+    sys.path.insert(0, str(_DASHBOARD_ROOT))
+
+import github_client  # noqa: E402
+import projects as projects_module  # noqa: E402
+from home_service import _project_identity  # noqa: E402
+
+router = APIRouter(tags=["sidebar"])
+
+from routers.overview import router as _overview_router  # noqa: E402
+
+router.include_router(_overview_router)  # /api/overview/attention (#2494)
+
+_BASE_SPRINT_RE = re.compile(r"^sprint-(\d+)$")
+_ATTENTION_LABELS = {"needs-rework", "UAT"}
+
+
+def _server():
+    import server  # noqa: PLC0415
+    return server
+
+
+def _attention_count(issues: list[dict]) -> int:
+    n = 0
+    for i in issues:
+        if i.get("state", "open") != "open":
+            continue
+        if _ATTENTION_LABELS & {lbl.get("name") for lbl in i.get("labels", [])}:
+            n += 1
+    return n
+
+
+def _progress(repo: str, label: str) -> dict | None:
+    """Return {done, total} for a base sprint label, else None. UAT counts as done."""
+    m = _BASE_SPRINT_RE.match(label or "")
+    if not m:
+        return None
+    try:
+        issues = github_client.list_issues(int(m.group(1)), repo)
+    except Exception:
+        return None
+    work = [
+        i for i in issues
+        if not {"sprint-summary", "docs", "documentation"}
+        & {lbl.get("name", "") for lbl in i.get("labels", [])}
+    ]
+    done = sum(1 for i in work if i.get("column") in ("done", "uat"))
+    return {"done": done, "total": len(work)}
+
+
+@router.get("/api/sidebar")
+def get_sidebar():
+    srv = _server()
+    projs = projects_module.load_projects()
+    try:
+        running = srv._merge_dispatch_running(srv._all_sprints_running())
+    except Exception:
+        running = []
+
+    out_projects: list[dict] = []
+    attention = 0
+    for proj in projs:
+        repo = proj["repo"]
+        slug = repo.split("/")[-1]
+        ident = _project_identity(repo, proj, slug)
+        entry: dict = {
+            "name": ident["name"], "slug": slug, "repo": repo,
+            "color": ident["color"], "sprint_running": None,
+        }
+        r0 = next((r for r in running if r.get("project") == repo), None)
+        if r0:
+            label = r0["sprint_label"]
+            entry["sprint_running"] = {"label": label, "progress": _progress(repo, label)}
+        try:
+            attention += _attention_count(github_client.list_all_open_issues(repo_name=repo))
+        except Exception:
+            pass
+        out_projects.append(entry)
+
+    return {"attention_count": attention, "projects": out_projects}

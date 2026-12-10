@@ -79,10 +79,18 @@ def _base_label_re():
     return SPRINT_BASE_LABEL_RE
 
 
+def _any_label_re():
+    """Base *or* child sprint-label pattern (``sprint-N`` / ``sprint-N.k``)."""
+    _base_label_re()  # ensures apps/dashboard is on sys.path
+    from sprint_label_re import SPRINT_LABEL_RE
+
+    return SPRINT_LABEL_RE
+
+
 def sprint_label_for_issue(issue_data: dict) -> Optional[str]:
     """Extract the sprint label from an issue's labels list.
 
-    Returns the first ``sprint-N`` label found, or None.
+    Returns the first ``sprint-N`` / child ``sprint-N.k`` label found (#2489), or None.
 
     Uses the canonical pattern from ``apps/dashboard/sprint_label_re.py`` rather
     than compiling its own. #2059 consolidated every sprint-label regex into that
@@ -91,7 +99,7 @@ def sprint_label_for_issue(issue_data: dict) -> Optional[str]:
     """
     for lbl in issue_data.get("labels", []):
         name = lbl.get("name", "") if isinstance(lbl, dict) else str(lbl)
-        if _base_label_re().match(name):
+        if _any_label_re().match(name):
             return name
     return None
 
@@ -161,13 +169,21 @@ def ensure_sprint_branch(
     if branch_exists_on_remote(repo, branch):
         return branch
 
-    # Fetch latest develop then push sprint branch off it.
-    ok, err = _try("git", "fetch", "origin", "develop", cwd=cwd)
+    # A child retry sprint (sprint-N.k) branches from its parent's sprint branch
+    # so the already-merged work of passing tickets is present (#2489).
+    base = "develop"
+    if "." in sprint_label:
+        parent_branch = sprint_branch_name(sprint_label.split(".", 1)[0])
+        if branch_exists_on_remote(repo, parent_branch):
+            base = parent_branch
+
+    # Fetch latest base then push sprint branch off it.
+    ok, err = _try("git", "fetch", "origin", base, cwd=cwd)
     if not ok:
-        raise RuntimeError(f"git fetch origin develop failed: {err}")
+        raise RuntimeError(f"git fetch origin {base} failed: {err}")
 
     ok, err = _try(
-        "git", "push", "origin", f"refs/remotes/origin/develop:refs/heads/{branch}",
+        "git", "push", "origin", f"refs/remotes/origin/{base}:refs/heads/{branch}",
         cwd=cwd,
     )
     if not ok:

@@ -30,7 +30,8 @@ def test_ac1_bar_mode_renders(client):
     # Verify dashboard is accessible (component will render bar mode on running sprint)
     r = client.get("/?view=board")
     assert r.status_code == 200
-    assert "board" in r.text.lower() or "sprint" in r.text.lower()
+    # "/" is the Overview landing page since #2494.
+    assert 'data-ref="overview.needs-attention"' in r.text
 
 
 # AC2: Stepper mode renders step states (pending/running/done/failed)

@@ -2414,6 +2414,26 @@ def ensure_sprint_draft_row(label: str, project: str) -> None:
         conn.commit()
 
 
+def set_sprint_parent_label(label: str, project: str, parent_label: str) -> None:
+    """Create a draft row for *label* carrying ``parent_label`` (issue #2489).
+
+    Used when a child sprint is minted by the retry-child API before it has ever
+    been dispatched, so History groups it under its parent immediately.
+    """
+    with get_conn() as conn:
+        _create_sprint_lifecycle_tables(conn)
+        conn.execute(
+            """
+            INSERT INTO sprints (label, project, state, created_at, parent_label)
+            VALUES (?, ?, 'draft', ?, ?)
+            ON CONFLICT(label, project) DO UPDATE SET
+                parent_label = excluded.parent_label
+            """,
+            (label, project, _now_iso(), parent_label),
+        )
+        conn.commit()
+
+
 def set_sprint_immediate_parent(label: str, project: str, immediate_parent: str) -> None:
     """Record the immediate-parent lineage link for a rerun child (issue #1691).
 

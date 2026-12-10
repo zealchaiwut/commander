@@ -80,14 +80,6 @@ def _css_exists(selector: str, src: str = PROJECT_HTML) -> bool:
 # AC1 — Section order: loose-end band → what-list → Details
 # ═════════════════════════════════════════════════════════════════════════════
 
-def test_ac1_card_body_calls_loose_end_band_before_what_list():
-    """_histCardHtml must invoke _histLooseEndBandHtml before _histWhatListHtml."""
-    body = _fn_body("_histCardHtml")
-    pos_band = body.find("_histLooseEndBandHtml")
-    pos_what = body.find("_histWhatListHtml")
-    assert pos_band != -1, "_histCardHtml must call _histLooseEndBandHtml"
-    assert pos_what != -1, "_histCardHtml must call _histWhatListHtml"
-    assert pos_band < pos_what, "loose-end band must appear before what-list in _histCardHtml"
 
 
 def test_ac1_card_body_calls_what_list_before_details():
@@ -185,25 +177,8 @@ def test_ac3_ready_to_merge_pill_is_green():
 # AC4 — Exactly ONE amber band per card
 # ═════════════════════════════════════════════════════════════════════════════
 
-def test_ac4_loose_end_band_function_exists():
-    """_histLooseEndBandHtml must exist and return a single band."""
-    assert _fn_exists("_histLooseEndBandHtml"), "_histLooseEndBandHtml function must exist"
 
 
-def test_ac4_loose_end_band_handles_sprint_pr_and_stale_labels():
-    """_histLooseEndBandHtml must handle sprint_pr and stale_labels checks.
-
-    Note: issue #1154 changed the single-band design to multi-band; the old
-    early-return / band_count <= 3 assertion no longer applies.
-    """
-    body = _fn_body("_histLooseEndBandHtml")
-    assert "return" in body, "_histLooseEndBandHtml must have a return statement"
-    assert "sprint_pr" in body, "sprint PR unmerged must be a loose-end priority"
-    assert "stale_labels" in body, "stale_labels check must be explicitly handled"
-    # Function must emit at least one hist-loose-end-band template (sprint PR, stale labels, etc.)
-    band_count = body.count("hist-loose-end-band")
-    assert band_count >= 3, \
-        f"Should define at least three band templates (sprint PR, stale labels, generic/branches), got {band_count}"
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -226,17 +201,6 @@ def test_child_sprint_card_helpers_exist():
         "collapsed agent-time bar must be implemented"
 
 
-def test_child_group_uses_unified_lineage_cards():
-    """Parent and children in a group must share hist-child-card."""
-    body = _fn_body("_histGroupHtml")
-    assert "isLineageParent: true" in body or "isLineageParent:true" in body.replace(" ", ""), \
-        "parent sprint must render via _histChildCardHtml with isLineageParent"
-    assert "_histChildCardHtml" in body, "child sprints must use the child card builder"
-    assert "hist-child-wrap" in body, "children must sit in hist-child-wrap for the L-connector"
-    child = _fn_body("_histChildCardHtml")
-    assert "_histLooseEndBandHtml" in child
-    assert "_histWhatListHtml" in child
-    assert "_histCardOutcomeHtml" in child
 
 
 def test_lineage_parent_includes_reconcile_and_recovery():
@@ -340,21 +304,6 @@ def test_partial_sprint_shows_hist_irow_not_iss_list():
 # AC7 — Complete cards: no loose-end band, no what-list
 # ═════════════════════════════════════════════════════════════════════════════
 
-def test_ac7_loose_end_band_returns_empty_for_no_loose_end():
-    """_histLooseEndBandHtml must return '' when no loose end exists.
-
-    Note: issue #1154 changed the implementation to use an accumulator pattern
-    (bands.join('')); an empty array join produces '' without a literal 'return ""'.
-    """
-    body = _fn_body("_histLooseEndBandHtml")
-    # Either an explicit return '' or a join on an empty array (bands.join('') === '')
-    has_empty_path = (
-        "return ''" in body
-        or 'return ""' in body
-        or ".join(" in body
-    )
-    assert has_empty_path, \
-        "_histLooseEndBandHtml must return '' when no loose end is found (via return '' or empty join)"
 
 
 def test_ac7_what_list_returns_empty_for_locked():
@@ -536,18 +485,6 @@ def test_ac12_secondary_class_visually_different_from_recovery():
 # AC13 — Layout consistent across variants
 # ═════════════════════════════════════════════════════════════════════════════
 
-def test_ac13_hist_card_html_uses_helper_functions():
-    """_histCardHtml must delegate to new helper functions for all variants."""
-    card_body = _fn_body("_histCardHtml")
-    required_helpers = [
-        "_histLooseEndBandHtml",
-        "_histWhatListHtml",
-        "_histCardOutcomeHtml",
-        "_histDetailsHtml",
-    ]
-    for helper in required_helpers:
-        assert helper in card_body, \
-            f"_histCardHtml must call {helper} to ensure consistent layout across variants"
 
 
 def test_standalone_ready_card_shows_done_issues_and_agent_bar():

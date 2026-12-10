@@ -36,8 +36,9 @@ def test_bulk_move_new_sprint__dashboard_loads(client):
     # AC: The dashboard with the fix loads without errors
     r = client.get("/")
     assert r.status_code == 200, f"Dashboard failed to load: {r.status_code}"
-    assert "smgmt-backlog" in r.text or "project" in r.text.lower(), \
-        "Dashboard does not contain sprint management markup"
+    # "/" is the Overview landing page since #2494; it carries the needs-attention list.
+    assert 'data-ref="overview.needs-attention"' in r.text, \
+        "Dashboard does not contain the Overview markup"
 
 
 def test_bulk_move_new_sprint__bundle_includes_fix(client):

@@ -605,23 +605,6 @@
 <body>
 
 <!-- ── top nav (matches home.html pattern) ── -->
-<nav class="top-nav" aria-label="Commander">
-  <a class="top-nav-brand" href="/" aria-label="Commander home">
-    <span class="brand-mark" aria-hidden="true"><i class="ti ti-bolt"></i></span>
-    <span class="brand-word">Commander</span>
-  </a>
-  <span class="top-nav-sep" aria-hidden="true"></span>
-  <span class="top-nav-page">System diagnostics</span>
-  <div class="top-nav-actions">
-    <a href="/" class="nav-icon-btn" aria-label="Home"><i class="ti ti-home"></i></a>
-    <button class="nav-icon-btn" aria-current="page" aria-label="Diagnostics" title="Diagnostics">
-      <i class="ti ti-heartbeat" id="header-health-icon" style="transition: color 0.3s;"></i>
-    </button>
-    <button class="nav-icon-btn" id="theme-btn" onclick="toggleTheme()" aria-label="Toggle theme" title="Toggle theme">
-      <i class="ti ti-moon" id="theme-icon"></i>
-    </button>
-  </div>
-</nav>
 
 <!-- ── page content ── -->
 <main class="page-body">
@@ -1247,5 +1230,6 @@
   });
 </script>
 
+<script src="/static/shell-sidebar.js" defer></script>
 </body>
 </html>

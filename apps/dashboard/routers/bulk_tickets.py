@@ -95,6 +95,16 @@ async def bulk_get_job(job_id: str):
         {k: v for k, v in t.items() if not k.startswith("_")}
         for t in job["tickets"]
     ]
+    rejected = [
+        {
+            "index": t.get("index", i),
+            "prompt": t.get("prompt", ""),
+            "human_reason": t.get("human_reason", ""),
+            "human_steps": t.get("human_steps", []),
+        }
+        for i, t in enumerate(job["tickets"])
+        if t.get("state") == "rejected_human"
+    ]
     return {
         "job_id": job["job_id"],
         "repo": job.get("repo", ""),
@@ -102,6 +112,8 @@ async def bulk_get_job(job_id: str):
         "concurrency": job["concurrency"],
         "default_labels": job.get("default_labels", []),
         "tickets": tickets,
+        "rejected": rejected,
+        "summary": {"total": len(tickets), "rejected": len(rejected)},
     }
 
 
@@ -279,22 +291,24 @@ async def create_ticket_draft(
         "--dangerously-skip-permissions",
         "-p", prompt,
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=tempfile.gettempdir(),
-            env=sub_env,
-        )
+    from services.sprint_manager import llm_slots
+    async with llm_slots.gate_async('bulk_ba'):
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
-        except asyncio.TimeoutError:
-            proc.kill()
-            raise HTTPException(504, detail="BA agent timed out after 180s")
-    except FileNotFoundError:
-        shutil.rmtree(upload_dir, ignore_errors=True)
-        raise HTTPException(503, detail="claude CLI not found")
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=tempfile.gettempdir(),
+                env=sub_env,
+            )
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise HTTPException(504, detail="BA agent timed out after 180s")
+        except FileNotFoundError:
+            shutil.rmtree(upload_dir, ignore_errors=True)
+            raise HTTPException(503, detail="claude CLI not found")
 
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip()[:300]
@@ -837,6 +851,13 @@ async def bulk_post_selected(job_id: str, body: BulkPostSelectedBody):
     for item in body.tickets:
         if item.index < 0 or item.index >= len(job["tickets"]):
             raise HTTPException(422, detail=f"Invalid ticket index: {item.index}")
+        _t = job["tickets"][item.index]
+        if _t["state"] == "rejected_human":
+            raise HTTPException(
+                422,
+                detail=f"Ticket {item.index} was rejected: needs a human "
+                       f"({_t.get('human_reason') or _t.get('error') or 'no reason given'})",
+            )
         if job["tickets"][item.index]["state"] != "draft_ready":
             raise HTTPException(
                 422,

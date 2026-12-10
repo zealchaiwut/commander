@@ -1,7 +1,7 @@
 /* Run controls — dispatch API wiring (issue #2356).
  *
  * Preflight-warnings re-exported from preflight-warnings.js. Run Sprint calls
- * POST /api/sprints/{label}/dispatch with empty tickets / all:true so the
+ * the sprint dispatch endpoint with empty tickets / all:true so the
  * server resolves open issues for the label (#2353).
  */
 
@@ -60,7 +60,7 @@ export async function smgmtRunSprint(label) {
     res = await fetch(`/api/sprints/${encodeURIComponent(label)}/dispatch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tickets: [], all: true, repo }),
+      body: JSON.stringify({ tickets: [], all: true, repo, started_by: 'ui' }),
     });
   } catch (e) {
     _dispatchInFlight.delete(label);

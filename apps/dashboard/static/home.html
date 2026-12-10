@@ -34,6 +34,7 @@
     />
     <link rel="stylesheet" href="/static/css/tokens.css" />
     <style>
+
       /* ── local token ── */
       :root {
         --icon-on-color: #fff;
@@ -815,25 +816,6 @@
     </style>
   </head>
   <body>
-    <nav class="top-nav" aria-label="Commander">
-      <span class="top-nav-brand">Commander</span>
-      <span class="top-nav-sep" aria-hidden="true" role="presentation"></span>
-      <span class="top-nav-page">Projects</span>
-      <div class="top-nav-date-nav">
-        <a href="/report" class="nav-btn" title="Dev Report">Report</a>
-        <a href="/diagnostics" class="nav-btn" title="System diagnostics">Diagnostics</a>
-        <button class="nav-btn" id="refresh-btn" onclick="loadReport()">
-          Refresh
-        </button>
-        <span
-          id="dr-live-ts"
-          class="dr-live-ts"
-          aria-live="polite"
-          role="status"
-          title="Last refreshed"
-        ></span>
-      </div>
-    </nav>
 
     <div class="page-body">
       <div id="home">
@@ -843,6 +825,7 @@
       </div>
     </div>
 
+    <script src="/static/shell-sidebar.js" defer></script>
     <script src="/static/visibility.js"></script>
     <script src="/static/add-project-modal.js"></script>
     <script>

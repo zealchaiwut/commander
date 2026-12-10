@@ -654,26 +654,179 @@
     _payloadById.delete(paId);
   }
 
-  // apps/dashboard/static/src/shell/tabs.js
-  var _GROUP_CHILDREN = {
-    manage: ["deploy", "bulk-create"]
-  };
-  function computeRovingTabindex(tab, onGlobalSettings) {
-    return Object.fromEntries(
-      ["sprint-mgmt", "tickets", "failures", "brain", "manage", "settings"].map(
-        (t) => {
-          const ownsTab = !onGlobalSettings && (t === tab || _GROUP_CHILDREN[t] && _GROUP_CHILDREN[t].includes(tab));
-          return [t, ownsTab ? 0 : -1];
-        }
-      )
-    );
+  // apps/dashboard/static/src/shell/nav.js
+  var nav_exports = {};
+  __export(nav_exports, {
+    MORE_TABS: () => MORE_TABS,
+    TOP_TABS: () => TOP_TABS,
+    applyFailedBadge: () => applyFailedBadge,
+    failedBadgeState: () => failedBadgeState,
+    failedTicketCount: () => failedTicketCount,
+    histFilterChange: () => histFilterChange,
+    isFailedFilterOn: () => isFailedFilterOn,
+    liveState: () => liveState,
+    projNavTop: () => projNavTop,
+    refreshFailedBadge: () => refreshFailedBadge,
+    resolveLegacyRoute: () => resolveLegacyRoute,
+    setDeepLink: () => setDeepLink,
+    setLiveState: () => setLiveState,
+    syncTopTabs: () => syncTopTabs,
+    topTabFor: () => topTabFor
+  });
+  var MORE_TABS = ["tickets", "brain", "deploy", "bulk-create", "settings"];
+  var SUBVIEW_TO_TOP = { board: "plan", running: "run", history: "history" };
+  var TOP_TO_SUBVIEW = { plan: "board", run: "running", history: "history" };
+  var TOP_TABS = ["plan", "run", "history", "more"];
+  function topTabFor(tab, subView) {
+    if (tab === "global-settings")
+      return null;
+    if (tab === "sprint-mgmt")
+      return SUBVIEW_TO_TOP[subView || "board"] || "plan";
+    if (MORE_TABS.includes(tab))
+      return "more";
+    return "plan";
   }
-  function switchTab(tab, pushHistory) {
+  function resolveLegacyRoute(state, hash) {
+    const h = String(hash || "").replace(/^#\/?/, "").toLowerCase();
+    if (state && state.tab === "failures" || h === "failures") {
+      return { ...state, tab: "sprint-mgmt", view: "history", filter: "failed" };
+    }
+    return state;
+  }
+  function failedTicketCount(rows) {
+    if (!Array.isArray(rows))
+      return 0;
+    const ids = /* @__PURE__ */ new Set();
+    let unnumbered = 0;
+    rows.forEach((r) => {
+      if (r && r.issue_number)
+        ids.add(String(r.issue_number));
+      else
+        unnumbered += 1;
+    });
+    return ids.size + unnumbered;
+  }
+  function failedBadgeState(count) {
+    const n = Number(count) > 0 ? Number(count) : 0;
+    return { text: n > 0 ? String(n) : "", hidden: n === 0 };
+  }
+  function liveState(connected) {
+    return connected ? "live" : "offline";
+  }
+  function syncTopTabs() {
+    const top = topTabFor(_activeTab, typeof _smgmtSubView === "string" ? _smgmtSubView : "board");
+    TOP_TABS.forEach((t) => {
+      const btn = document.getElementById(t === "more" ? "stab-more-trigger" : "stab-" + t);
+      if (!btn)
+        return;
+      const on = t === top;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", String(on));
+      btn.tabIndex = on || top === null && t === "plan" ? 0 : -1;
+    });
+    document.querySelectorAll("#stab-group-more .stab-dropdown .stab").forEach((b) => {
+      const on = b.id === "stab-" + _activeTab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+  }
+  function setDeepLink(view, filter) {
+    try {
+      _deepLinkView = view;
+      _deepLinkFilter = filter;
+    } catch (_) {
+    }
+  }
+  function projNavTop(name) {
+    const sub = TOP_TO_SUBVIEW[name];
+    if (!sub)
+      return;
+    setDeepLink(null, null);
+    const qs = "?view=" + sub;
+    window.history.pushState(
+      { slug: _slug, tab: "sprint-mgmt" },
+      "",
+      "/project/" + encodeURIComponent(_slug) + "/sprint-mgmt" + qs
+    );
+    switchTab("sprint-mgmt", false);
+    _smgmtShowSubView(sub);
+    syncTopTabs();
+  }
+  function setLiveState(connected) {
+    const el = document.getElementById("proj-live");
+    if (!el)
+      return;
+    const st = liveState(connected);
+    el.setAttribute("data-state", st);
+    el.classList.toggle("is-live", st === "live");
+    const t = el.querySelector(".proj-live-text");
+    if (t)
+      t.textContent = st === "live" ? "Live" : "Offline";
+  }
+  var _failedFilterOn = false;
+  function isFailedFilterOn() {
+    return _failedFilterOn;
+  }
+  function histFilterChange(value) {
+    _failedFilterOn = value === "failed";
+    const sel = document.getElementById("hist-filter-select");
+    if (sel)
+      sel.value = _failedFilterOn ? "failed" : "";
+    const wrap = document.getElementById("hist-failed-wrap");
+    if (wrap)
+      wrap.hidden = !_failedFilterOn;
+    const ledger = document.getElementById("hist-ledger");
+    if (ledger)
+      ledger.hidden = _failedFilterOn;
+    if (_failedFilterOn && typeof globalThis.failuresInit === "function")
+      globalThis.failuresInit();
+  }
+  function applyFailedBadge(count) {
+    const b = document.getElementById("nav-failed-badge");
+    if (!b)
+      return;
+    const s = failedBadgeState(count);
+    b.textContent = s.text;
+    b.hidden = s.hidden;
+  }
+  async function refreshFailedBadge() {
+    const repo = typeof _projectData !== "undefined" && _projectData && _projectData.repo || _cachedFullRepo && _cachedFullRepo[_slug];
+    if (!repo)
+      return;
+    try {
+      const resp = await fetch("/api/failures?project=" + encodeURIComponent(repo));
+      if (!resp.ok)
+        return;
+      applyFailedBadge(failedTicketCount(await resp.json()));
+    } catch (_) {
+    }
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape")
+      return;
+    if (typeof globalThis.closeCreateMenu === "function")
+      globalThis.closeCreateMenu();
+    document.querySelectorAll(".stab-group.open").forEach((g) => {
+      g.classList.remove("open");
+      const t = g.querySelector(".stab-trigger");
+      if (t) {
+        t.setAttribute("aria-expanded", "false");
+        t.focus();
+      }
+    });
+  });
+
+  // apps/dashboard/static/src/shell/tabs.js
+  function switchTab2(tab, pushHistory) {
     if (tab === "metrics" || tab === "logs" || tab === "status") {
       console.warn(
-        '[tabs] switchTab("' + tab + '"): tab removed in #2025, redirecting to "failures"'
+        '[tabs] switchTab("' + tab + '"): tab removed in #2025, redirecting to History (failed)'
       );
       tab = "failures";
+    }
+    if (tab === "failures") {
+      tab = "sprint-mgmt";
+      setDeepLink("history", "failed");
     }
     if (_activeTab === "sprint-mgmt" && tab !== "sprint-mgmt") {
       if (_smgmtLivePollId !== null) {
@@ -697,53 +850,13 @@
     const subTabsRow = document.querySelector(".sub-tabs-row");
     if (subTabsRow)
       subTabsRow.classList.toggle("hidden", onGlobalSettings);
-    const _topLevelTabs = [
-      "sprint-mgmt",
-      "tickets",
-      "failures",
-      "brain",
-      "manage",
-      "settings"
-    ];
-    [
-      "sprint-mgmt",
-      "tickets",
-      "deploy",
-      "bulk-create",
-      "failures",
-      "brain",
-      "settings"
-    ].forEach((t) => {
-      const btn = document.getElementById("stab-" + t);
-      if (!btn)
-        return;
-      const isActive = !onGlobalSettings && t === tab;
-      btn.classList.toggle("active", isActive);
-      btn.setAttribute("aria-selected", String(isActive));
-    });
-    const _rovingMap = computeRovingTabindex(tab, onGlobalSettings);
-    _topLevelTabs.forEach((t) => {
-      const suffix = t === "manage" ? "manage-trigger" : t;
-      const btn = document.getElementById("stab-" + suffix);
-      if (!btn)
-        return;
-      btn.tabIndex = _rovingMap[t];
-    });
+    syncTopTabs();
     closeAllStabDropdowns();
-    ["manage"].forEach((groupName) => {
-      const group = document.getElementById("stab-group-" + groupName);
-      if (!group)
-        return;
-      const trigger = group.querySelector(".stab-trigger");
-      if (trigger)
-        trigger.classList.toggle("active", !!group.querySelector(".stab.active"));
-    });
     [
       "sprint-mgmt",
       "tickets",
       "deploy",
       "bulk-create",
-      "failures",
       "brain",
       "settings",
       "global-settings"
@@ -753,6 +866,7 @@
         pane.classList.toggle("active", t === tab);
     });
     const newUrl = "/project/" + encodeURIComponent(_slug) + "/" + tab;
+    syncTopTabs();
     if (pushHistory !== false) {
       window.history.pushState({ slug: _slug, tab }, "", newUrl);
     }
@@ -779,8 +893,6 @@
     }
     if (tab === "deploy")
       deployTabInit();
-    if (tab === "failures")
-      failuresInit();
     if (tab === "brain")
       brainInit();
     if (tab === "settings")
@@ -832,31 +944,30 @@
   if (_subTabsEl) {
     _subTabsEl.addEventListener("keydown", function(e) {
       const enabledTabs = [
-        "sprint-mgmt",
-        "tickets",
-        "failures",
-        "brain",
-        "manage",
-        "deploy",
-        "settings"
+        "plan",
+        "run",
+        "history",
+        "more"
       ];
       const focused = document.activeElement;
-      const currentId = focused ? focused.id.replace("stab-", "") : null;
+      const currentId = focused ? focused.id.replace("stab-", "").replace("more-trigger", "more") : null;
       const currentIdx = enabledTabs.indexOf(currentId);
       if (currentIdx < 0)
         return;
       if (e.key === "ArrowRight") {
         e.preventDefault();
         const next = enabledTabs[(currentIdx + 1) % enabledTabs.length];
-        document.getElementById("stab-" + next).focus();
+        document.getElementById(next === "more" ? "stab-more-trigger" : "stab-" + next).focus();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         const prev = enabledTabs[(currentIdx - 1 + enabledTabs.length) % enabledTabs.length];
-        document.getElementById("stab-" + prev).focus();
+        document.getElementById(prev === "more" ? "stab-more-trigger" : "stab-" + prev).focus();
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        if (currentId)
-          switchTab(currentId);
+        if (currentId === "more")
+          toggleStabDropdown("more", e);
+        else if (currentId)
+          projNavTop(currentId);
       }
     });
   }
@@ -870,10 +981,9 @@
       _ticketsRepo = null;
     }
     _slug = effSlug;
-    _deepLinkView = view;
-    _deepLinkFilter = filter;
+    setDeepLink(view || (effTab === "sprint-mgmt" ? "board" : null), filter);
     _evlState.errorsOnly = filter === "errors";
-    switchTab(effTab, false);
+    switchTab2(effTab, false);
   });
 
   // apps/dashboard/static/src/shell/features.js
@@ -951,12 +1061,19 @@
       return { slug: null, tab: "sprint-mgmt", view, filter };
     const slug = decodeURIComponent(m[1]);
     const rawTab = m[2] || "";
-    const tab = rawTab === "tickets" ? "tickets" : rawTab === "sprint" ? "sprint-mgmt" : rawTab === "bulk-create" ? "bulk-create" : rawTab === "failures" ? "failures" : rawTab === "brain" ? "brain" : rawTab === "deploy" ? "deploy" : rawTab === "settings" ? "settings" : rawTab === "global-settings" ? "global-settings" : "sprint-mgmt";
+    const tab = rawTab === "tickets" ? "tickets" : rawTab === "sprint" ? "sprint-mgmt" : rawTab === "bulk-create" ? "bulk-create" : rawTab === "failures" ? "sprint-mgmt" : rawTab === "brain" ? "brain" : rawTab === "deploy" ? "deploy" : rawTab === "settings" ? "settings" : rawTab === "global-settings" ? "global-settings" : "sprint-mgmt";
+    if (rawTab === "failures") {
+      return { slug, tab, view: "history", filter: "failed" };
+    }
     return { slug, tab, view, filter };
   }
   function parseUrl2() {
     const loc = window.location;
-    return _parseUrlImpl(loc.pathname, loc.search);
+    const st = _parseUrlImpl(loc.pathname, loc.search);
+    if (/^#\/?failures$/i.test(loc.hash || "")) {
+      return { ...st, tab: "sprint-mgmt", view: "history", filter: "failed" };
+    }
+    return st;
   }
 
   // apps/dashboard/static/src/shell/project-switcher.js
@@ -1923,7 +2040,10 @@ Replace the existing draft (${data.existing_label})?`
   var _histLedgerCacheAt = 0;
   var _HIST_LEDGER_TTL_MS = 3e5;
   var _histLedgerInflight = null;
-  var _histShowClosed = false;
+  var _histShowClosed = true;
+  var _histStatusFilter = "all";
+  var _histSearchText = "";
+  var _histTidyOpen = false;
   function _histResetLedgerCache() {
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
@@ -2195,6 +2315,17 @@ Replace the existing draft (${data.existing_label})?`
     ))
       return false;
     return true;
+  }
+  function _histFailedInlineHtml(s) {
+    const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
+    if (!failed.length)
+      return "";
+    const rows = failed.map((ft) => {
+      const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
+      const title = _histFailedIssueMeta(ft, s).title;
+      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
+    }).join("");
+    return `<ul class="hist-failed-inline">${rows}</ul>`;
   }
   function _histPartialChildrenHtml(s) {
     const state = (s.lifecycle_state || "").toLowerCase();
@@ -2912,11 +3043,10 @@ Replace the existing draft (${data.existing_label})?`
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-child-body">
         ${isLineageParent ? _histPartialChildrenHtml(s) : ""}
-        ${_histLooseEndBandHtml(s)}
         ${_histWhatListHtml(s, group)}
         ${_histCardOutcomeHtml(s, group)}
       </div>` : "";
-    return `<div class="${cls.join(" ")}" data-label="${lbl}">
+    return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
     <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-child-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -2926,56 +3056,10 @@ Replace the existing draft (${data.existing_label})?`
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
+    ${opts.nestedHtml || ""}
   </div>`;
-  }
-  function _histLooseEndBandHtml(s) {
-    const r = s.reconciliation;
-    if (r && Array.isArray(r.checks)) {
-      const prCheck = r.checks.find((c) => !c.ok && c.name === "sprint_pr");
-      if (prCheck) {
-        const looseN = r.checks.filter((c) => !c.ok).length || 1;
-        const prNum = s.pr_number;
-        const prUrl = _histPrUrl(s);
-        const prRef = prNum ? `#${prNum}` : "PR";
-        const msg = `${looseN} loose end \u2014 Sprint PR ${prRef} is not yet merged`;
-        const cta = prUrl ? `<a class="hist-band-cta" href="${escHtml(prUrl)}" target="_blank" rel="noopener"
-            onclick="event.stopPropagation()">Merge PR</a>` : "";
-        return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        ${cta}
-      </div>`;
-      }
-      const staleCheck = r.checks.find((c) => !c.ok && c.name === "stale_labels");
-      if (staleCheck) {
-        const offenders = Array.isArray(staleCheck.tickets) ? staleCheck.tickets : [];
-        const looseN = r.checks.filter((c) => !c.ok).length || 1;
-        const offenderCount = offenders.length;
-        const labelParts = offenderCount ? offenders.map((o) => "#" + o.issue + " " + (o.labels || []).join(", ")).join(" \xB7 ") : staleCheck.detail || "Clear stale status labels";
-        const msg = offenderCount ? looseN + " loose end \u2014 " + offenderCount + " stale status labels to clear: " + labelParts : looseN + " loose end \u2014 " + labelParts;
-        const lbl = escHtml(s.label || "");
-        return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        <button type="button" class="hist-band-cta hist-band-cta--clear"
-          onclick="event.stopPropagation();_histClearStaleLabels('${lbl}')">Clear labels</button>
-      </div>`;
-      }
-    }
-    const g = _histStaleBySprint[s.label];
-    if (g && g.count) {
-      const n = g.count;
-      const word = n === 1 ? "stale branch" : "stale branches";
-      const lbl = escHtml(s.label || "");
-      return `<div class="hist-loose-end-band">
-      <i class="ti ti-git-branch"></i>
-      <span class="hist-band-msg">${n} ${word}</span>
-      <button type="button" class="hist-band-cta"
-        onclick="event.stopPropagation();_histCleanupStale('${lbl}')">Clean up</button>
-    </div>`;
-    }
-    return "";
   }
   function _histWhatListHtml(s, group) {
     if (_histIsLocked(s.lifecycle_state))
@@ -3181,13 +3265,12 @@ Replace the existing draft (${data.existing_label})?`
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-card-body">
-      ${_histLooseEndBandHtml(s)}
       ${_histWhatListHtml(s)}
       ${_histCardOutcomeHtml(s, null)}
       ${_histDetailsHtml(s)}
       ${locked ? _histLinksHtml(s) : ""}
     </div>` : "";
-    return `<div class="${cls.join(" ")}" data-label="${lbl}">
+    return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
     <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
       <div class="hist-card-head-left">
         <i class="ti ${chev} hist-chev"></i>
@@ -3198,6 +3281,7 @@ Replace the existing draft (${data.existing_label})?`
       </div>
       ${headRight}
     </div>
+    ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
   }
@@ -3339,33 +3423,29 @@ Replace the existing draft (${data.existing_label})?`
       return _HIST_INBOX_STATES.has(st);
     });
   }
-  function _histSynthParent(baseLabel, group) {
-    const children = group.children || [];
-    return {
-      label: baseLabel,
-      lifecycle_state: "partial_finished",
-      partial_children: children.map((c) => c.label).filter(Boolean),
-      issues: []
-    };
-  }
   function _histGroupHtml(group) {
     const bulkBtn = _histBulkCompleteBtnHtml(group);
     const children = group.children || [];
+    if (!group.baseSprint) {
+      return children.map(
+        (c) => _histChildCardHtml(c, group, { dataRef: "history.sprint-card" })
+      ).join("");
+    }
     if (children.length) {
-      const baseLbl = group.baseLabel || group.baseSprint && group.baseSprint.label || "";
+      const baseLbl = group.baseLabel || group.baseSprint.label || "";
       const groupCls = "hist-sprint-group" + (_histExpanded.has(baseLbl) ? "" : " collapsed");
-      const parentSprint = group.baseSprint || _histSynthParent(baseLbl, group);
-      const parentCard = _histChildCardHtml(parentSprint, group, {
-        isLineageParent: true,
-        bulkCompleteBtn: bulkBtn
-      });
       const childHtml = children.map((c) => _histChildCardHtml(c, group)).join("");
-      return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}<div class="hist-child-wrap">${childHtml}</div></div>`;
+      const parentCard = _histChildCardHtml(group.baseSprint, group, {
+        isLineageParent: true,
+        bulkCompleteBtn: bulkBtn,
+        dataRef: "history.sprint-card",
+        nestedHtml: `<div class="hist-child-wrap">${childHtml}</div>`
+      });
+      return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}</div>`;
     }
-    if (group.baseSprint) {
-      return _histIsChild(group.baseSprint.label) ? _histChildCardHtml(group.baseSprint, group) : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
-    }
-    return "";
+    return _histIsChild(group.baseSprint.label) ? _histChildCardHtml(group.baseSprint, group, {
+      dataRef: "history.sprint-card"
+    }) : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
   }
   function _histTicketsDone(s) {
     const issues = Array.isArray(s.issues) ? s.issues : [];
@@ -3447,7 +3527,7 @@ Replace the existing draft (${data.existing_label})?`
   }
   function _histToolbarHtml() {
     const note = _histShowClosed ? `<span class="hist-toolbar-note"><i class="ti ti-history"></i> Full archive \u2014 older sprint groups collapse into numbered folds; click to expand.</span>` : `<span class="hist-toolbar-note"><i class="ti ti-inbox"></i> Action inbox \u2014 sprints needing Complete, Re-run, or Bulk complete. Lineage groups stay together (e.g. Sprint 98 with 98.1).</span>`;
-    const signOffBtn = _histShowClosed ? "" : `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn" onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox"><i class="ti ti-circle-check"></i> Sign off all ready</button>`;
+    const signOffBtn = `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn" onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox"><i class="ti ti-circle-check"></i> Sign off all ready</button>`;
     return `<div class="hist-toolbar">${note}${signOffBtn}</div>`;
   }
   async function _histScanStale2() {
@@ -3559,6 +3639,87 @@ Replace the existing draft (${data.existing_label})?`
     } catch (_) {
     }
   }
+  var _HIST_STATUS_CHIPS = [
+    ["all", "All"],
+    ["failed", "Failed tickets"],
+    ["partial", "Partial"],
+    ["ready", "Ready to merge"],
+    ["uat", "Waiting UAT"],
+    ["done", "Done"]
+  ];
+  function _histSprintMatchesStatus(s, key) {
+    if (key === "all")
+      return true;
+    const st = (s && s.lifecycle_state || "").toLowerCase();
+    if (key === "failed") {
+      return _histSprintFailed(s) || Array.isArray(s.failed_tickets) && s.failed_tickets.length > 0;
+    }
+    if (key === "partial")
+      return st === "partial_finished";
+    if (key === "ready")
+      return st === "ready_to_merge";
+    if (key === "uat")
+      return st === "waiting_uat" || st === "uat";
+    if (key === "done")
+      return st === "completed" || st === "finished";
+    return true;
+  }
+  function _histSprintMatchesText(s, text) {
+    const q = (text || "").trim().toLowerCase();
+    if (!q)
+      return true;
+    const hay = [s.label, sprintLabelDisplay(s.label || "")];
+    for (const i of Array.isArray(s.issues) ? s.issues : []) {
+      hay.push("#" + (i.number != null ? i.number : i.issue), i.title);
+    }
+    return hay.some((h) => h != null && String(h).toLowerCase().includes(q));
+  }
+  function _histFilterGroups(groups, status, text) {
+    return groups.filter(
+      (g) => _histGroupMembers(g).some(
+        (s) => s && _histSprintMatchesStatus(s, status) && _histSprintMatchesText(s, text)
+      )
+    );
+  }
+  function _histChipCount(sprints, key) {
+    return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
+  }
+  function _histRenderFilters(sprints) {
+    const box = document.getElementById("hist-status-chips");
+    if (!box)
+      return;
+    box.innerHTML = _HIST_STATUS_CHIPS.map(([key, label]) => {
+      const on = key === _histStatusFilter;
+      return `<button type="button" class="btn-ghost hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} ${_histChipCount(sprints, key)}</button>`;
+    }).join("");
+  }
+  function _histSetStatusFilter(key) {
+    _histStatusFilter = key;
+    _histRenderLedger(_histLedgerData);
+  }
+  function _histSearchChange(value) {
+    _histSearchText = value || "";
+    _histRenderLedger(_histLedgerData);
+  }
+  function _histToggleTidy() {
+    _histTidyOpen = !_histTidyOpen;
+    _histRenderLedger(_histLedgerData);
+  }
+  function _histTidyHtml(sprints) {
+    const items = sprints.map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
+    const total = items.reduce((a, x) => a + x.n, 0);
+    if (!total)
+      return "";
+    const list = _histTidyOpen ? `<ul class="hist-tidy-list">${items.map(({ s, n }) => {
+      const lbl = escHtml(s.label || "");
+      const clear = (s.reconciliation?.checks || []).some(
+        (c) => !c.ok && c.name === "stale_labels"
+      ) ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>` : "";
+      const clean = (_histStaleBySprint[s.label] || {}).count ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>` : "";
+      return `<li>${escHtml(sprintLabelDisplay(s.label || ""))} \u2014 ${n} to tidy${clear}${clean}</li>`;
+    }).join("")}</ul>` : "";
+    return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">\u26A0 ${total} to tidy</button>${list}</div>`;
+  }
   function _histRenderLedger(sprints) {
     const el = document.getElementById("hist-ledger");
     if (!el)
@@ -3571,16 +3732,17 @@ Replace the existing draft (${data.existing_label})?`
     </div>`;
       return;
     }
+    _histRenderFilters(sprints);
     let groups = _histGroupSprints(sprints);
-    if (!_histShowClosed) {
+    if (!_histShowClosed)
       groups = groups.filter(_histGroupHasActionable);
-      if (!groups.length) {
-        el.innerHTML = `<div class="hist-ledger-empty" role="status">
+    groups = _histFilterGroups(groups, _histStatusFilter, _histSearchText);
+    if (!groups.length) {
+      el.innerHTML = _histTidyHtml(sprints) + `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
-        <span>Inbox clear \u2014 no sprints need action. Toggle Show completed for the archive.</span>
+        <span>No sprints match the current filter.</span>
       </div>`;
-        return;
-      }
+      return;
     }
     if (!_histDidAutoExpand && groups.length) {
       _histAutoExpandRecent(groups);
@@ -3593,7 +3755,7 @@ Replace the existing draft (${data.existing_label})?`
       const { recent, folds } = _histPartitionGroups(groups, _histFoldSize);
       bodyHtml = recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
     }
-    el.innerHTML = _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+    el.innerHTML = _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml;
   }
   function _histPrefetchLedger(repo) {
     if (!repo)
@@ -3754,10 +3916,6 @@ Replace the existing draft (${data.existing_label})?`
     });
   }
   async function _histBulkSignOff() {
-    if (_histShowClosed) {
-      alert("Switch to the action inbox first (toggle off Show completed).");
-      return;
-    }
     const targets = _histBulkSignOffTargets(_histLedgerData);
     if (!targets.length) {
       alert("No ready-to-merge sprints in the inbox.");
@@ -4884,7 +5042,7 @@ ${listing}`
       res = await fetch(`/api/sprints/${encodeURIComponent(label)}/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tickets: [], all: true, repo })
+        body: JSON.stringify({ tickets: [], all: true, repo, started_by: "ui" })
       });
     } catch (e) {
       _dispatchInFlight.delete(label);
@@ -5162,6 +5320,543 @@ ${listing}`
   }
   function _smgmtBoardHalt(message, onDone) {
     _smgmtBoardFinish2({ ok: false, message, onDone });
+  }
+
+  // apps/dashboard/static/src/sprint-board/plan-rows.js
+  var _esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  function planPrimaryActionFor(state) {
+    if (state === "running")
+      return "view-run";
+    if (state === "ready")
+      return "run";
+    return null;
+  }
+  function planCanDeleteDraft(planState) {
+    return ["", "draft", "planned", "planning"].includes(
+      String(planState || "").toLowerCase()
+    );
+  }
+  function planCommandFor(kind, label, repo, origin) {
+    const path = kind === "overnight" ? "overnight" : "dispatch";
+    const body = JSON.stringify({ all: true, repo: repo || "" });
+    return `curl -X POST ${origin || ""}/api/sprints/${encodeURIComponent(label)}/${path} -H 'Content-Type: application/json' -d '${body}'`;
+  }
+  function planProgress(live, fallbackTotal) {
+    if (!live)
+      return { done: 0, total: fallbackTotal || 0 };
+    const done = (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
+    return { done, total: live.total_count || fallbackTotal || 0 };
+  }
+  function planSprintRowHtml(label, opts) {
+    const { state, display, ticketCount, live, canDelete } = opts;
+    const l = _esc(label);
+    const action = planPrimaryActionFor(state);
+    const pct = (n, t) => t > 0 ? Math.round(n / t * 100) : 0;
+    let chip, primary, progress = "";
+    if (state === "running") {
+      const { done, total } = planProgress(live, ticketCount);
+      chip = '<span class="plan-row-chip plan-row-chip--running">Running</span>';
+      progress = `<div class="plan-row-bar" aria-hidden="true"><div style="width:${pct(done, total)}%"></div></div><span class="plan-row-count mono" data-ref="plan.sprint-row.progress">${done}/${total}</span>`;
+      primary = `<button type="button" class="plan-row-btn" data-action="${action}"
+      onclick="event.stopPropagation();_smgmtShowSubView('running')">View run</button>`;
+    } else {
+      chip = '<span class="plan-row-chip plan-row-chip--ready">Ready</span>';
+      primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
+      onclick="event.stopPropagation();smgmtRunSprint('${l}')">\u25B6 Run</button>`;
+    }
+    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
+    const item = (act, text, extra = "") => `<button type="button" role="menuitem" class="plan-row-menu-item" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
+    return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
+      data-ref="plan.sprint-row-${state}">
+    ${chip}<b class="plan-row-name">${_esc(display)}</b>
+    <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
+    <span class="plan-row-spacer"></span>${progress}${primary}
+    <button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
+      aria-label="${_esc(display)} actions" data-menu-trigger="${l}">\u22EF</button>
+    <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
+      ${item("preflight", "Preflight")}
+      ${item("reconcile", "Reconcile")}
+      ${item("copy-dispatch", "Copy dispatch command")}
+      ${item("copy-overnight", "Copy overnight command")}
+      ${item("delete", "Delete draft", delDisabled)}
+    </div>
+  </div>`;
+  }
+  var _openMenu = null;
+  function planCloseMenu(restoreFocus = true) {
+    if (!_openMenu)
+      return;
+    const { menu, trigger } = _openMenu;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    _openMenu = null;
+    if (restoreFocus)
+      trigger.focus();
+  }
+  function planOpenMenu(trigger) {
+    const menu = trigger.parentElement.querySelector('[data-ref="plan.sprint-actions-menu"]');
+    if (!menu)
+      return;
+    planCloseMenu(false);
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    _openMenu = { menu, trigger };
+    const first = menu.querySelector("button:not([disabled])");
+    if (first)
+      first.focus();
+  }
+  async function _copy(text) {
+    const fn = globalThis._copyTextWithFallback;
+    if (typeof fn === "function")
+      return fn(text);
+    return navigator.clipboard.writeText(text);
+  }
+  async function _runMenuAction(act, label) {
+    const g = globalThis;
+    if (act === "preflight")
+      return g.smgmtOpenPreflightWarnings(label);
+    if (act === "reconcile")
+      return g.smgmtReconcileSprint(label);
+    if (act === "delete")
+      return g.smgmtDeleteSprint(label);
+    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+    const text = planCommandFor(
+      act === "copy-overnight" ? "overnight" : "dispatch",
+      label,
+      repo,
+      g.location ? g.location.origin : ""
+    );
+    try {
+      await _copy(text);
+      if (typeof g._smgmtShowToast === "function")
+        g._smgmtShowToast("Command copied");
+    } catch (_) {
+      if (typeof g._smgmtShowToast === "function")
+        g._smgmtShowToast("Copy failed");
+    }
+  }
+  function planRowsInit(doc = globalThis.document) {
+    if (!doc || doc.__planRowsInit)
+      return;
+    doc.__planRowsInit = true;
+    doc.addEventListener("click", (e) => {
+      const trig = e.target.closest && e.target.closest("[data-menu-trigger]");
+      if (trig) {
+        e.stopPropagation();
+        if (_openMenu && _openMenu.trigger === trig)
+          planCloseMenu();
+        else
+          planOpenMenu(trig);
+        return;
+      }
+      const item = e.target.closest && e.target.closest("[data-menu-action]");
+      if (item && !item.disabled) {
+        const act = item.dataset.menuAction, label = item.dataset.label;
+        planCloseMenu();
+        _runMenuAction(act, label);
+        return;
+      }
+      if (_openMenu && !_openMenu.menu.contains(e.target))
+        planCloseMenu(false);
+    });
+    doc.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && _openMenu) {
+        e.preventDefault();
+        planCloseMenu();
+      }
+    });
+  }
+
+  // apps/dashboard/static/src/sprint-board/plan-not-ready.js
+  var _esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var DEFAULT_MINUTES = { S: 5, M: 15, L: 30, XL: 60 };
+  function _fmtMin2(m) {
+    if (m >= 60) {
+      const h = m / 60;
+      return `${Number.isInteger(h) ? h : Math.round(h * 10) / 10}h`;
+    }
+    return `${m}m`;
+  }
+  function planReadinessItems(pf, opts = {}) {
+    const w = pf && pf.warnings || {};
+    const missingAc = (w.missing_ac || []).length;
+    const unest = (w.unestimated || []).length;
+    const collisions = pf && Array.isArray(pf.cycle) && pf.cycle.length ? pf.cycle.length : 0;
+    const sizeMin = opts.sizeMinutes || ((l) => DEFAULT_MINUTES[l] || 0);
+    const cap = opts.budgetMinutes > 0 ? opts.budgetMinutes : 180;
+    const tickets = pf && pf.dag && pf.dag.tickets || [];
+    const total = tickets.reduce((a, t) => a + (t.size ? sizeMin(t.size) : 0), 0);
+    const over = total > cap;
+    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+    return [
+      {
+        key: "missing-ac",
+        ok: missingAc === 0,
+        count: missingAc,
+        text: missingAc ? `${plural(missingAc, "ticket")} missing AC` : "All tickets have AC"
+      },
+      {
+        key: "unestimated",
+        ok: unest === 0,
+        count: unest,
+        text: unest ? `${plural(unest, "ticket")} unestimated` : "All tickets estimated"
+      },
+      {
+        key: "collisions",
+        ok: collisions === 0,
+        count: collisions,
+        text: collisions ? `${plural(collisions, "branch collision")}` : "No branch collisions"
+      },
+      {
+        key: "budget",
+        ok: !over,
+        count: total,
+        text: over ? `Over budget (${_fmtMin2(total - cap)} over ${_fmtMin2(cap)})` : `Fits budget (${_fmtMin2(cap - total)} headroom)`
+      }
+    ];
+  }
+  function planIsNotReady(pf, opts = {}) {
+    if (!pf)
+      return false;
+    if (pf.ok === false)
+      return true;
+    return planReadinessItems(pf, opts).some((i) => !i.ok);
+  }
+  function planTicketRows(pf) {
+    const missing = new Set(pf && pf.warnings && pf.warnings.missing_ac || []);
+    return (pf && pf.dag && pf.dag.tickets || []).map((t) => ({
+      number: t.number,
+      title: t.title || "",
+      hasAc: !missing.has(t.id),
+      size: t.size || null
+    }));
+  }
+  function _checklistHtml(items) {
+    return `<div class="plan-checklist" data-ref="plan.readiness-checklist">` + items.map(
+      (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc2(i.text)}</span></div>`
+    ).join("") + `</div>`;
+  }
+  function _ticketRowHtml(t) {
+    const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size">${_esc2(t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    return `<div class="plan-ticket-row" data-issue="${_esc2(t.number)}"><span class="mono plan-ticket-num">#${_esc2(t.number)}</span><span class="plan-ticket-title">${_esc2(t.title)}</span>${ac}${size}</div>`;
+  }
+  function planNotReadyHtml(label, opts) {
+    const { display, pf, busy, error, budgetMinutes, sizeMinutes } = opts;
+    const l = _esc2(label);
+    const items = planReadinessItems(pf, { budgetMinutes, sizeMinutes });
+    const ready = !planIsNotReady(pf, { budgetMinutes, sizeMinutes });
+    const rows = planTicketRows(pf);
+    const chip = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
+    const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
+    const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
+    const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc2(error)}</div>` : "";
+    return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
+    <div class="plan-not-ready-head">${chip}<b class="plan-row-name">${_esc2(display)}</b>
+      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}</span>
+      <span class="plan-row-spacer"></span>${fix}${run}</div>
+    ${err}${_checklistHtml(items)}
+    <div class="plan-ticket-rows">${rows.map(_ticketRowHtml).join("")}</div>
+  </div>`;
+  }
+  async function _getPreflight(label, repo, fetchFn) {
+    const r = await fetchFn(
+      `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
+    );
+    if (!r.ok)
+      throw new Error(`preflight ${r.status}`);
+    return r.json();
+  }
+  async function planFixReadiness(view) {
+    const { label, repo, state } = view;
+    const f = view.fetch || globalThis.fetch;
+    if (state.busy)
+      return;
+    state.busy = true;
+    state.error = null;
+    view.render();
+    try {
+      const res = await f(
+        `/api/sprints/${encodeURIComponent(label)}/preflight-fix?project=${encodeURIComponent(repo)}`,
+        { method: "POST" }
+      );
+      if (!res.ok)
+        throw new Error(`Fix readiness failed (${res.status})`);
+      if (res.text)
+        await res.text();
+      state.pf = await _getPreflight(label, repo, f);
+    } catch (e) {
+      state.error = e && e.message ? e.message : "Fix readiness failed";
+    } finally {
+      state.busy = false;
+      view.render();
+    }
+  }
+  var _states = /* @__PURE__ */ new Map();
+  function _capOpts() {
+    const g = globalThis;
+    return {
+      budgetMinutes: typeof g._smgmtBudgetMinutes === "function" ? g._smgmtBudgetMinutes() : 180,
+      sizeMinutes: typeof g._sizeMinutes === "function" ? g._sizeMinutes : void 0
+    };
+  }
+  function _renderInto(label, display) {
+    const st = _states.get(label);
+    const unit = document.getElementById(`smgmt-unit-${label}`);
+    if (!st || !unit)
+      return;
+    unit.innerHTML = planNotReadyHtml(label, { display, ...st, ..._capOpts() });
+  }
+  async function planHydrateNotReady(label, display, repo, fetchFn = globalThis.fetch) {
+    if (!label || !repo)
+      return;
+    try {
+      const pf = await _getPreflight(label, repo, fetchFn);
+      if (!planIsNotReady(pf, _capOpts()))
+        return;
+      _states.set(label, { pf, busy: false, error: null });
+      _renderInto(label, display);
+    } catch (_) {
+    }
+  }
+  function planNotReadyInit(doc = globalThis.document) {
+    if (!doc || doc.__planNotReadyInit)
+      return;
+    doc.__planNotReadyInit = true;
+    doc.addEventListener("click", (e) => {
+      const btn = e.target.closest && e.target.closest('[data-action="fix-readiness"]');
+      if (!btn || btn.disabled)
+        return;
+      const label = btn.dataset.label;
+      const st = _states.get(label);
+      if (!st)
+        return;
+      const g = globalThis;
+      const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+      const display = typeof g.sprintLabelDisplay === "function" ? g.sprintLabelDisplay(label) : label;
+      planFixReadiness({ label, repo, state: st, render: () => _renderInto(label, display) });
+    });
+    doc.addEventListener("click", (e) => {
+      const btn = e.target.closest && e.target.closest('.plan-not-ready [data-action="run"]');
+      if (!btn || btn.disabled)
+        return;
+      if (typeof globalThis.smgmtRunSprint === "function")
+        globalThis.smgmtRunSprint(btn.dataset.label);
+    });
+  }
+
+  // apps/dashboard/static/src/sprint-board/plan-backlog.js
+  var _esc3 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
+  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "Needs AC", sit: "SIT" };
+  var _labelNames = (t) => (t.labels || []).map((l) => typeof l === "string" ? l : l && l.name || "");
+  function planTicketHasAc(t) {
+    const body = (t && t.body || "").trim();
+    return /^#{1,6}\s+(acceptance\s+criteria|acceptance)\b/im.test(body);
+  }
+  function planTicketIsSit(t) {
+    return _labelNames(t).some((n) => n.toLowerCase() === "sit");
+  }
+  function planTicketSize(t) {
+    for (const n of _labelNames(t)) {
+      const m = /^size-(S|M|L|XL)$/i.exec(n);
+      if (m)
+        return m[1].toUpperCase();
+    }
+    return null;
+  }
+  function planFilterTickets(tickets, search, filter) {
+    const q = String(search || "").trim().toLowerCase().replace(/^#/, "");
+    return (tickets || []).filter((t) => {
+      if (q && !(String(t.title || "").toLowerCase().includes(q) || String(t.number).includes(q))) {
+        return false;
+      }
+      if (filter === "ready")
+        return planTicketHasAc(t);
+      if (filter === "needs-ac")
+        return !planTicketHasAc(t);
+      if (filter === "sit")
+        return planTicketIsSit(t);
+      return true;
+    });
+  }
+  function planBacklogRowHtml(t) {
+    const size = planTicketSize(t);
+    const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
+    const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
+    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc3(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc3(t.number)}</span> <span class="plan-bl-title">${_esc3(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
+  }
+  function planBacklogListHtml(tickets, search, filter) {
+    const shown = planFilterTickets(tickets, search, filter);
+    if (!shown.length) {
+      const msg = (tickets || []).length ? "No tickets match your search." : "No backlog tickets.";
+      return `<div class="plan-bl-empty" data-ref-role="empty">${msg}</div>`;
+    }
+    return shown.map(planBacklogRowHtml).join("");
+  }
+  function planBacklogPanelHtml(state) {
+    const chips = PLAN_BACKLOG_FILTERS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
+    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc3(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div></div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter)}</div></aside>`;
+  }
+  function planDropTarget(unit, y) {
+    if (!unit)
+      return null;
+    const isDraft = unit.querySelector(
+      '[data-ref="plan.sprint-row-ready"], [data-ref="plan.sprint-not-ready"]'
+    );
+    if (!isDraft)
+      return null;
+    const card = unit.querySelector("[data-label]");
+    const label = card && card.dataset.label;
+    if (!label)
+      return null;
+    const rows = Array.from(unit.querySelectorAll(".plan-ticket-row[data-issue]"));
+    let index = rows.length;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) {
+        index = i;
+        break;
+      }
+    }
+    return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
+  }
+  async function _post(f, url, body) {
+    const res = await f(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      let detail = "";
+      try {
+        detail = (await res.json()).detail || "";
+      } catch (_) {
+      }
+      throw new Error(detail || `HTTP ${res.status}`);
+    }
+  }
+  async function planDropTicket({ issue, label, index, existing, repo, fetch: f = globalThis.fetch }) {
+    try {
+      await _post(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+    } catch (e) {
+      return { ok: false, error: `Could not add #${issue} to ${label}: ${e.message}` };
+    }
+    const base = (existing || []).filter((n) => n !== issue);
+    if (index < base.length) {
+      const order = [...base.slice(0, index), issue, ...base.slice(index)];
+      try {
+        await _post(
+          f,
+          `/api/sprints/${encodeURIComponent(label)}/tickets/reorder`,
+          { issue_numbers: order, project: repo }
+        );
+      } catch (e) {
+        try {
+          await _post(f, "/api/sprint-planning/assign", { issue, sprint: null });
+        } catch (_) {
+        }
+        return { ok: false, error: `Could not reorder #${issue} in ${label}: ${e.message}` };
+      }
+    }
+    return { ok: true };
+  }
+  var _state = { tickets: [], search: "", filter: "all" };
+  function _mount() {
+    return typeof document !== "undefined" ? document.getElementById("plan-backlog-mount") : null;
+  }
+  function _refreshList() {
+    const m = _mount();
+    if (!m)
+      return;
+    const list = m.querySelector('[data-role="list"]');
+    if (list)
+      list.innerHTML = planBacklogListHtml(_state.tickets, _state.search, _state.filter);
+    const count = m.querySelector('[data-role="count"]');
+    if (count)
+      count.textContent = String(_state.tickets.length);
+    m.querySelectorAll("[data-filter]").forEach((b) => {
+      const on = b.dataset.filter === _state.filter;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
+  function _showError(msg) {
+    const m = _mount();
+    const el = m && m.querySelector('[data-role="error"]');
+    if (!el)
+      return;
+    el.textContent = msg || "";
+    el.hidden = !msg;
+  }
+  function planBacklogRender(tickets) {
+    _state.tickets = tickets || [];
+    const m = _mount();
+    if (!m)
+      return;
+    if (!m.querySelector('[data-ref="plan.backlog-panel"]')) {
+      m.innerHTML = planBacklogPanelHtml(_state);
+    } else {
+      _refreshList();
+    }
+  }
+  async function _handleDrop(issue, unit, y) {
+    const g = globalThis;
+    const target = planDropTarget(unit, y);
+    if (!target)
+      return;
+    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+    const res = await planDropTicket({ issue, ...target, repo });
+    if (!res.ok) {
+      _showError(res.error);
+      return;
+    }
+    _showError("");
+    _state.tickets = _state.tickets.filter((t) => t.number !== issue);
+    _refreshList();
+    if (typeof g.loadSprintMgmt === "function")
+      g.loadSprintMgmt(true);
+  }
+  function planBacklogInit(doc = globalThis.document) {
+    if (!doc || doc.__planBacklogInit)
+      return;
+    doc.__planBacklogInit = true;
+    doc.addEventListener("input", (e) => {
+      if (!(e.target.closest && e.target.closest(".plan-bl-search")))
+        return;
+      _state.search = e.target.value;
+      _refreshList();
+    });
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".plan-bl-chip[data-filter]");
+      if (!b)
+        return;
+      _state.filter = b.dataset.filter;
+      _refreshList();
+    });
+    doc.addEventListener("dragstart", (e) => {
+      const row = e.target.closest && e.target.closest(".plan-bl-row");
+      if (!row)
+        return;
+      e.dataTransfer.setData("text/plain", row.dataset.issue);
+      e.dataTransfer.setData("application/x-plan-backlog-issue", row.dataset.issue);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    doc.addEventListener("dragover", (e) => {
+      const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
+      if (unit && planDropTarget(unit, e.clientY))
+        e.preventDefault();
+    });
+    doc.addEventListener("drop", (e) => {
+      const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
+      if (!unit)
+        return;
+      const raw = e.dataTransfer.getData("application/x-plan-backlog-issue");
+      if (!raw)
+        return;
+      e.preventDefault();
+      _handleDrop(Number(raw), unit, e.clientY);
+    });
   }
 
   // apps/dashboard/static/src/sprint-board/board-render.js
@@ -5495,6 +6190,8 @@ ${listing}`
     });
     _smgmtBySprint = bySprint;
     _smgmtRenderBacklog(unassigned);
+    planBacklogInit();
+    planBacklogRender(unassigned);
     if (order.length === 0 && sprints.length === 0) {
       listEl.innerHTML = '<div class="loading-msg">No sprints yet. Create one with + New Sprint.</div>';
       return;
@@ -5570,6 +6267,20 @@ ${listing}`
         }
         const cachedOutcome = _smgmtOutcomeCache[label];
         return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">` + _smgmtAncestorRowHtml(label, cachedOutcome, childLabel) + `</div>`;
+      }
+      const bucket = _smgmtCardBucket(label, _planStates);
+      if (bucket === "running" || bucket === "draft") {
+        planRowsInit();
+        planNotReadyInit();
+        const isRun = bucket === "running";
+        const rowHtml5 = planSprintRowHtml(label, {
+          state: isRun ? "running" : "ready",
+          display: sprintLabelDisplay(label),
+          ticketCount: tickets.length,
+          live: isRun ? _smgmtLiveCache[label] || null : null,
+          canDelete: planCanDeleteDraft(_planStates[label])
+        });
+        return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml5}</div>`;
       }
       const outcome = _smgmtRunningLabels.has(label) ? null : _smgmtOutcomeCache[label] || null;
       const parent = _sprintParents[label] || null;
@@ -5655,6 +6366,11 @@ ${listing}`
       cards += `</div>`;
     }
     listEl.innerHTML = cards || '<div class="loading-msg">No sprints found.</div>';
+    for (const l of orderedLabels) {
+      if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
+        planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo());
+      }
+    }
     _smgmtInitCapacityGauges(orderedLabels);
     _smgmtRenderAllCapBars();
     _smgmtEnsureCapData(false);
@@ -7100,8 +7816,8 @@ ${listing}`
     } else {
       const statsLine = _smgmtAncestorStatsLine(outcome);
       const statsHtml = statsLine ? `<div class="slp-ancestor-stats">${escHtml(statsLine)}</div>` : "";
-      const listHtml = (outcome.issues || []).length > 0 ? _smgmtAncestorTicketsHtml(label, outcome, rerunInto) : '<div class="slp-no-tickets">No per-ticket records found.</div>';
-      ticketsHtml = statsHtml + listHtml;
+      const listHtml2 = (outcome.issues || []).length > 0 ? _smgmtAncestorTicketsHtml(label, outcome, rerunInto) : '<div class="slp-no-tickets">No per-ticket records found.</div>';
+      ticketsHtml = statsHtml + listHtml2;
     }
     const actionsHtml = mergeState === "needs_merge" ? `<div class="slp-ancestor-actions">
           <button class="smgmt-finish-btn sc-merge-link"
@@ -7433,6 +8149,9 @@ ${listing}`
   globalThis._histToggleMetrics = _histToggleMetrics;
   globalThis._histResetLedgerCache = _histResetLedgerCache;
   globalThis._histToggleShowClosed = _histToggleShowClosed;
+  globalThis._histSetStatusFilter = _histSetStatusFilter;
+  globalThis._histSearchChange = _histSearchChange;
+  globalThis._histToggleTidy = _histToggleTidy;
   globalThis._histForceRefresh = _histForceRefresh;
   globalThis._histSetTtlMin = _histSetTtlMin;
   globalThis._histBulkSignOff = _histBulkSignOff;
@@ -7507,7 +8226,7 @@ ${listing}`
   function _getProject() {
     return typeof _projectData !== "undefined" && _projectData ? _projectData.repo || "" : "";
   }
-  function failuresInit2() {
+  function failuresInit() {
     const root2 = document.getElementById("fbox-root");
     if (!root2)
       return;
@@ -7526,7 +8245,568 @@ ${listing}`
   }
   function failuresCategoryChange(value) {
     _currentCategory = value || "";
-    failuresInit2();
+    failuresInit();
+  }
+
+  // apps/dashboard/static/src/run/run-header.js
+  var _esc4 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
+  var STATUS_TEXT = {
+    queued: "Queued",
+    running: "Running",
+    paused: "Paused",
+    stopped: "Stopped",
+    done: "Completed",
+    failed: "Failed",
+    interrupted: "Interrupted"
+  };
+  var SEG_COLOR = {
+    done: "#16A34A",
+    failed: "#DC2626",
+    running: "#2563EB",
+    skipped: "#A1A1AA",
+    queued: "#E4E4E7"
+  };
+  function runStatusLabel(run, stopping = false) {
+    if (!run)
+      return "No active run";
+    if (stopping && ACTIVE.has(run.status))
+      return "Stopping";
+    if (run.status === "running" && run.pause_pending)
+      return "Running \xB7 pausing";
+    return STATUS_TEXT[run.status] || String(run.status || "Unknown");
+  }
+  function startedByLabel(run) {
+    const v = run && run.started_by;
+    if (v === void 0 || v === null || String(v).trim() === "")
+      return "Started by unknown";
+    return `Started by ${String(v).trim()}`;
+  }
+  function retriesCount(run) {
+    const n = Number(run && run.overnight_retries);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }
+  function deriveSegments(run) {
+    const list = run && run.ticket_statuses || [];
+    return list.map((t) => ({ issue: t.issue, state: t.status }));
+  }
+  function deriveCounters(run) {
+    const segs = deriveSegments(run);
+    const c = { done: 0, failed: 0, skipped: 0, running: 0, queued: 0, total: segs.length };
+    for (const s of segs)
+      if (s.state in c)
+        c[s.state] += 1;
+    return c;
+  }
+  function controlStates(run, busy = {}) {
+    const active = !!run && ACTIVE.has(run.status);
+    const pausePending = !!run && (run.status === "paused" || !!run.pause_pending);
+    const hasCurrent = !!run && run.status === "running" && run.current_issue != null;
+    return {
+      pause: { disabled: !active || pausePending || !!busy.pause, pressed: pausePending },
+      skip: { disabled: !hasCurrent || !!busy.skip },
+      stop: { disabled: !active || !!busy.stop }
+    };
+  }
+  function runHeaderHtml(run, opts = {}) {
+    const { busy = {}, error = "", stopping = false } = opts;
+    const c = deriveCounters(run);
+    const st = controlStates(run, busy);
+    const segs = deriveSegments(run).map((s) => `<span class="run-hdr-seg" data-state="${_esc4(s.state)}" data-issue="${_esc4(s.issue)}" style="flex:1;background:${SEG_COLOR[s.state] || SEG_COLOR.queued}"></span>`).join("");
+    const label = run ? _esc4(run.sprint_label || "") : "";
+    const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc4(run ? run.status : "none")}">${_esc4(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${label}</h2>` + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc4(startedByLabel(run))}</span><span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", "Skip current ticket", st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters"><span><b data-k="done">${c.done}</b> done</span><span><b data-k="failed">${c.failed}</b> failed</span><span><b data-k="skipped">${c.skipped}</b> skipped</span><span><b data-k="total">${c.total}</b> total</span></div><div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc4(error)}</div></section>`;
+  }
+  var _s = { run: null, busy: {}, error: "", stopping: false, runId: null };
+  function _mount2() {
+    return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
+  }
+  function _paint() {
+    const m = _mount2();
+    if (m)
+      m.innerHTML = runHeaderHtml(_s.run, _s);
+  }
+  async function _fetchRun(runId, f = globalThis.fetch) {
+    const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+    if (!r.ok)
+      throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+  async function runHeaderUpdate(live, f = globalThis.fetch) {
+    const runId = live && live.dispatch && live.dispatch.run_id;
+    if (!runId) {
+      _s.run = null;
+      _s.runId = null;
+      _s.stopping = false;
+      _paint();
+      return;
+    }
+    _s.runId = runId;
+    try {
+      _s.run = await _fetchRun(runId, f);
+      if (!ACTIVE.has(_s.run.status))
+        _s.stopping = false;
+    } catch (_) {
+    }
+    _paint();
+  }
+  async function runHeaderAction(action, f = globalThis.fetch) {
+    if (!_s.runId || _s.busy[action])
+      return;
+    const url = `/api/sprints/dispatch/${encodeURIComponent(_s.runId)}/${action === "stop" ? "stop" : action}`;
+    _s.busy[action] = true;
+    _s.error = "";
+    _paint();
+    try {
+      const r = await f(url, { method: "POST" });
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try {
+          const j = await r.json();
+          if (j && j.detail)
+            msg = String(j.detail);
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      if (action === "stop")
+        _s.stopping = true;
+      _s.run = await _fetchRun(_s.runId, f).catch(() => _s.run);
+    } catch (e) {
+      _s.error = `Could not ${action}: ${e.message}`;
+    } finally {
+      _s.busy[action] = false;
+      _paint();
+    }
+  }
+  function runHeaderInit(doc = globalThis.document) {
+    if (!doc || doc.__runHeaderInit)
+      return;
+    doc.__runHeaderInit = true;
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest('[data-ref="run.header"] .run-hdr-btn');
+      if (b && !b.disabled)
+        runHeaderAction(b.dataset.action);
+    });
+    _paint();
+  }
+
+  // apps/dashboard/static/src/run/run-tickets.js
+  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var STEPS = ["coder", "tester"];
+  function fmtDuration(sec) {
+    const n = Number(sec);
+    if (sec === null || sec === void 0 || !Number.isFinite(n) || n < 0)
+      return "";
+    const s = Math.round(n);
+    if (s < 60)
+      return `${s}s`;
+    if (s < 3600)
+      return `${Math.floor(s / 60)}m ${s % 60}s`;
+    return `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+  }
+  function childSprintLabel(sprintLabel) {
+    const m = /^(sprint-\d+)(?:\.(\d+))?$/.exec(sprintLabel || "");
+    if (!m)
+      return "";
+    return `${m[1]}.${m[2] ? Number(m[2]) + 1 : 1}`;
+  }
+  function _failureReason(run, issue) {
+    const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
+    const text = String(o && o.detail || run.error || "").trim();
+    if (!text)
+      return "Step failed";
+    const first = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] || text;
+    return first.length > 200 ? `${first.slice(0, 197)}\u2026` : first;
+  }
+  function deriveRows(run) {
+    if (!run)
+      return [];
+    const statuses = run.ticket_statuses || [];
+    const titles = run.ticket_titles || {};
+    let currentTaken = false;
+    return statuses.map((t) => {
+      const outs = (run.outcomes || []).filter((o) => o.issue === t.issue);
+      const steps = STEPS.map((name) => {
+        const done = outs.filter((o) => o.step === name).pop();
+        if (done)
+          return { name, state: done.ok ? "ok" : "failed", duration: done.duration_s };
+        return { name, state: "pending" };
+      });
+      const row = {
+        issue: t.issue,
+        title: titles[String(t.issue)] || "",
+        status: t.status,
+        steps,
+        failed: t.status === "failed",
+        current: false,
+        currentStep: null,
+        startedAt: null,
+        reason: "",
+        failedStep: null
+      };
+      if (t.status === "running" && !currentTaken) {
+        currentTaken = true;
+        row.current = true;
+        row.currentStep = run.current_step || null;
+        row.startedAt = run.step_started_at || null;
+        const s = steps.find((x) => x.name === row.currentStep);
+        if (s)
+          s.state = "running";
+      }
+      if (row.failed) {
+        row.reason = _failureReason(run, t.issue);
+        row.failedStep = run.failed_step || (steps.find((x) => x.state === "failed") || {}).name || "coder";
+        const s = steps.find((x) => x.name === row.failedStep);
+        if (s)
+          s.state = "failed";
+      }
+      return row;
+    });
+  }
+  var CHIP = {
+    ok: "background:#DCFCE7;color:#166534",
+    failed: "background:#FEE2E2;color:#991B1B",
+    running: "background:#DBEAFE;color:#1E40AF",
+    pending: "background:#F4F4F5;color:#71717A"
+  };
+  var MARK = { ok: "\u2713", failed: "\u2715", running: "\u25CF", pending: "\u25CB" };
+  function _chip(step, startedAt, nowMs) {
+    let extra = "";
+    if (step.state === "running") {
+      const t = startedAt ? (nowMs - Date.parse(startedAt)) / 1e3 : NaN;
+      extra = ` <span class="run-tk-timer" data-started="${_esc5(startedAt || "")}">${_esc5(fmtDuration(Math.max(0, t)))}</span>`;
+    } else if (step.state === "ok") {
+      const d = fmtDuration(step.duration);
+      if (d)
+        extra = ` ${_esc5(d)}`;
+    }
+    return `<span class="st run-tk-step" data-step="${step.name}" data-state="${step.state}" style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
+  }
+  function rowHtml(r, opts = {}) {
+    const { logUrl = "#", retry = {}, nowMs = Date.now() } = opts;
+    const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
+    const iconColor = r.failed ? "#B91C1C" : r.status === "done" ? "#16A34A" : r.current ? "#2563EB" : "#A1A1AA";
+    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc5(r.issue)}" data-status="${_esc5(r.status)}"`;
+    const style = r.failed ? "background:#FEF2F2" : r.current ? "background:#EFF6FF;box-shadow:inset 3px 0 0 #2563EB" : "";
+    const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
+    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc5(r.title || `Ticket #${r.issue}`)}</span>`;
+    let body;
+    if (r.failed) {
+      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="${_esc5(logUrl)}">Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc5(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+    } else {
+      body = `<div style="flex:1;min-width:0">${title}</div>${chips}`;
+    }
+    return `<div class="row run-tk-row"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:#71717A">#${_esc5(r.issue)}</span>${body}</div>`;
+  }
+  function runTicketsHtml(run, opts = {}) {
+    const rows = deriveRows(run);
+    const child = childSprintLabel(run && run.sprint_label);
+    const retryState = opts.retry || {};
+    const list = rows.length ? rows.map((r) => rowHtml(r, {
+      retry: retryState[r.issue] || {},
+      nowMs: opts.nowMs,
+      logUrl: opts.logUrl ? opts.logUrl(r.issue) : "#"
+    })).join("") : `<div class="row" style="padding:12px 16px;color:#71717A">No tickets</div>`;
+    const note = child ? `Retry collects failed tickets into <b style="color:#18181B">${_esc5(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
+    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="color:#71717A;font-size:12px">in run order</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid #F0F0F2;background:#FAFAFA;border-radius:0 0 10px 10px;color:#52525B;font-size:12px">${note}</div></section>`;
+  }
+  var _s2 = { run: null, retry: {}, timer: null };
+  function _mount3() {
+    return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
+  }
+  function _paint2() {
+    const m = _mount3();
+    if (m)
+      m.innerHTML = runTicketsHtml(_s2.run, {
+        retry: _s2.retry,
+        logUrl: (n) => `/run_browser.html?issue=${encodeURIComponent(n)}`
+      });
+    _syncTimer();
+  }
+  function _tick() {
+    const m = _mount3();
+    if (!m)
+      return;
+    m.querySelectorAll(".run-tk-timer").forEach((el) => {
+      const t0 = Date.parse(el.dataset.started);
+      if (Number.isFinite(t0))
+        el.textContent = fmtDuration(Math.max(0, (Date.now() - t0) / 1e3));
+    });
+  }
+  function _syncTimer() {
+    const m = _mount3();
+    const live = !!(m && m.querySelector(".run-tk-timer"));
+    if (live && !_s2.timer)
+      _s2.timer = setInterval(_tick, 1e3);
+    else if (!live && _s2.timer) {
+      clearInterval(_s2.timer);
+      _s2.timer = null;
+    }
+  }
+  async function runTicketsUpdate(live, f = globalThis.fetch) {
+    const runId = live && live.dispatch && live.dispatch.run_id;
+    if (!runId) {
+      _s2.run = null;
+      _paint2();
+      return;
+    }
+    try {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+      if (r.ok)
+        _s2.run = await r.json();
+    } catch (_) {
+    }
+    _paint2();
+  }
+  async function retryTicket(issue, f = globalThis.fetch) {
+    const run = _s2.run;
+    if (!run || _s2.retry[issue] && _s2.retry[issue].pending)
+      return;
+    _s2.retry[issue] = { pending: true };
+    _paint2();
+    try {
+      const r = await f(`/api/sprints/${encodeURIComponent(run.sprint_label)}/retry-child`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: run.repo, tickets: [Number(issue)] })
+      });
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try {
+          const j = await r.json();
+          if (j && j.detail)
+            msg = typeof j.detail === "string" ? j.detail : j.detail.error || msg;
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      delete _s2.retry[issue];
+    } catch (e) {
+      _s2.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
+    }
+    _paint2();
+  }
+  function runTicketsInit(doc = globalThis.document) {
+    if (!doc || doc.__runTicketsInit)
+      return;
+    doc.__runTicketsInit = true;
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-retry');
+      if (b && !b.disabled)
+        retryTicket(b.dataset.issue);
+    });
+    _paint2();
+  }
+
+  // apps/dashboard/static/src/run/run-log-events.js
+  var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var ACTIVE2 = /* @__PURE__ */ new Set(["queued", "running"]);
+  var POLL_MS = 3e3;
+  var BOTTOM_SLACK_PX = 8;
+  function isAtBottom(el, slack = BOTTOM_SLACK_PX) {
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= slack;
+  }
+  function nextScrollTop(wasFollowing, scrollHeight) {
+    return wasFollowing ? scrollHeight : null;
+  }
+  function logTarget(run) {
+    if (!run || !ACTIVE2.has(run.status))
+      return null;
+    if (run.current_issue == null || !run.current_step || !run.sprint_label)
+      return null;
+    return { sprint: run.sprint_label, issue: run.current_issue, agent: run.current_step };
+  }
+  var _seg = (v) => encodeURIComponent(String(v));
+  function tailUrl(t) {
+    return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log/tail`;
+  }
+  function fullLogUrl(t) {
+    return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log`;
+  }
+  var EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", failure: "Failure" };
+  var EVENT_STYLE = {
+    dispatched: "background:#DBEAFE;color:#1E40AF",
+    babysitter_reset: "background:#FEF3C7;color:#92400E",
+    failure: "background:#FEE2E2;color:#991B1B"
+  };
+  function fmtEventTime(iso) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t))
+      return "";
+    const d = new Date(t);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function eventRowHtml(e) {
+    const type = EVENT_LABEL[e.type] ? e.type : "failure";
+    const detail = type === "dispatched" ? e.dispatcher || "unknown" : e.message || "";
+    return `<div class="row run-ev-row" data-event-type="${_esc6(type)}" style="display:flex;align-items:center;gap:10px;padding:6px 16px"><span class="mono run-ev-time" style="color:#71717A">${_esc6(fmtEventTime(e.at))}</span><span class="st run-ev-type" style="${EVENT_STYLE[type]}">${_esc6(EVENT_LABEL[type])}</span><span class="run-ev-detail" style="min-width:0;overflow-wrap:anywhere">${_esc6(detail)}</span></div>`;
+  }
+  function eventsHtml(events) {
+    const list = events && events.length ? events.map(eventRowHtml).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:#71717A">No events yet</div>`;
+    return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
+  }
+  function logTailShellHtml(target) {
+    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Log tail</b><span class="mono" style="color:#71717A;font-size:12px">#${_esc6(target.issue)} \xB7 ${_esc6(target.agent)}</span><a class="btn sm run-log-full" style="margin-left:auto" target="_blank" rel="noopener" href="${_esc6(fullLogUrl(target))}">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:#18181B;color:#E4E4E7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
+  }
+  function applyLogText(body, text) {
+    const was = isAtBottom(body);
+    body.textContent = text;
+    const top = nextScrollTop(was, body.scrollHeight);
+    if (top !== null)
+      body.scrollTop = top;
+  }
+  function idleHtml(idle) {
+    const last = idle && idle.last_run;
+    const next = idle && idle.next_sprint;
+    const lastHtml = last ? `<div data-ref="run.idle.last"><b>Last run</b> <span class="chip" data-status="${_esc6(last.status)}">${_esc6(last.status)}</span> <span class="mono">${_esc6(last.sprint_label || "")}</span> <span style="color:#71717A">${last.finished_at ? `finished ${_esc6(last.finished_at)}` : "not finished"}</span></div>` : `<div data-ref="run.idle.last" style="color:#71717A">No previous run</div>`;
+    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc6(next.label)}</span> <span style="color:#71717A">${_esc6(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc6(next.label)}">Run</button></div>` : `<div data-ref="run.idle.next" style="color:#71717A">No sprint is ready to run</div>`;
+    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">${lastHtml}${nextHtml}</section>`;
+  }
+  var _s3 = { run: null, runId: null, target: null, key: "", timer: null, events: null, evSig: "" };
+  var _el = (id) => typeof document !== "undefined" ? document.getElementById(id) : null;
+  function _stopPolling() {
+    if (_s3.timer) {
+      clearInterval(_s3.timer);
+      _s3.timer = null;
+    }
+  }
+  async function pollTail(f = globalThis.fetch) {
+    const t = _s3.target;
+    const mount2 = _el("run-log-mount");
+    const body = mount2 && mount2.querySelector(".run-log-body");
+    if (!t || !body)
+      return;
+    const key = _s3.key;
+    let msg = "";
+    try {
+      const r = await f(tailUrl(t));
+      if (key !== _s3.key)
+        return;
+      if (!r.ok)
+        msg = `Log unavailable (HTTP ${r.status})`;
+      else {
+        const j = await r.json();
+        const text = j && typeof j.content === "string" ? j.content : "";
+        if (!text)
+          msg = "No log output yet";
+        else {
+          applyLogText(body, text);
+          return;
+        }
+      }
+    } catch (_) {
+      if (key !== _s3.key)
+        return;
+      msg = "Log unavailable";
+    }
+    body.textContent = msg;
+  }
+  async function _refreshEvents(runId, f) {
+    try {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}/events`);
+      if (r.ok)
+        _s3.events = (await r.json()).events || [];
+    } catch (_) {
+    }
+    const m = _el("run-events-mount");
+    if (!m)
+      return;
+    const sig = JSON.stringify(_s3.events);
+    if (sig !== _s3.evSig || !m.firstChild) {
+      _s3.evSig = sig;
+      m.innerHTML = eventsHtml(_s3.events);
+    }
+  }
+  async function runLogEventsUpdate(live, f = globalThis.fetch) {
+    const runId = live && live.dispatch && live.dispatch.run_id;
+    const logM = _el("run-log-mount");
+    const evM = _el("run-events-mount");
+    if (!runId) {
+      _s3.run = null;
+      _s3.runId = null;
+      _s3.target = null;
+      _s3.key = "";
+      _s3.events = null;
+      _s3.evSig = "";
+      _stopPolling();
+      if (logM)
+        logM.innerHTML = "";
+      if (evM)
+        evM.innerHTML = "";
+      return;
+    }
+    if (_s3.runId !== runId) {
+      _s3.runId = runId;
+      _s3.events = null;
+      _s3.evSig = "";
+    }
+    try {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+      if (r.ok)
+        _s3.run = await r.json();
+    } catch (_) {
+    }
+    await _refreshEvents(runId, f);
+    const target = logTarget(_s3.run);
+    const key = target ? `${target.sprint}/${target.issue}/${target.agent}` : "";
+    if (!target) {
+      _s3.target = null;
+      _s3.key = "";
+      _stopPolling();
+      if (logM)
+        logM.innerHTML = "";
+      return;
+    }
+    if (key !== _s3.key || !(logM && logM.firstChild)) {
+      _s3.target = target;
+      _s3.key = key;
+      if (logM)
+        logM.innerHTML = logTailShellHtml(target);
+      pollTail(f);
+    }
+    if (!_s3.timer)
+      _s3.timer = setInterval(() => pollTail(), POLL_MS);
+  }
+  function runLogEventsStop() {
+    _s3.key = "";
+    _s3.target = null;
+    _stopPolling();
+  }
+  var _idleSig = "";
+  async function runIdleUpdate(project, f = globalThis.fetch) {
+    runLogEventsStop();
+    const m = _el("run-idle-mount");
+    if (!m || !project)
+      return;
+    let idle = null;
+    try {
+      const r = await f(`/api/run/idle?project=${encodeURIComponent(project)}`);
+      if (r.ok)
+        idle = await r.json();
+    } catch (_) {
+    }
+    const sig = JSON.stringify(idle);
+    if (sig !== _idleSig || !m.firstChild) {
+      _idleSig = sig;
+      m.innerHTML = idleHtml(idle);
+    }
+  }
+  function runLogEventsInit(doc = globalThis.document) {
+    if (!doc || doc.__runLogEventsInit)
+      return;
+    doc.__runLogEventsInit = true;
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-run');
+      if (b && !b.disabled && typeof globalThis.smgmtRunSprint === "function") {
+        globalThis.smgmtRunSprint(b.dataset.label);
+      }
+    });
+    doc.addEventListener("visibilitychange", () => {
+      if (doc.hidden)
+        runLogEventsStop();
+    });
   }
 
   // apps/dashboard/static/src/reasoning.js
@@ -7873,7 +9153,7 @@ ${listing}`
       throw new Error("HTTP " + resp.status);
     return resp.json();
   }
-  function _esc(s) {
+  function _esc7(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function _sourceLabel(source) {
@@ -7893,9 +9173,9 @@ ${listing}`
       return '<div class="brain-empty">No results found.</div>';
     }
     return hits.map(function(h) {
-      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc(_sourceLabel(h.source)) + "</span>";
-      const path = _esc(h.path || "");
-      const snippet = _esc(h.snippet || "");
+      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc7(_sourceLabel(h.source)) + "</span>";
+      const path = _esc7(h.path || "");
+      const snippet = _esc7(h.snippet || "");
       return '<div class="brain-hit brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-hit-header">' + badge + '<span class="brain-hit-path">' + path + '</span></div><div class="brain-hit-snippet">' + snippet + "</div></div>";
     }).join("");
   }
@@ -7904,8 +9184,8 @@ ${listing}`
       return "<p>No decisions found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc(d.decision) + "</div>" : "") + "</div>";
+      const path = _esc7(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc7(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc7(d.decision) + "</div>" : "") + "</div>";
     }).join("");
   }
   function _renderOpenDecisions(items) {
@@ -7913,8 +9193,8 @@ ${listing}`
       return "<p>No open decision items found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc(d.line) + "</div></div>";
+      const path = _esc7(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc7(d.line) + "</div></div>";
     }).join("");
   }
   function _renderLastLearnings(items) {
@@ -7922,7 +9202,7 @@ ${listing}`
       return "<p>No learnings recorded.</p>";
     }
     return "<ul>" + items.map(function(l) {
-      return "<li>" + _esc(l) + "</li>";
+      return "<li>" + _esc7(l) + "</li>";
     }).join("") + "</ul>";
   }
   function _renderBacklogRationale(items) {
@@ -7930,8 +9210,8 @@ ${listing}`
       return "<p>No ADR entries found.</p>";
     }
     return items.map(function(d) {
-      const path = _esc(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc(d.title || d.path) + "</div></div>";
+      const path = _esc7(d.path || "");
+      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc7(d.title || d.path) + "</div></div>";
     }).join("");
   }
   var _panelsLoaded = false;
@@ -7966,7 +9246,7 @@ ${listing}`
     }
     fetchBrainDoc(slug, path).then(function(data) {
       const content = data.content || "";
-      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc(content) + "</pre>";
+      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc7(content) + "</pre>";
       contentEl.innerHTML = rendered;
     }).catch(function() {
       contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load document.</div>';
@@ -8028,6 +9308,391 @@ ${listing}`
     });
   }
 
+  // apps/dashboard/static/src/overview/needs-attention.js
+  var needs_attention_exports = {};
+  __export(needs_attention_exports, {
+    KIND_LABEL: () => KIND_LABEL,
+    KIND_ORDER: () => KIND_ORDER,
+    esc: () => esc,
+    groupRows: () => groupRows,
+    listHtml: () => listHtml,
+    loadAttention: () => loadAttention,
+    loadUsage: () => loadUsage,
+    mount: () => mount,
+    orderRows: () => orderRows,
+    rowHref: () => rowHref,
+    rowHtml: () => rowHtml2,
+    usageChipsHtml: () => usageChipsHtml
+  });
+  var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
+  var KIND_LABEL = {
+    failed: "Failed",
+    ready_to_merge: "Ready to merge",
+    uat_waiting: "UAT waiting",
+    not_ready: "Not ready"
+  };
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  function orderRows(rows) {
+    const rank = (k) => {
+      const i = KIND_ORDER.indexOf(k);
+      return i < 0 ? KIND_ORDER.length : i;
+    };
+    return (Array.isArray(rows) ? rows : []).slice().sort((a, b) => rank(a.kind) - rank(b.kind) || String(a.project).localeCompare(String(b.project)) || String(a.sprint || "").localeCompare(String(b.sprint || ""), void 0, { numeric: true }) || (a.ticket || 0) - (b.ticket || 0));
+  }
+  function groupRows(rows) {
+    const ordered = orderRows(rows);
+    return KIND_ORDER.map((kind) => ({ kind, label: KIND_LABEL[kind], rows: ordered.filter((r) => r.kind === kind) })).filter((g) => g.rows.length);
+  }
+  function rowHref(row) {
+    return row && row.href || "#";
+  }
+  function actionHtml(a, rowId) {
+    if (a.href) {
+      return '<a class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
+    }
+    return '<button type="button" class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
+  }
+  function rowHtml2(row) {
+    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-id="' + esc(row.id) + '"><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-proj">' + esc(row.project) + '</span><span class="ov-what">' + esc(what) + '</span></a><span class="ov-actions">' + (row.actions || []).map((a) => actionHtml(a, row.id)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+  }
+  function listHtml(rows) {
+    const groups = groupRows(rows);
+    if (!groups.length) {
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention.</p>';
+    }
+    return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml2).join("") + "</ul>").join("");
+  }
+  function fmtTokens(n) {
+    if (n >= 1e6)
+      return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+    if (n >= 1e3)
+      return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+    return String(n);
+  }
+  function usageChipsHtml(summary) {
+    const prov = summary && summary.providers || {};
+    const names = Object.keys(prov);
+    if (!names.length)
+      return '<span class="ov-chip-empty" data-ref="overview.usage-empty">No usage data</span>';
+    return names.map((n) => {
+      const d = prov[n] || {};
+      const total = Number(d.total || 0);
+      const pct = d.pct != null ? Math.round(d.pct) : null;
+      const win = d.window || "";
+      const isIca = n === "ica";
+      const label = isIca ? "ICA" : n === "subscription" ? "Subscription" : n;
+      let text = label;
+      if (isIca) {
+        text += " " + fmtTokens(total);
+        if (pct != null)
+          text += " \xB7 " + pct + "%";
+        if (win)
+          text += " " + win;
+      } else {
+        if (pct != null)
+          text += " " + pct + "%";
+        if (win)
+          text += " \xB7 " + win;
+      }
+      let style = "";
+      if (pct != null && pct >= 90)
+        style = ' style="background:#FEE2E2;color:#991B1B;border-color:#FCA5A5"';
+      else if (pct != null && pct >= 80)
+        style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
+      const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
+      const tip = total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
+      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";
+    }).join("");
+  }
+  async function _json(url, init) {
+    const r = await fetch(url, init);
+    if (!r.ok)
+      throw new Error(url + " \u2192 " + r.status);
+    return r.json();
+  }
+  async function loadAttention(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    const data = await (fetcher || _json)("/api/overview/attention");
+    host.innerHTML = listHtml(data.rows);
+    return data;
+  }
+  async function loadUsage(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.usage"]');
+    if (!host)
+      return;
+    const get = fetcher || _json;
+    try {
+      let budgets = {};
+      try {
+        budgets = (await get("/api/settings")).usage_budgets || {};
+      } catch (_) {
+      }
+      const winOf = (k, dflt) => budgets[k] && budgets[k].window || dflt;
+      const sw = winOf("subscription", "5h");
+      const iw = winOf("ica", "today");
+      const [sub, ica] = await Promise.all([
+        get("/api/usage/summary?window=" + sw),
+        get("/api/usage/summary?window=" + iw)
+      ]);
+      host.innerHTML = usageChipsHtml({ providers: {
+        subscription: sub.providers.subscription,
+        ica: ica.providers.ica
+      } });
+    } catch (_) {
+      host.innerHTML = usageChipsHtml(null);
+    }
+  }
+  function mount(root2) {
+    const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    host.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest && ev.target.closest('button[data-action="retry"]');
+      if (!btn)
+        return;
+      const li = btn.closest("li");
+      const err = li.querySelector(".ov-err");
+      const id = btn.getAttribute("data-row");
+      const data = await _json("/api/overview/attention").catch(() => null);
+      const row = data && data.rows.find((r) => r.id === id);
+      const act = row && row.actions.find((a) => a.type === "retry");
+      if (!act) {
+        err.textContent = "Row is no longer available.";
+        err.hidden = false;
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const r = await fetch(act.url, {
+          method: act.method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(act.body)
+        });
+        if (!r.ok)
+          throw new Error(await r.text() || "HTTP " + r.status);
+        await loadAttention(root2);
+      } catch (e) {
+        err.textContent = "Retry failed: " + (e && e.message ? e.message : e);
+        err.hidden = false;
+        btn.disabled = false;
+      }
+    });
+    loadUsage(root2);
+    if (globalThis.commanderOverviewTable)
+      globalThis.commanderOverviewTable.loadProjects(root2);
+    if (globalThis.commanderOverviewEnv)
+      globalThis.commanderOverviewEnv.loadEnvironments(root2);
+    return loadAttention(root2).catch((e) => {
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
+    });
+  }
+
+  // apps/dashboard/static/src/overview/projects-table.js
+  var projects_table_exports = {};
+  __export(projects_table_exports, {
+    COLUMNS: () => COLUMNS,
+    EMPTY: () => EMPTY,
+    fmtLastRun: () => fmtLastRun,
+    fmtPct: () => fmtPct,
+    loadProjects: () => loadProjects,
+    progressHtml: () => progressHtml,
+    progressSegments: () => progressSegments,
+    rowHtml: () => rowHtml3,
+    startedByText: () => startedByText,
+    tableHtml: () => tableHtml
+  });
+  var EMPTY = "\u2014";
+  var COLUMNS = [
+    "Project",
+    "Status",
+    "Current sprint",
+    "Progress",
+    "Now on",
+    "Started by",
+    "Last run",
+    "Backlog",
+    "1st pass",
+    "Rework"
+  ];
+  var STATUS_LABEL = { running: "Running", idle: "Idle", "uat-pending": "UAT pending" };
+  function progressSegments(counts) {
+    const c = counts || {};
+    const n = (v) => {
+      const x = Number(v);
+      return Number.isFinite(x) && x > 0 ? x : 0;
+    };
+    const done = n(c.done), failed = n(c.failed), running = n(c.running);
+    const total = Math.max(n(c.total), done + failed + running);
+    if (!total)
+      return { total: 0, done: 0, failed: 0, running: 0, doneCount: 0, failedCount: 0, runningCount: 0 };
+    const pct = (v) => Math.round(v / total * 1e3) / 10;
+    return {
+      total,
+      done: pct(done),
+      failed: pct(failed),
+      running: pct(running),
+      doneCount: done,
+      failedCount: failed,
+      runningCount: running
+    };
+  }
+  function val(v) {
+    return v == null || v === "" || typeof v === "number" && !Number.isFinite(v) ? EMPTY : String(v);
+  }
+  function fmtPct(v) {
+    return v == null || !Number.isFinite(Number(v)) ? EMPTY : Math.round(Number(v)) + "%";
+  }
+  function fmtLastRun(ts) {
+    if (!ts)
+      return EMPTY;
+    const d = new Date(ts);
+    if (isNaN(d.getTime()))
+      return EMPTY;
+    const mon = d.toLocaleString("en-US", { month: "short" });
+    const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    const now = /* @__PURE__ */ new Date();
+    const same = d.toDateString() === now.toDateString();
+    return same ? "Today " + hm : mon + " " + d.getDate();
+  }
+  function startedByText(p) {
+    if (!p.started_by)
+      return EMPTY;
+    const s = String(p.started_by);
+    if (s === "ui")
+      return "UI";
+    if (s === "api")
+      return "API";
+    if (s.indexOf("claude-code") === 0)
+      return "Claude Code";
+    return s === "unknown" ? "unknown" : s;
+  }
+  function progressHtml(counts) {
+    const s = progressSegments(counts);
+    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>";
+  }
+  function rowHtml3(p) {
+    const status = STATUS_LABEL[p.status] || val(p.status);
+    const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + esc(val(p.sprint)) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(p.counts) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(fmtLastRun(p.last_run)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + '</td><td data-ref="overview.projects-table.rework">' + esc(fmtPct(p.rework_rate)) + "</td></tr>";
+  }
+  function tableHtml(projects) {
+    const rows = Array.isArray(projects) ? projects : [];
+    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml3).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
+  }
+  async function loadProjects(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.projects-table"]');
+    if (!host)
+      return null;
+    const f = fetcher || (async (u) => {
+      const r = await fetch(u);
+      if (!r.ok)
+        throw new Error(u + " \u2192 " + r.status);
+      return r.json();
+    });
+    try {
+      const data = await f("/api/overview/projects");
+      host.innerHTML = tableHtml(data.projects);
+      return data;
+    } catch (e) {
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc(e.message) + "</p>";
+      return null;
+    }
+  }
+
+  // apps/dashboard/static/src/overview/environments.js
+  var environments_exports = {};
+  __export(environments_exports, {
+    COLUMNS: () => COLUMNS2,
+    EMPTY: () => EMPTY2,
+    driftInfo: () => driftInfo,
+    loadEnvironments: () => loadEnvironments,
+    loadStates: () => loadStates,
+    rowHtml: () => rowHtml4,
+    shortSha: () => shortSha,
+    sortCards: () => sortCards,
+    statusKey: () => statusKey,
+    tableHtml: () => tableHtml2
+  });
+  var EMPTY2 = "\u2014";
+  var COLUMNS2 = ["Project", "Env", "Branch", "Commit", "Status", "Port", "Drift vs develop"];
+  var ENV_ORDER = { prd: 0, uat: 1 };
+  var STATUS = {
+    running: { label: "Running", bg: "#DCFCE7", fg: "#166534" },
+    stopped: { label: "Stopped", bg: "#FEE2E2", fg: "#991B1B" },
+    unknown: { label: "Unknown", bg: "#F4F4F5", fg: "#52525B" }
+  };
+  function statusKey(state) {
+    return state === "running" ? "running" : state === "stopped" ? "stopped" : "unknown";
+  }
+  function shortSha(sha) {
+    return sha ? String(sha).slice(0, 8) : EMPTY2;
+  }
+  function driftInfo(n) {
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0)
+      return { text: EMPTY2, behind: false };
+    if (n === 0)
+      return { text: "In sync", behind: false };
+    return { text: n + (n === 1 ? " commit behind" : " commits behind"), behind: true };
+  }
+  function rowHtml4(card, state) {
+    const k = statusKey(state);
+    const s = STATUS[k];
+    const d = driftInfo(card.commits_behind);
+    const driftCell = d.behind ? '<span class="ov-chip" style="background:#FEF3C7;color:#92400E">' + esc(d.text) + "</span>" : esc(d.text);
+    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '" style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+  }
+  function sortCards(cards) {
+    return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
+  }
+  function tableHtml2(cards, states) {
+    const rows = sortCards(Array.isArray(cards) ? cards : []);
+    const body = rows.length ? rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") : '<tr><td colspan="' + COLUMNS2.length + '" class="ov-empty">No projects.</td></tr>';
+    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>";
+  }
+  async function defaultFetch(u) {
+    const r = await fetch(u);
+    if (!r.ok)
+      throw new Error(u + " \u2192 " + r.status);
+    return r.json();
+  }
+  async function loadStates(cards, f) {
+    const states = {};
+    await Promise.all(cards.map(async (c) => {
+      const key = c.project + "/" + c.env;
+      if (c.host !== "local") {
+        states[key] = "unknown";
+        return;
+      }
+      try {
+        const r = await f("/api/projects/" + encodeURIComponent(c.project) + "/environments/" + encodeURIComponent(c.env) + "/run-state");
+        states[key] = r && r.state;
+      } catch (_) {
+        states[key] = "unknown";
+      }
+    }));
+    return states;
+  }
+  async function loadEnvironments(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.environments"]');
+    if (!host)
+      return null;
+    const f = fetcher || defaultFetch;
+    host.innerHTML = '<p class="ov-empty" role="status">Loading environments\u2026</p>';
+    try {
+      const data = await f("/api/deploy/overview");
+      const cards = (data && data.environments || []).filter((c) => c && c.project && c.env);
+      host.innerHTML = tableHtml2(cards, {});
+      const states = await loadStates(cards, f);
+      host.innerHTML = tableHtml2(cards, states);
+      return data;
+    } catch (e) {
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc(e.message) + "</p>";
+      return null;
+    }
+  }
+
   // apps/dashboard/static/src/index.js
   var root = typeof window !== "undefined" ? window : globalThis;
   root.colorizeLogLine = colorizeLogLine2;
@@ -8046,7 +9711,7 @@ ${listing}`
   root.getProgressActivityPayload = getProgressActivityPayload;
   root.BOARD_OVERLAY_PA_ID = BOARD_OVERLAY_PA_ID;
   injectProgressActivityCss();
-  root.switchTab = switchTab;
+  root.switchTab = switchTab2;
   root.toggleStabDropdown = toggleStabDropdown;
   root.closeAllStabDropdowns = closeAllStabDropdowns;
   root.parseUrl = parseUrl2;
@@ -8056,7 +9721,7 @@ ${listing}`
   root.visibilityInterval = visibilityInterval;
   root.snavNavStatusFetch = snavNavStatusFetch;
   root.snavNavStatusCacheClear = snavNavStatusCacheClear;
-  globalThis.switchTab = switchTab;
+  globalThis.switchTab = switchTab2;
   globalThis.toggleStabDropdown = toggleStabDropdown;
   globalThis.closeAllStabDropdowns = closeAllStabDropdowns;
   globalThis.parseUrl = parseUrl2;
@@ -8104,11 +9769,25 @@ ${listing}`
   globalThis.startGhAuthPoll = startGhAuthPoll;
   globalThis.stopGhAuthPoll = stopGhAuthPoll;
   root.fetchFailures = fetchFailures;
-  root.failuresInit = failuresInit2;
+  root.failuresInit = failuresInit;
   root.failuresCategoryChange = failuresCategoryChange;
   globalThis.fetchFailures = fetchFailures;
-  globalThis.failuresInit = failuresInit2;
+  globalThis.failuresInit = failuresInit;
   globalThis.failuresCategoryChange = failuresCategoryChange;
+  for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge", "refreshFailedBadge", "histFilterChange"]) {
+    root[k] = nav_exports[k];
+    globalThis[k] = nav_exports[k];
+  }
+  globalThis.runHeaderUpdate = runHeaderUpdate;
+  globalThis.runHeaderInit = runHeaderInit;
+  runHeaderInit();
+  globalThis.runTicketsUpdate = runTicketsUpdate;
+  globalThis.runTicketsInit = runTicketsInit;
+  runTicketsInit();
+  globalThis.runLogEventsUpdate = runLogEventsUpdate;
+  globalThis.runLogEventsStop = runLogEventsStop;
+  globalThis.runIdleUpdate = runIdleUpdate;
+  runLogEventsInit();
   root.fetchRunReasoning = fetchRunReasoning;
   globalThis.fetchRunReasoning = fetchRunReasoning;
   root.startDevReportAutoRefresh = startDevReportAutoRefresh;
@@ -8140,5 +9819,8 @@ ${listing}`
   globalThis.fetchBrainPanels = fetchBrainPanels;
   globalThis.brainInit = brainInit2;
   globalThis.brainSearch = brainSearch;
+  globalThis.commanderOverview = needs_attention_exports;
+  globalThis.commanderOverviewTable = projects_table_exports;
+  globalThis.commanderOverviewEnv = environments_exports;
 })();
 //# sourceMappingURL=bundle.js.map

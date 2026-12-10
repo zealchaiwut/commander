@@ -58,9 +58,11 @@ non-HTTP flake in the remaining suite that should be investigated separately.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -581,35 +583,199 @@ def staleness_mode() -> str:
     return "refuse" if v == "refuse" else "warn"
 
 
-# --- Regeneration after a sprint merge (issue #2405) -------------------------
+# --- Regeneration after a sprint merge (issues #2405, #2514) ------------------
+
+REGEN_TIMEOUT_SECONDS = 1800
+_REGEN_LOCK_GRACE_SECONDS = 120
+_log = logging.getLogger(__name__)
+
+
+def _regen_registry_dir() -> Path:
+    """Where regen lock files live — one registry for the dashboard to list."""
+    override = os.environ.get("COMMANDER_REGEN_LOCK_DIR", "").strip()
+    if override:
+        return Path(override)
+    from services.sprint_manager.commander_paths import discover_commander_dir
+
+    return discover_commander_dir() / "regen-locks"
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+    return True
+
+
+def _read_lock(path: Path) -> Optional[dict]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    started = float(data.get("started_epoch", 0) or 0)
+    limit = float(data.get("timeout", REGEN_TIMEOUT_SECONDS)) + _REGEN_LOCK_GRACE_SECONDS
+    if time.time() - started > limit:
+        return None  # past its own timeout: the recorder is dead or wedged
+    pid = int(data.get("pid", 0) or 0)
+    if pid <= 0 or not _pid_alive(pid):
+        return None
+    return data
+
+
+def active_baseline_regens() -> list[dict]:
+    """Regens still running, for GET /api/health (issue #2514, AC5)."""
+    out: list[dict] = []
+    try:
+        d = _regen_registry_dir()
+        paths = sorted(d.glob("*.json")) if d.is_dir() else []
+    except Exception:
+        return out
+    for path in paths:
+        data = _read_lock(path)
+        if data is None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            continue
+        out.append(
+            {k: data.get(k) for k in ("repo", "pid", "started_at", "timeout", "target")}
+        )
+    return out
+
+
+def _launch(argv, **kwargs):
+    """Default launcher. Refuses to start a real recorder under pytest (#2514).
+
+    conftest.py sets COMMANDER_BASELINE_NO_REAL_POPEN for every test; a test
+    that wants to observe the launch injects its own ``popen``.
+    """
+    if os.environ.get("COMMANDER_BASELINE_NO_REAL_POPEN") == "1":
+        raise RuntimeError("real baseline recorder launch blocked under pytest")
+    return subprocess.Popen(argv, **kwargs)
+
+
+def _is_tracked(path: Path) -> bool:
+    """True when ``path`` is tracked by the git repo that contains it."""
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(path.parent), "ls-files", "--error-unmatch", path.name],
+            capture_output=True, text=True, timeout=30,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _regen_target(repo: str, project_root: Path) -> dict:
+    """Resolve where/how to record for this project's dispatch config."""
+    from services.sprint_manager.dispatch_runner import (
+        DispatchConfigError, load_project_config, resolve_test_python,
+    )
+    from services.sprint_manager.commander_paths import discover_commander_dir
+
+    repo_root, python = project_root, None
+    try:
+        cfg = load_project_config(project_root)
+        repo_root = cfg.coder_worktree
+        python = resolve_test_python(cfg)
+    except (DispatchConfigError, Exception):
+        pass
+    cdir = project_root / ".commander"
+    if not cdir.is_dir():
+        cdir = discover_commander_dir(project_root)
+    return {"repo_root": repo_root, "python": python, "commander_dir": cdir}
+
 
 def regenerate_baseline_after_sprint_merge(
     repo: str,
     project_root: Path,
     *,
-    popen=subprocess.Popen,
+    popen=None,
 ) -> bool:
     """Kick off a detached re-record of the baseline from develop.
 
     Called after a sprint base branch merges into develop, so the baseline tracks
     develop instead of aging until the staleness check trips. Recording takes as
     long as the suite, so it runs detached and never blocks or fails the merge.
-    Measures in a throwaway worktree (`--worktree`), so the result is clean.
+
+    Issue #2514:
+      * records against the project's coder clone, with the project's interpreter
+        (`resolve_test_python`), into the project's own `.commander` dir, using
+        the pytest scope of the existing baseline;
+      * runs with the dispatched-agent environment (COMMANDER_CLAUDE_BIN,
+        COMMANDER_AGENT_MODEL) so it measures what finish_feature.py measures;
+      * if the baseline file is tracked in git (commander), the result goes to a
+        sidecar `<commander_dir>/pending/baselines/<repo>.json` and a log line
+        says a commit is needed — a running clone's tracked file is never dirtied;
+      * at most one regen per repo (lock file), and it is bounded by --timeout;
+        running regens are listed by GET /api/health.
+
     Opt out with COMMANDER_BASELINE_AUTO_RECORD=0. Returns True when launched.
     """
     if os.environ.get("COMMANDER_BASELINE_AUTO_RECORD", "1").strip() in ("0", "false", "no"):
         return False
     import sys
 
+    popen = popen or _launch
     script = Path(__file__).resolve().parents[2] / "scripts" / "record_test_baseline.py"
     try:
-        popen(
-            [sys.executable, str(script), "--repo", repo, "--ref", "develop",
-             "--repo-root", str(project_root), "--worktree", "--timeout", "1800"],
+        target = _regen_target(repo, project_root)
+        cdir: Path = target["commander_dir"]
+        safe = repo.replace("/", "-")
+
+        lock = _regen_registry_dir() / f"{safe}.json"
+        if lock.exists() and _read_lock(lock) is not None:
+            _log.info("baseline regen for %s already running; skipping", repo)
+            return False
+
+        record_dir = cdir
+        if _is_tracked(baseline_path(repo, cdir)):
+            record_dir = cdir / "pending"
+            _log.warning(
+                "baseline for %s is tracked in git; writing the new baseline to %s — "
+                "copy it over %s and commit it",
+                repo, baseline_path(repo, record_dir), baseline_path(repo, cdir),
+            )
+
+        argv = [
+            sys.executable, str(script), "--repo", repo, "--ref", "develop",
+            "--repo-root", str(target["repo_root"]), "--worktree",
+            "--timeout", str(REGEN_TIMEOUT_SECONDS),
+            "--commander-dir", str(record_dir),
+        ]
+        if target["python"]:
+            argv += ["--python", str(target["python"])]
+        existing = load_baseline(repo, cdir)
+        if existing and existing.pytest_args:
+            argv += ["--pytest-args", existing.pytest_args]
+
+        from services.sprint_manager.agent_cli import agent_env
+
+        proc = popen(
+            argv,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=agent_env(),
         )
+        try:
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.write_text(json.dumps({
+                "repo": repo,
+                "pid": int(getattr(proc, "pid", 0) or 0),
+                "started_epoch": time.time(),
+                "started_at": datetime.now(timezone.utc).isoformat(),
+                "timeout": REGEN_TIMEOUT_SECONDS,
+                "target": str(baseline_path(repo, record_dir)),
+            }), encoding="utf-8")
+        except Exception:
+            pass
         return True
     except Exception:
         return False

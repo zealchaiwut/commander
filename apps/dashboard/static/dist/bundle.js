@@ -2152,6 +2152,11 @@ Replace the existing draft (${data.existing_label})?`
     return _histIssueChip(iss, { binary: _histSprintShowsBinaryIssues(sprint) }).cls === "merged";
   }
   function _histProgressText(s, group) {
+    if (s && s.counts && !group) {
+      const c = s.counts;
+      const moved = c.moved ? ` \xB7 ${c.moved} moved` : "";
+      return c.total || c.moved ? `${c.done}/${c.total} done${moved}` : "";
+    }
     const issues = group ? _histIssuesForDisplay(s, group) : Array.isArray(s.issues) ? s.issues : [];
     if (!issues.length)
       return "";
@@ -2414,7 +2419,22 @@ Replace the existing draft (${data.existing_label})?`
              <i class="ti ti-list-details"></i> Logs</a>`;
     return `<div class="hist-links">${html}</div>`;
   }
+  var _HIST_DISPLAY_CHIPS = {
+    running: ["running", "RUNNING"],
+    needs_signoff: ["needs_signoff", "NEEDS SIGN-OFF"],
+    ready_to_merge: ["ready_to_merge", "READY TO MERGE"],
+    failed: ["failed", "FAILED"],
+    partial: ["partial", "PARTIAL"],
+    completed: ["completed", "COMPLETED"],
+    deleted: ["deleted", "DELETED"]
+  };
   function _histStateChip(state, sprint) {
+    const ds = sprint && sprint.display_state;
+    if (ds && _HIST_DISPLAY_CHIPS[ds]) {
+      const pair2 = _HIST_DISPLAY_CHIPS[ds];
+      const note = sprint.display_note ? ` title="${escHtml(String(sprint.display_note))}"` : "";
+      return `<span class="hist-state ${pair2[0]}"${note}>${pair2[1]}</span>`;
+    }
     const s = (state || "unknown").toLowerCase();
     const er = sprint && sprint.end_reason ? String(sprint.end_reason).toLowerCase() : "";
     const displayState = s === "needs_rework" && (er === "natural" || er === "merge_sprint") && sprint && !_histSprintFailed(sprint) ? "ready_to_merge" : s === "needs_rework" && er === "queued" ? "queued_rerun" : s;
@@ -3260,10 +3280,13 @@ Replace the existing draft (${data.existing_label})?`
     if (expanded)
       cls.push("expanded");
     const lifecycle = (s.lifecycle_state || "").toLowerCase();
-    if (lifecycle === "completed")
+    const dstate = s.display_state || lifecycle;
+    if (dstate === "completed")
       cls.push("settled");
-    if (lifecycle === "ready_to_merge")
+    if (dstate === "ready_to_merge")
       cls.push("ready");
+    if (s.display_state)
+      cls.push("ds-" + s.display_state);
     const display = typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "";
     const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
     const lbl = escHtml(s.label || "");
@@ -3661,6 +3684,20 @@ Replace the existing draft (${data.existing_label})?`
   function _histSprintMatchesStatus(s, key) {
     if (key === "all")
       return true;
+    if (s && s.display_state) {
+      const ds = s.display_state;
+      if (key === "failed")
+        return ds === "failed";
+      if (key === "partial")
+        return ds === "partial";
+      if (key === "ready")
+        return ds === "ready_to_merge";
+      if (key === "uat")
+        return ds === "needs_signoff";
+      if (key === "done")
+        return ds === "completed";
+      return true;
+    }
     const st = (s && s.lifecycle_state || "").toLowerCase();
     if (key === "failed") {
       return _histSprintFailed(s) || Array.isArray(s.failed_tickets) && s.failed_tickets.length > 0;

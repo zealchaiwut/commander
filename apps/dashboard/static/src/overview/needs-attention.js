@@ -144,7 +144,8 @@ export function usageChipsHtml(summary) {
     if (pct != null && pct >= 90) style = ' style="background:#FEE2E2;color:#991B1B;border-color:#FCA5A5"';
     else if (pct != null && pct >= 80) style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
     const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
-    const tip = total.toLocaleString() + " tokens" +
+    const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
+    const tip = what + ": " + total.toLocaleString() + " tokens" +
       (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
     return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) +
       '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";

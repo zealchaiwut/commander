@@ -91,6 +91,12 @@ def get_deploy_overview():
     except Exception:
         pass
 
+    registered: list[str] = []
+    try:
+        registered = [p["repo"].split("/")[-1] for p in projects_module.load_projects()]
+    except Exception:
+        pass
+
     environments: list[dict] = []
     for slug in slugs:
         try:
@@ -127,7 +133,8 @@ def get_deploy_overview():
                 card["last_deployed_at"] = srv._deploy_times.get(f"{slug}/{card['env']}")
             environments.append(card)
 
-    return {"environments": environments}
+    # "registered": slugs in the project registry, so the Overview can hide strays (#2840).
+    return {"environments": environments, "registered": registered}
 
 
 # ── Sprint file archive maintenance route ─────────────────────────────────────

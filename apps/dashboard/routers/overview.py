@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -248,6 +249,40 @@ def _quality(srv, repo: str) -> tuple[float | None, float | None]:
             round(m["rework_rate"]["rate"] * 100, 1))
 
 
+def _uat_sprint(issues: list[dict]) -> str | None:
+    """Highest sprint label that has a UAT-labelled open ticket (awaiting sign-off)."""
+    best: tuple[int, str] | None = None
+    for i in issues:
+        if i.get("state", "open") != "open" or "UAT" not in _labels(i):
+            continue
+        for lbl in _labels(i):
+            m = re.match(r"^sprint-(\d+)$", lbl or "")
+            if m and (best is None or int(m.group(1)) > best[0]):
+                best = (int(m.group(1)), lbl)
+    return best[1] if best else None
+
+
+def _run_duration(run: dict | None) -> int | None:
+    if not run or not run.get("started_at") or not run.get("finished_at"):
+        return None
+    try:
+        a = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
+        b = datetime.fromisoformat(str(run["finished_at"]).replace("Z", "+00:00"))
+        return max(0, int((b - a).total_seconds()))
+    except (ValueError, TypeError):
+        return None
+
+
+def _last_sprint_summary(issues: list[dict], run: dict | None) -> dict | None:
+    """Last finished dispatch run: {label, status ('done'|'failed'), counts}."""
+    if not run or run.get("status") in ("queued", "running") or not run.get("sprint_label"):
+        return None
+    label = run["sprint_label"]
+    counts = _sprint_counts(issues, label)
+    failed = run.get("status") not in ("completed", "done", "succeeded", "success") or counts["failed"] > 0
+    return {"label": label, "status": "failed" if failed else "done", "counts": counts}
+
+
 def _table_row(srv, proj: dict, running: list[dict]) -> dict:
     from home_service import home_project_data  # noqa: PLC0415
     repo = proj["repo"]
@@ -263,11 +298,15 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
     except Exception:
         issues = []
     active = bool(run and run.get("status") in ("queued", "running"))
+    uat_sprint = _uat_sprint(issues) if home.get("status") == "uat-pending" else None
+    last_done = _last_sprint_summary(issues, run)
     last_sprint = home.get("last_sprint") or {}
     first_pass, rework = _quality(srv, repo)
     return {
         "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
         "color": home.get("color"), "status": home.get("status"),
+        "uat_sprint": uat_sprint, "last_sprint": last_done,
+        "last_run_duration_sec": _run_duration(run),
         "sprint": sprint, "counts": _sprint_counts(issues, sprint),
         "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
                    if active and run.get("current_step") else None),

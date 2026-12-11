@@ -30,6 +30,16 @@
     return p && p.total ? label + " " + p.done + "/" + p.total : label;
   }
 
+  var STATUS_TAG = { running: "running", "uat-pending": "UAT pending", idle: "idle" };
+  var STATUS_DOT = { running: "#3b82f6", "uat-pending": "#d97706", idle: "#9ca3af" };
+
+  /* Status tag text + dot colour follow project status (#2840). */
+  function statusInfo(p) {
+    var st = STATUS_TAG[p.status] ? p.status : p.sprint_running ? "running" : "idle";
+    var tag = st === "running" && p.sprint_running ? sprintPillText(p.sprint_running) : STATUS_TAG[st];
+    return { status: st, tag: tag, color: STATUS_DOT[st], label: p.name + ": " + STATUS_TAG[st] };
+  }
+
   /* Pure renderer — exported for tests. */
   function renderSidebar(data, pathname) {
     var projects = (data && data.projects) || [];
@@ -55,14 +65,15 @@
     h += '<div class="ss-projects" data-ref="shell.sidebar.projects">';
     projects.forEach(function (p) {
       var active = !onSettings && p.slug === slug;
-      var col = COLORS[p.color] || p.color || COLORS.gray;
+      var si = statusInfo(p);
       h += '<a class="ss-item' + (active ? " ss-on" : "") + '" href="/project/' + encodeURIComponent(p.slug) +
         '/sprint-mgmt" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
-        (active ? ' aria-current="page"' : "") + '><span class="ss-dot" style="background:' + esc(col) + '"></span>' +
+        (active ? ' aria-current="page"' : "") + '><span class="ss-dot ss-dot-' + si.status + '" data-status="' + si.status + '" role="img" aria-label="' +
+        esc(si.label) + '" style="background:' + si.color + '"></span>' +
         '<span class="ss-name">' + esc(p.name) + "</span>" +
-        (p.sprint_running
-          ? '<span class="ss-pill" data-ref="shell.sidebar.sprint-pill">' + esc(sprintPillText(p.sprint_running)) + "</span>"
-          : "") + "</a>";
+        '<span class="ss-pill ss-pill-' + si.status + '" data-ref="' + (p.sprint_running ? "shell.sidebar.sprint-pill" : "shell.sidebar.status-tag") + '" data-status="' + si.status +
+        '"' + (si.status === "idle" ? ' style="color:#52525B;background:#F4F4F5"' : si.status === "uat-pending"
+          ? ' style="color:#92400E;background:#FEF3C7"' : "") + ">" + esc(si.tag) + "</span></a>";
     });
     h += "</div>";
     /* Utility pages the old top nav linked to (#2263 diagnostics, #2290 dev report). */

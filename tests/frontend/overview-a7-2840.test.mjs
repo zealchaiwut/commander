@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { rowHtml } from "../../apps/dashboard/static/src/overview/projects-table.js";
+import { loadEnvironments } from "../../apps/dashboard/static/src/overview/environments.js";
+
+const require = createRequire(import.meta.url);
+const { renderSidebar } = require("../../apps/dashboard/static/shell-sidebar.js");
+
+const base = { repo: "o/a", slug: "a", name: "Alpha", color: "blue" };
+
+test("ac1 idle fixture renders Last sprint done with full green bar", () => {
+  const h = rowHtml({ ...base, status: "idle", sprint: null, counts: { total: 0 },
+    last_sprint: { label: "sprint-132", status: "done", counts: { total: 5, done: 5, failed: 0, running: 0 } },
+    last_run: null, last_run_duration_sec: 4200 });
+  assert.match(h, /Last sprint done/);
+  assert.match(h, /seg-done" style="width:100%/);
+  assert.ok(!h.includes("seg-failed"));
+});
+
+test("ac2 running fixture segment widths and legend", () => {
+  const h = rowHtml({ ...base, status: "running", sprint: "sprint-9", counts: { total: 10, done: 5, failed: 2, running: 1 } });
+  assert.match(h, /seg-done" style="width:50%/);
+  assert.match(h, /seg-failed" style="width:20%/);
+  assert.match(h, /seg-running" style="width:10%/);
+  assert.match(h, /5 done, 2 failed, 1 running, 2 queued/);
+});
+
+test("ac3 uat pending fixture links to the sprint", () => {
+  const h = rowHtml({ ...base, status: "uat-pending", sprint: null, uat_sprint: "sprint-166", counts: { total: 0 } });
+  assert.match(h, /<a [^>]*sprint-link[^>]*href="\/project\/a\/sprint-mgmt\?sprint=166"/);
+});
+
+test("ac4 sidebar dot class and aria-label from status", () => {
+  const out = {};
+  for (const st of ["running", "uat-pending", "idle"]) {
+    out[st] = renderSidebar({ attention_count: 0, projects: [{ ...base, status: st,
+      sprint_running: st === "running" ? { label: "sprint-1031", progress: null } : null }] }, "/");
+  }
+  assert.match(out.running, /ss-dot-running[^>]*aria-label="Alpha: running"/);
+  assert.match(out["uat-pending"], /ss-dot-uat-pending[^>]*aria-label="Alpha: UAT pending"/);
+  assert.match(out.idle, /ss-dot-idle[^>]*aria-label="Alpha: idle"/);
+});
+
+const card = (project, env, extra = {}) => ({ project, env, branch: "x", git_sha: "abcdef1234567", port: 1, commits_behind: 0, host: "local", ...extra });
+
+test("ac5 no request for project not in registry", async () => {
+  const host = { innerHTML: "", style: {} };
+  const root = { querySelector: () => host };
+  const urls = [];
+  await loadEnvironments(root, async (u) => {
+    urls.push(u);
+    if (u === "/api/deploy/overview") return { registered: ["a"], environments: [card("a", "prd"), card("a", "uat"), card("ghost", "prd"), card("ghost", "uat")] };
+    return { state: "running" };
+  });
+  assert.ok(urls.some((u) => u.includes("/projects/a/")));
+  assert.ok(!urls.some((u) => u.includes("ghost")), urls.join());
+});
+
+test("ac6 environments lists only drift/problem rows with expander for rest", async () => {
+  const host = { innerHTML: "", style: {} };
+  await loadEnvironments({ querySelector: () => host }, async (u) => {
+    if (u === "/api/deploy/overview") return { registered: ["a"], environments: [card("a", "prd"), card("a", "uat", { commits_behind: 45 })] };
+    return { state: "running" };
+  });
+  const html = host.innerHTML;
+  const [before, after] = html.split("<details");
+  assert.match(before, /data-env="uat"/);
+  assert.ok(!before.includes('data-env="prd"'));
+  assert.match(after, /data-env="prd"/);
+  assert.match(html, /1 more environment/);
+});

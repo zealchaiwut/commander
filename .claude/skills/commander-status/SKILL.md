@@ -5,12 +5,13 @@ description: Show live Commander sprint status in Claude Code — what is runnin
 
 # Commander status (snapshot or live watch)
 
-Read-only. Every call here is a GET; never start, stop or retry anything from
-this skill (that is commander-autopilot's job, or the operator's).
+Read-only. Use the **`cmdr` CLI** first (`docs/cmdr.md`); never start, stop or
+retry anything from this skill (that is commander-autopilot's job, or the
+operator's). Raw HTTP is a labelled fallback only (last section).
 
 ```bash
 export COMMANDER_URL="${COMMANDER_URL:-http://localhost:8000}"
-export PROJECT="${PROJECT:-}"          # owner/repo; empty = all projects
+export COMMANDER_PROJECT="${COMMANDER_PROJECT:-}"   # owner/repo
 ```
 
 ## Modes
@@ -24,21 +25,21 @@ export PROJECT="${PROJECT:-}"          # owner/repo; empty = all projects
 
 ## What to fetch
 
-1. `GET /api/running` (add `?project=$PROJECT` when set) — active dispatch /
-   overnight runs per project.
-2. For each active run: `GET /api/sprints/overnight/{overnight_id}` (status,
-   attempt/max_retries, current_dispatch_id) and
-   `GET /api/sprints/dispatch/{run_id}` (current ticket, current step, per-ticket
-   outcomes).
-3. Live detail when a step has run > 10 min: last 5 lines of
-   `GET /api/sprints/{label}/dispatch-log?project=…`.
-4. Needs-attention: `GET /api/sprints/pending-signoff`, plus tickets labelled
-   `needs-human` (`gh issue list --repo $PROJECT --label needs-human --state open`).
+1. `cmdr status` — active dispatch / overnight runs.
+2. For each active run: `cmdr overnight status <queue_id>` (queue state, per
+   sprint status) and `cmdr run <run_id>` (current ticket, step, per-ticket
+   outcomes). `cmdr runs <label>` lists a sprint's runs; `cmdr board` shows
+   ticket columns.
+3. Live detail when a step has run > 10 min: `cmdr log <issue> <agent> --sprint
+   <label> --tail 5`.
+4. Needs-attention: sprints ready to merge or sign off from `cmdr board`, plus
+   tickets labelled `needs-human` (`gh issue list --repo $COMMANDER_PROJECT
+   --label needs-human --state open`).
 5. If `.commander/runtime/autopilot-state.json` exists, read it: queue position,
    done / skipped sprints.
 6. Usage line from the **commander-usage** skill (summary mode, one line).
 
-If a GET fails, say which one in a single line and show the rest — never stop
+If a `cmdr` call fails (exit 5 = server unreachable, 6 = capability missing), say which one in a single line and show the rest — never stop
 the watch because one source is down.
 
 ## Output format (keep it this shape)
@@ -59,3 +60,10 @@ new time.
 
 When a watched run finishes, print a final block (result, merged PR, child
 sprints created, needs-human tickets) and stop watching.
+
+## Fallback — raw HTTP (only when `cmdr` exits 6 or lacks the command)
+
+All GETs: `/api/running` (`cmdr status`), `/api/sprints/overnight/{id}` and
+`/api/sprints/dispatch/{run_id}` (`cmdr overnight status`, `cmdr run`),
+`/api/sprints/{label}/dispatch-log?project=…` (`cmdr log`),
+`/api/sprints/pending-signoff` (`cmdr board`).

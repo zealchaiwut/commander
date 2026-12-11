@@ -13,18 +13,21 @@ used the **Claude subscription**.
 export COMMANDER_URL="${COMMANDER_URL:-http://localhost:8000}"
 ```
 
-## 1. Preferred: the usage API (ships with the usage ticket)
+## 1. Preferred: `cmdr usage`
 
+```bash
+cmdr usage --window 5h|today|7d     # add --json for machine-readable output
 ```
-GET /api/usage/summary?window=5h|today|7d|30d[&project=owner/repo]
-```
 
-Returns per provider `{input, output, cache_read, cache_write, total,
-budget_tokens|null, pct|null, window}` plus `by_role[]` and `by_project[]`.
+Text output lists `total`, `calls` and `pct` per provider; `--json` returns the
+full server payload (input, output, cache_read, cache_write, budget, `by_role[]`,
+`by_project[]`). Exit 6 means the server lacks the `usage_summary` capability:
+use the fallbacks below. `cmdr` supports windows 5h, today and 7d only.
 
-## 2. Fallback while the endpoint is missing (404)
+## 2. Fallback while the capability is missing (`cmdr usage` exits 6)
 
-Query the dashboard DB of the instance you are pointed at (prd =
+Raw HTTP, labelled fallback: `GET /api/usage/summary?window=…[&project=owner/repo]`.
+If that is also missing, query the dashboard DB of the instance you are pointed at (prd =
 `~/dev/commander/prd/apps/dashboard/commander.db`, uat = `…/uat/…`), read-only:
 
 ```bash

@@ -1,10 +1,24 @@
 # Commander Agent Operate Guide
 
-Canonical workflow recipes for external agents. The full API schema is at
+Canonical workflow recipes for external agents.
+
+**Use the `cmdr` CLI first** ([`docs/cmdr.md`](cmdr.md)) and the `commander-*`
+skills; never spawn agents yourself. The HTTP recipes below are the endpoints
+behind `cmdr` and are the **labelled fallback** for when `cmdr` lacks a command
+or exits 6 (server lacks the capability). The full API schema is at
 `GET /openapi.json` (~60 routers). The **reviewed overnight / Hermes subset**
 (OpenAPI YAML) is [`docs/api/overnight.yaml`](api/overnight.yaml). Capability
 IDs: [`docs/requirements/`](requirements/). This guide documents the call
 chains an external agent needs to operate the Commander platform end-to-end.
+
+| Task | `cmdr` |
+|---|---|
+| Bulk create | `cmdr bulk <file>` |
+| Create sprint | `cmdr create-sprint --tickets N,N` |
+| Dispatch / stop | `cmdr dispatch <label>`, `cmdr stop <run_id>` |
+| Overnight night | `cmdr overnight start`, then `status` / `report` |
+| Retry failures | `cmdr retry <label>` |
+| Finish / sign-off | `cmdr finish <label> [--preview] [--signoff]` |
 
 Served by `GET /api/agent-guide` as `{content, version}`.
 
@@ -121,9 +135,11 @@ Or stop at the next step boundary:
 POST /api/sprints/dispatch/{run_id}/stop
 ```
 
-### Step 3b — Overnight babysitter (optional, #2354)
+### Step 3b — Overnight (optional)
 
-For unattended retry-until-done (Claude Code overnight should only call HTTP):
+Preferred: `cmdr overnight start` — the server-side queue keeps running if
+Claude Code closes, and the caller only monitors. Per-sprint babysitter
+fallback (#2354):
 
 ```
 POST /api/sprints/{sprint_label}/overnight

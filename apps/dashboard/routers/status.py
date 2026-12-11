@@ -30,7 +30,19 @@ def get_status(request: Request, project: Optional[str] = None) -> dict:
     unknown project. The existing deck keys are unchanged.
     """
     extra = status_projects.build_projects_status(request.app, project)
-    return {**status_service.build_status(), **extra}
+    snap = {**status_service.build_status(), **extra}
+    snap["overnight_queue"] = _active_overnight_queue()
+    return snap
+
+
+def _active_overnight_queue() -> Optional[dict]:
+    """Active overnight queue {id, completed, total} or None; never raises (#2706)."""
+    try:
+        from services.sprint_manager.overnight_queue_service import active_queue_summary
+        from .sprints import _commander_repo_root
+        return active_queue_summary(_commander_repo_root())
+    except Exception:
+        return None
 
 
 @router.get("/api/status/sprints")

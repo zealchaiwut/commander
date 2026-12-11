@@ -74,6 +74,7 @@ class QueueConfig:
     stop_after: Optional[datetime] = None  # local time; naive == local
     pause_pct: float = DEFAULT_PAUSE_PCT
     uat_signoff_enabled: bool = False
+    max_child_sprints: int = MAX_CHILD_SPRINTS  # child-sprint retries per sprint (#2706)
     repo_root: Path = field(default_factory=Path)
 
 
@@ -343,7 +344,7 @@ class OvernightQueue:
                 else:
                     eligible.append(t)
             s.pending_failed = eligible
-            if not eligible or len(s.child_sprints) >= MAX_CHILD_SPRINTS:
+            if not eligible or len(s.child_sprints) >= self.config.max_child_sprints:
                 # Out of retry budget: whatever is still failing needs a human.
                 for t in eligible:
                     if t not in s.needs_human:

@@ -278,6 +278,7 @@ from routers import (  # noqa: E402
     sprint_preflight_router,
     sprint_summaries_router,
     sprints_router,
+    overnight_queue_router,
     status_router,
     system_misc_router,
     system_router,
@@ -329,6 +330,7 @@ app.include_router(sprint_planning_router)
 app.include_router(sprint_preflight_router)
 app.include_router(sprint_summaries_router)
 app.include_router(sprints_router)
+app.include_router(overnight_queue_router)
 app.include_router(status_router)
 app.include_router(system_router)
 app.include_router(system_misc_router)

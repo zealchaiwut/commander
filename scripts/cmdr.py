@@ -470,6 +470,38 @@ def cmd_create_sprint(c: Client, a):
     return d, str(d.get("sprint_label", fmt_value(d)))
 
 
+def _fmt_queue(d: dict) -> str:
+    lines = [f"queue {d.get('queue_id')}: {d.get('state')} ({d.get('completed', 0)}/{d.get('total', 0)})"]
+    lines += [f"  {x.get('sprint')}: {x.get('status')}" for x in d.get("sprints") or []]
+    return "\n".join(lines)
+
+
+def cmd_overnight(c: Client, a):
+    qid = lambda: urllib.parse.quote(a.queue_id, safe="")  # noqa: E731
+    if a.action == "start":
+        sprints = "all_ready" if a.sprints == "all_ready" else [x.strip() for x in a.sprints.split(",") if x.strip()]
+        if not sprints:
+            raise CmdrError(EXIT_BAD_INPUT, "--sprints must be 'all_ready' or a comma-separated list")
+        if a.max_child_retries < 0:
+            raise CmdrError(EXIT_BAD_INPUT, "--max-child-retries must be >= 0")
+        body: dict = {"project": _need_project(c.cfg), "sprints": sprints, "signoff": bool(a.signoff),
+                      "max_child_retries": a.max_child_retries}
+        if a.stop_after:
+            body["stop_after"] = a.stop_after
+        d = c.post("/api/overnight-queue", body)
+        if not d.get("queue_id"):
+            raise CmdrError(EXIT_UNREACHABLE, "server response had no queue_id")
+        return d, str(d["queue_id"])
+    if a.action == "status":
+        d = c.get(f"/api/overnight-queue/{qid()}")
+        return d, _fmt_queue(d)
+    if a.action == "stop":
+        d = c.post(f"/api/overnight-queue/{qid()}/stop")
+        return d, f"stop requested: {a.queue_id} ({d.get('state', 'stopped')})"
+    text = c.get(f"/api/overnight-queue/{qid()}/report", raw=True)
+    return {"queue_id": a.queue_id, "report": text}, text.rstrip("\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cmdr", description="Commander CLI")
     p.add_argument("--url", help=f"Commander base URL (env COMMANDER_URL, default {DEFAULT_URL})")
@@ -501,13 +533,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--preview", action="store_true"); s.add_argument("--signoff", action="store_true")
     s = sub.add_parser("bulk", parents=[common]); s.add_argument("source", metavar="file|-")
     s = sub.add_parser("create-sprint", parents=[common]); s.add_argument("--tickets", metavar="N,N")
+    s = sub.add_parser("overnight", parents=[common])
+    s.add_argument("action", choices=("start", "status", "stop", "report"))
+    s.add_argument("queue_id", nargs="?")
+    s.add_argument("--sprints", default="all_ready", help="'all_ready' or comma-separated labels")
+    s.add_argument("--signoff", action="store_true"); s.add_argument("--stop-after", metavar="HH:MM")
+    s.add_argument("--max-child-retries", type=int, default=2, metavar="N")
     return p
 
 
 COMMANDS = {"version": cmd_version, "status": cmd_status, "board": cmd_board, "runs": cmd_runs,
             "run": cmd_run, "log": cmd_log, "usage": cmd_usage, "ready": cmd_ready,
             "dispatch": cmd_dispatch, "stop": cmd_stop, "retry": cmd_retry, "finish": cmd_finish,
-            "bulk": cmd_bulk, "create-sprint": cmd_create_sprint}
+            "bulk": cmd_bulk, "create-sprint": cmd_create_sprint, "overnight": cmd_overnight}
 
 
 def _emit(data, text, as_json: bool) -> None:
@@ -524,6 +562,8 @@ def main(argv=None, env=None, out=None) -> int:
     cfg["verbose"] = bool(getattr(args, "verbose", False))
     client = Client(cfg)
     try:
+        if args.cmd == "overnight" and args.action != "start" and not args.queue_id:
+            raise CmdrError(EXIT_BAD_INPUT, f"overnight {args.action} requires a queue id")
         if args.cmd == "usage" and args.window not in WINDOWS:
             raise CmdrError(EXIT_BAD_INPUT, f"invalid window '{args.window}'; must be one of {', '.join(WINDOWS)}")
         if args.cmd == "status" and args.watch is not None:

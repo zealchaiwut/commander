@@ -42,7 +42,7 @@ test("ac4 sidebar dot class and aria-label from status", () => {
   assert.match(out.idle, /ss-dot-idle[^>]*aria-label="Alpha: idle"/);
 });
 
-const card = (project, env, extra = {}) => ({ project, env, branch: "x", git_sha: "abcdef1234567", port: 1, commits_behind: 0, ...extra });
+const card = (project, env, extra = {}) => ({ project, env, branch: "x", git_sha: "abcdef1234567", port: 1, commits_behind: 0, host: "local", ...extra });
 
 test("ac5 no request for project not in registry", async () => {
   const host = { innerHTML: "", style: {} };

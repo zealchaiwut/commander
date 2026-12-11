@@ -2025,6 +2025,8 @@ Replace the existing draft (${data.existing_label})?`
   ]);
   var _HIST_INBOX_STATES = _HIST_ACTION_STATES;
   function _histNeedsActionCount() {
+    if ((_histLedgerData || []).some((s) => s && s.display_state))
+      return _histBadgeCounts(_histLedgerData).failed;
     return (_histLedgerData || []).reduce(
       (acc, s) => acc + (_HIST_ACTION_STATES.has(s && s.lifecycle_state) ? 1 : 0),
       0
@@ -2037,7 +2039,6 @@ Replace the existing draft (${data.existing_label})?`
   var _histLoadingMore = false;
   var _histLoadMoreFailed = false;
   var _histExpanded = /* @__PURE__ */ new Set();
-  var _histDidAutoExpand = false;
   var _histFoldSize = 10;
   var _histFoldExpanded = /* @__PURE__ */ new Set();
   var _histLedgerCacheRepo = "";
@@ -2479,53 +2480,6 @@ Replace the existing draft (${data.existing_label})?`
     <div class="split-bar">${segs}</div>
     <div class="split-legend">${legend}</div>
   </div>`;
-  }
-  function _histShouldAutoExpand(s) {
-    if (!s || !s.label)
-      return false;
-    const st = (s.lifecycle_state || "").toLowerCase();
-    if (_histIsLocked(st))
-      return false;
-    return st === "needs_rework" || st === "failed" || st === "ready_to_merge" || st === "running" || st === "draft" || st === "planned" || st === "partial_finished";
-  }
-  var _histCollapseDefaultsApplied = /* @__PURE__ */ new Set();
-  function _histAutoExpandRecent(groups) {
-    const _expand = (s) => {
-      if (!_histShouldAutoExpand(s))
-        return;
-      _histExpanded.add(s.label);
-      _histLoadRunStats(s.label);
-    };
-    for (let i = 0; i < groups.length; i++) {
-      const g = groups[i];
-      const children = g.children || [];
-      const baseLbl = g.baseLabel || g.baseSprint && g.baseSprint.label || "";
-      if (children.length && baseLbl && !_histCollapseDefaultsApplied.has(baseLbl)) {
-        _histCollapseDefaultsApplied.add(baseLbl);
-        const parentSt = (g.baseSprint && g.baseSprint.lifecycle_state || "").toLowerCase();
-        const anyChildOpen = children.some((c) => {
-          const cst = (c.lifecycle_state || "").toLowerCase();
-          return cst !== "completed" && cst !== "deleted";
-        });
-        if (g.baseSprint && parentSt === "completed" && !anyChildOpen) {
-          _histExpanded.delete(g.baseSprint.label);
-        }
-      }
-      if (i >= _histFoldSize)
-        continue;
-      if (children.length) {
-        if (g.baseSprint && (_histShouldAutoExpand(g.baseSprint) || _histIssuesForDisplay(g.baseSprint, g).length)) {
-          _expand(g.baseSprint);
-        }
-        for (const c of children) {
-          if (_histShouldAutoExpand(c) || _histIssuesForDisplay(c, g).length) {
-            _expand(c);
-          }
-        }
-      } else {
-        _expand(g.baseSprint);
-      }
-    }
   }
   function _histMergeGanttTickets(s, stats) {
     const byNum = /* @__PURE__ */ new Map();
@@ -3065,11 +3019,15 @@ Replace the existing draft (${data.existing_label})?`
     const display = sprintLabelDisplay(s.label);
     const fromLine = !isLineageParent && _histIsChild(s.label) ? _histParentFromLabel(s.label) : "";
     const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
-    const recoveryBtn = _histRecoveryBtnHtml(s);
-    const deleteBtn = _histDeleteBtnHtml(s);
     const secondaryLinks = _histSecondaryLinksHtml(s);
-    const bulkBtn = opts.bulkCompleteBtn || "";
-    const headRight = `<span class="hist-child-head-right">${secondaryLinks}${recoveryBtn}${deleteBtn}${bulkBtn}</span>`;
+    const primaryBtn = _histPrimaryBtnHtml(s);
+    const menu = _histMenuHtml(
+      s,
+      opts.bulkCompleteBtn,
+      _histRecoveryBtnHtml(s, { menu: true }),
+      _histDeleteBtnHtml(s, { menu: true })
+    );
+    const headRight = `<span class="hist-child-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-child-body">
@@ -3196,7 +3154,7 @@ Replace the existing draft (${data.existing_label})?`
     }
     _histRenderLedger(_histLedgerData);
   }
-  function _histRecoveryBtnHtml(s) {
+  function _histRecoveryBtnHtml(s, opts) {
     if (_histIsLocked(s.lifecycle_state))
       return "";
     const state = (s.lifecycle_state || "").toLowerCase();
@@ -3205,6 +3163,8 @@ Replace the existing draft (${data.existing_label})?`
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">
       <i class="ti ti-git-compare"></i> Reconcile</button>`;
+    if (opts && opts.menu)
+      return state === "running" ? "" : reconcileBtn;
     if (_histSprintFailed(s) || state === "needs_rework" || state === "failed" || state === "cancelled") {
       return reconcileBtn;
     }
@@ -3225,7 +3185,7 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     return reconcileBtn;
   }
-  function _histDeleteBtnHtml(s) {
+  function _histDeleteBtnHtml(s, opts) {
     if (_histIsLocked(s.lifecycle_state))
       return "";
     const state = (s.lifecycle_state || "").toLowerCase();
@@ -3240,6 +3200,11 @@ Replace the existing draft (${data.existing_label})?`
     if (!actionable.has(state))
       return "";
     const lbl = escHtml(s.label || "");
+    if (opts && opts.menu) {
+      return `<button type="button" class="hist-head-btn hist-head-btn--delete"
+    onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
+    title="Delete sprint"><i class="ti ti-trash"></i> Delete</button>`;
+    }
     return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon"
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i></button>`;
@@ -3267,6 +3232,63 @@ Replace the existing draft (${data.existing_label})?`
     <i class="ti ti-list-details"></i> Logs</a>`;
     return html;
   }
+  var _histActionErr = {};
+  function _histPrimaryAction(s) {
+    const lbl = escHtml(s && s.label || "");
+    switch (_histDS(s)) {
+      case "needs_signoff":
+        return { text: "Sign off", icon: "ti-circle-check", onclick: `smgmtFinishSprint('${lbl}')` };
+      case "ready_to_merge":
+        return { text: "Finish to develop", icon: "ti-git-merge", onclick: `smgmtFinishSprint('${lbl}')` };
+      case "failed":
+      case "partial":
+        return { text: "Retry failed", icon: "ti-refresh", onclick: `_histRetryFailed('${lbl}')` };
+      case "running":
+        return { text: "View run", icon: "ti-player-play", onclick: "_smgmtShowSubView('running')" };
+      default:
+        return null;
+    }
+  }
+  function _histPrimaryBtnHtml(s) {
+    const a = _histPrimaryAction(s);
+    if (!a)
+      return "";
+    return `<button type="button" class="hist-head-btn hist-primary-btn" data-ref="history.primary-action"
+    onclick="event.stopPropagation();${a.onclick}"><i class="ti ${a.icon}"></i> ${a.text}</button>`;
+  }
+  function _histMenuHtml(s, bulkBtn, recoveryBtn, deleteBtn) {
+    const items = [recoveryBtn, bulkBtn || "", deleteBtn].join("");
+    if (!items.trim())
+      return "";
+    return `<details class="hist-menu" data-ref="history.card-menu" onclick="event.stopPropagation()">
+    <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
+    <div class="hist-menu-pop">${items}</div>
+  </details>`;
+  }
+  async function _histRetryFailed(label) {
+    const s = (_histLedgerData || []).find((x) => x.label === label) || { label };
+    delete _histActionErr[label];
+    try {
+      const resp = await fetch(`/api/sprints/${encodeURIComponent(label)}/rerun`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: _histRepo(s) || _cachedFullRepo[_slug] || null })
+      });
+      if (!resp.ok)
+        throw new Error("Retry failed (" + resp.status + ")");
+      _histResetLedgerCache();
+      const repo = _cachedFullRepo[_slug];
+      if (repo)
+        await _histLoadLedger2(repo, { force: true });
+    } catch (e) {
+      _histActionErr[label] = e && e.message || "Retry failed";
+      _histRenderLedger(_histLedgerData);
+    }
+  }
+  function _histActionErrHtml(s) {
+    const m = _histActionErr[s.label];
+    return m ? `<div class="hist-act-err" role="alert">${escHtml(m)}</div>` : "";
+  }
   function _histCardHtml(s, opts) {
     opts = opts || {};
     const locked = _histIsLocked(s.lifecycle_state);
@@ -3291,11 +3313,15 @@ Replace the existing draft (${data.existing_label})?`
     const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
     const lbl = escHtml(s.label || "");
     const headStatsHtml = _histHeadStatsHtml(s);
-    const recoveryBtn = _histRecoveryBtnHtml(s);
-    const bulkBtn = opts.bulkCompleteBtn || "";
-    const deleteBtn = _histDeleteBtnHtml(s);
     const secondaryLinks = _histSecondaryLinksHtml(s);
-    const headRight = secondaryLinks || deleteBtn || bulkBtn || recoveryBtn ? `<span class="hist-card-head-right">${secondaryLinks}${recoveryBtn}${deleteBtn}${bulkBtn}</span>` : "";
+    const primaryBtn = _histPrimaryBtnHtml(s);
+    const menu = _histMenuHtml(
+      s,
+      opts.bulkCompleteBtn,
+      _histRecoveryBtnHtml(s, { menu: true }),
+      _histDeleteBtnHtml(s, { menu: true })
+    );
+    const headRight = `<span class="hist-card-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-card-body">
@@ -3315,6 +3341,7 @@ Replace the existing draft (${data.existing_label})?`
       </div>
       ${headRight}
     </div>
+    ${_histActionErrHtml(s)}
     ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
@@ -3481,77 +3508,6 @@ Replace the existing draft (${data.existing_label})?`
       dataRef: "history.sprint-card"
     }) : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
   }
-  function _histTicketsDone(s) {
-    const issues = Array.isArray(s.issues) ? s.issues : [];
-    return issues.filter((i) => (i.state || "").toLowerCase() === "merged").length;
-  }
-  function _histPartitionGroups(groups, foldSize) {
-    foldSize = Math.max(1, foldSize | 0);
-    const recent = groups.slice(0, foldSize);
-    const older = groups.slice(foldSize);
-    const folds = [];
-    for (let i = 0; i < older.length; i += foldSize) {
-      const chunk = older.slice(i, i + foldSize);
-      const nums = chunk.map((g) => _histLabelParts(g.baseLabel).baseNum).filter((n) => n > 0);
-      folds.push({
-        id: "fold-" + i,
-        groups: chunk,
-        sprints: chunk.flatMap(_histGroupMembers),
-        from: nums.length ? Math.min(...nums) : null,
-        to: nums.length ? Math.max(...nums) : null
-      });
-    }
-    return { recent, folds };
-  }
-  function _histFoldAgg(group) {
-    let done = 0, failed = 0, accSum = 0, accN = 0;
-    group.forEach((s) => {
-      done += _histTicketsDone(s);
-      const _fst = (s.lifecycle_state || "").toLowerCase();
-      if (_fst === "needs_rework" || _fst === "failed")
-        failed += 1;
-      const acc = s.estimate_accuracy;
-      if (acc != null && !isNaN(acc)) {
-        accSum += Number(acc);
-        accN += 1;
-      }
-    });
-    return {
-      done,
-      failed,
-      avgAcc: accN ? accSum / accN : null,
-      count: group.length
-    };
-  }
-  function _histFoldAggHtml(group) {
-    const a = _histFoldAgg(group);
-    const acc = a.avgAcc != null ? Number(a.avgAcc).toFixed(2) + "\xD7" : "\u2014";
-    return `<div class="fold-agg">
-    <span class="fold-stat"><i class="ti ti-checks"></i> ${a.done} done</span>
-    <span class="fold-stat"><i class="ti ti-gauge"></i> ${escHtml(acc)} avg est</span>
-    <span class="fold-stat fold-stat--fail"><i class="ti ti-alert-triangle"></i> ${a.failed} failed</span>
-  </div>`;
-  }
-  function _histFoldHtml(fold) {
-    const open = _histFoldExpanded.has(fold.id);
-    const chev = open ? "ti-chevron-down" : "ti-chevron-right";
-    const range = fold.from != null && fold.to != null ? fold.from === fold.to ? "Sprint " + fold.from : "Sprints " + fold.from + "\u2013" + fold.to : "Sprints \xB7 " + fold.sprints.length;
-    const fid = escHtml(fold.id);
-    const nums = (fold.groups || []).map((g) => _histLabelParts(g.baseLabel).baseNum).filter((n) => n > 0);
-    const chips = !open && nums.length ? `<div class="fold-chip-row" onclick="event.stopPropagation();_histToggleFold('${fid}')">` + nums.map((n) => `<span class="fold-num-chip">${n}</span>`).join("") + "</div>" : "";
-    const body = open ? `<div class="fold-body">${(fold.groups || []).map(_histGroupHtml).join("")}</div>` : "";
-    return `<div class="fold ${open ? "expanded" : ""}" data-fold="${fid}">
-    <div class="fold-head" onclick="_histToggleFold('${fid}')">
-      <i class="ti ${chev} fold-chev"></i>
-      <span class="fold-title">${open ? escHtml(range) : "Older sprints"}</span>
-      ${open ? `<span class="fold-count">${fold.sprints.length} sprints</span>` : ""}
-      ${chips}
-      <span class="fold-spacer"></span>
-      ${_histFoldAggHtml(fold.sprints)}
-    </div>
-    ${body}
-  </div>`;
-  }
   function _histToggleFold(id) {
     if (_histFoldExpanded.has(id))
       _histFoldExpanded.delete(id);
@@ -3559,10 +3515,18 @@ Replace the existing draft (${data.existing_label})?`
       _histFoldExpanded.add(id);
     _histRenderLedger(_histLedgerData);
   }
-  function _histToolbarHtml() {
-    const note = _histShowClosed ? `<span class="hist-toolbar-note"><i class="ti ti-history"></i> Full archive \u2014 older sprint groups collapse into numbered folds; click to expand.</span>` : `<span class="hist-toolbar-note"><i class="ti ti-inbox"></i> Action inbox \u2014 sprints needing Complete, Re-run, or Bulk complete. Lineage groups stay together (e.g. Sprint 98 with 98.1).</span>`;
-    const signOffBtn = `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn" onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox"><i class="ti ti-circle-check"></i> Sign off all ready</button>`;
-    return `<div class="hist-toolbar">${note}${signOffBtn}</div>`;
+  function _histToolbarHtml(legendHtml) {
+    const item = (icon, label, onclick, extra) => `<button type="button" class="hist-menu-item" ${extra || ""} onclick="${onclick}"><i class="ti ${icon}"></i> ${label}</button>`;
+    return `<div class="hist-toolbar"><details class="hist-menu hist-toolbar-menu" data-ref="history.toolbar-menu">
+    <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
+    <div class="hist-menu-pop">
+      ${item("ti-circle-check", "Sign off all ready", "_histBulkSignOff()", 'id="hist-bulk-signoff-btn"')}
+      ${item("ti-refresh", "Refresh all", "_histForceRefresh()", 'id="hist-refresh-btn"')}
+      ${item("ti-download", "Export CSV", "_histCsvExport()")}
+      ${item("ti-upload", "Import CSV", "document.getElementById('hist-csv-file').click()")}
+      ${legendHtml || ""}
+    </div>
+  </details></div>`;
   }
   async function _histScanStale2() {
     const repo = _cachedFullRepo[_slug];
@@ -3679,6 +3643,7 @@ Replace the existing draft (${data.existing_label})?`
     ["partial", "Partial"],
     ["ready", "Ready to merge"],
     ["uat", "Waiting UAT"],
+    ["signoff", "Needs sign off"],
     ["done", "Done"]
   ];
   function _histSprintMatchesStatus(s, key) {
@@ -3692,7 +3657,7 @@ Replace the existing draft (${data.existing_label})?`
         return ds === "partial";
       if (key === "ready")
         return ds === "ready_to_merge";
-      if (key === "uat")
+      if (key === "uat" || key === "signoff")
         return ds === "needs_signoff";
       if (key === "done")
         return ds === "completed";
@@ -3706,7 +3671,7 @@ Replace the existing draft (${data.existing_label})?`
       return st === "partial_finished";
     if (key === "ready")
       return st === "ready_to_merge";
-    if (key === "uat")
+    if (key === "uat" || key === "signoff")
       return st === "waiting_uat" || st === "uat";
     if (key === "done")
       return st === "completed" || st === "finished";
@@ -3756,7 +3721,7 @@ Replace the existing draft (${data.existing_label})?`
     _histRenderLedger(_histLedgerData);
   }
   function _histTidyHtml(sprints) {
-    const items = sprints.map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
+    const items = sprints.filter((s) => s.display_state !== "deleted").map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
     const total = items.reduce((a, x) => a + x.n, 0);
     if (!total)
       return "";
@@ -3766,9 +3731,116 @@ Replace the existing draft (${data.existing_label})?`
         (c) => !c.ok && c.name === "stale_labels"
       ) ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>` : "";
       const clean = (_histStaleBySprint[s.label] || {}).count ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>` : "";
-      return `<li>${escHtml(sprintLabelDisplay(s.label || ""))} \u2014 ${n} to tidy${clear}${clean}</li>`;
+      return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a> \u2014 ${n} to tidy${clear}${clean}</li>`;
     }).join("")}</ul>` : "";
     return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">\u26A0 ${total} to tidy</button>${list}</div>`;
+  }
+  var _HIST_NEEDS_ORDER = ["running", "ready_to_merge", "needs_signoff", "partial", "failed"];
+  var _HIST_DONE_VISIBLE = 10;
+  var _histShowOlder = false;
+  var _HIST_LIFECYCLE_TO_DISPLAY = {
+    running: "running",
+    draft: "running",
+    planned: "running",
+    ready_to_merge: "ready_to_merge",
+    waiting_uat: "needs_signoff",
+    uat: "needs_signoff",
+    failed: "failed",
+    needs_rework: "failed",
+    cancelled: "failed",
+    partial_finished: "partial",
+    completed: "completed",
+    finished: "completed",
+    deleted: "deleted"
+  };
+  function _histDS(s) {
+    if (!s)
+      return "";
+    return s.display_state || _HIST_LIFECYCLE_TO_DISPLAY[(s.lifecycle_state || "").toLowerCase()] || "";
+  }
+  function _histIsNeedsYou(s) {
+    return _HIST_NEEDS_ORDER.includes(_histDS(s));
+  }
+  function _histBadgeCounts(sprints) {
+    const rows = sprints || _histLedgerData || [];
+    let failed = 0;
+    let signoff = 0;
+    for (const s of rows) {
+      if (s && s.display_state === "failed")
+        failed += 1;
+      else if (s && s.display_state === "needs_signoff")
+        signoff += 1;
+    }
+    return { failed, signoff };
+  }
+  function _histIsLineage(g) {
+    return !!(g.baseSprint && (g.children || []).length);
+  }
+  function _histGroupRank(g) {
+    const ranks = _histGroupMembers(g).filter(_histIsNeedsYou).map((s) => _HIST_NEEDS_ORDER.indexOf(_histDS(s)));
+    return ranks.length ? Math.min(...ranks) : 99;
+  }
+  function _histNeedsYouHtml(groups) {
+    const needs = groups.filter((g) => _histGroupMembers(g).some(_histIsNeedsYou)).sort((a, b) => {
+      const d = _histGroupRank(a) - _histGroupRank(b);
+      return d || _histLabelParts(b.baseLabel).baseNum - _histLabelParts(a.baseLabel).baseNum;
+    });
+    if (!needs.length)
+      return "";
+    const cards = needs.map((g) => {
+      if (_histIsLineage(g) || !g.baseSprint)
+        return _histGroupHtml(g);
+      return _histCardHtml(g.baseSprint, {
+        bulkCompleteBtn: _histBulkCompleteBtnHtml(g)
+      });
+    }).join("");
+    return `<section class="hist-needs" data-ref="history.needs-you">
+    <h3 class="hist-section-title">Needs you <span class="hist-section-count">${needs.length}</span></h3>
+    ${cards}
+  </section>`;
+  }
+  function _histDoneRowHtml(s) {
+    const lbl = escHtml(s.label || "");
+    if (_histExpanded.has(s.label))
+      return _histCardHtml(s);
+    const date = s.merged_at || s.completed_at || s.ended_at || "";
+    const parts = [
+      escHtml(
+        (_histDS(s) === "deleted" ? "deleted" : "merged") + (date ? " " + String(date).slice(0, 10) : "")
+      )
+    ];
+    if (s.duration != null || s.estimate_accuracy != null) {
+      const dur = s.duration != null ? _histFmtSecs(s.duration) : "";
+      const acc = s.estimate_accuracy != null && !isNaN(s.estimate_accuracy) ? Number(s.estimate_accuracy).toFixed(2) + "\xD7 est" : "";
+      parts.push(escHtml([dur, acc].filter(Boolean).join(" \xB7 ")));
+    }
+    const pr = _histPrUrl(s);
+    const prLink = pr ? `<a class="hist-done-pr" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PR #${s.pr_number}</a>` : "";
+    return `<div class="hist-done-row" data-ref="history.sprint-card" data-kind="done-row" data-label="${lbl}" role="button" tabindex="0"
+    aria-expanded="false" onclick="_histToggleCard('${lbl}')"
+    onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_histToggleCard('${lbl}')}">
+    <i class="ti ti-chevron-right hist-chev"></i>
+    <span class="hist-done-title">${escHtml(typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "")}</span>
+    <span class="hist-done-meta">${parts.join(" \xB7 ")}</span>${prLink}
+  </div>`;
+  }
+  function _histDoneHtml(groups) {
+    const done = groups.filter((g) => !_histGroupMembers(g).some(_histIsNeedsYou)).sort(
+      (a, b) => _histLabelParts(b.baseLabel).baseNum - _histLabelParts(a.baseLabel).baseNum
+    );
+    if (!done.length)
+      return "";
+    const shown = _histShowOlder ? done : done.slice(0, _HIST_DONE_VISIBLE);
+    const older = done.length - shown.length;
+    const link = older > 0 ? `<button type="button" class="hist-show-older" data-ref="history.show-older" onclick="_histToggleOlder()">Show ${older} older sprint${older !== 1 ? "s" : ""}</button>` : _histShowOlder && done.length > _HIST_DONE_VISIBLE ? `<button type="button" class="hist-show-older" onclick="_histToggleOlder()">Show fewer</button>` : "";
+    const rows = shown.map(
+      (g) => _histIsLineage(g) || !g.baseSprint ? _histGroupHtml(g) : _histDoneRowHtml(g.baseSprint)
+    ).join("");
+    return `<section class="hist-done" data-ref="history.done">${rows}${link}</section>`;
+  }
+  function _histToggleOlder() {
+    _histShowOlder = !_histShowOlder;
+    _histRenderLedger(_histLedgerData);
   }
   function _histRenderLedger(sprints) {
     const el = document.getElementById("hist-ledger");
@@ -3783,10 +3855,11 @@ Replace the existing draft (${data.existing_label})?`
       return;
     }
     _histRenderFilters(sprints);
-    let groups = _histGroupSprints(sprints);
-    if (!_histShowClosed)
-      groups = groups.filter(_histGroupHasActionable);
-    groups = _histFilterGroups(groups, _histStatusFilter, _histSearchText);
+    const groups = _histFilterGroups(
+      _histGroupSprints(sprints),
+      _histStatusFilter,
+      _histSearchText
+    );
     if (!groups.length) {
       el.innerHTML = _histTidyHtml(sprints) + `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
@@ -3794,18 +3867,8 @@ Replace the existing draft (${data.existing_label})?`
       </div>`;
       return;
     }
-    if (!_histDidAutoExpand && groups.length) {
-      _histAutoExpandRecent(groups);
-      _histDidAutoExpand = true;
-    }
-    let bodyHtml;
-    if (!_histShowClosed) {
-      bodyHtml = groups.map(_histGroupHtml).join("");
-    } else {
-      const { recent, folds } = _histPartitionGroups(groups, _histFoldSize);
-      bodyHtml = recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
-    }
-    el.innerHTML = _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml + _histLoadMoreHtml();
+    const bodyHtml = _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
+    el.innerHTML = _histTidyHtml(sprints) + _histToolbarHtml(_histLegendHtml()) + bodyHtml + _histLoadMoreHtml();
   }
   function _histPrefetchLedger(repo) {
     if (!repo)
@@ -8259,6 +8322,9 @@ ${listing}`
   globalThis._histForceRefresh = _histForceRefresh;
   globalThis._histSetTtlMin = _histSetTtlMin;
   globalThis._histBulkSignOff = _histBulkSignOff;
+  globalThis._histRetryFailed = _histRetryFailed;
+  globalThis._histToggleOlder = _histToggleOlder;
+  globalThis._histBadgeCounts = _histBadgeCounts;
   globalThis._histClearStaleLabels = _histClearStaleLabels;
   globalThis._histIsLoading = _histIsLoading;
   globalThis._sHealthBuildHtml = _sHealthBuildHtml;

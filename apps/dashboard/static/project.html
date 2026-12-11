@@ -9824,16 +9824,7 @@
               <input type="search" id="hist-search-input" class="hist-search" data-ref="history.search"
                      placeholder="Search sprint or #ticket…" oninput="_histSearchChange(this.value)"></label>
           </div>
-          <div class="hist-csv-toolbar">
-            <button type="button" class="btn-ghost" id="hist-refresh-btn" onclick="_histForceRefresh()" title="Reload sprint history now (clears cache)">
-              <i class="ti ti-refresh"></i> Refresh all</button>
-            <span style="flex:1"></span>
-            <button type="button" class="btn-ghost" onclick="_histCsvExport()" title="Download this project's sprints table as CSV">
-              <i class="ti ti-download"></i> Export CSV</button>
-            <button type="button" class="btn-ghost" onclick="document.getElementById('hist-csv-file').click()" title="Load a sprints CSV into this project">
-              <i class="ti ti-upload"></i> Import CSV</button>
-            <input type="file" id="hist-csv-file" accept=".csv,text/csv" hidden onchange="_histCsvImportPicked(event)">
-          </div>
+          <input type="file" id="hist-csv-file" accept=".csv,text/csv" hidden onchange="_histCsvImportPicked(event)">
           <!-- Failed-ticket list (issue #2493): the old Failures tab, now a History filter -->
           <div class="hist-failed-wrap" id="hist-failed-wrap" hidden>
           <div class="fbox-header">
@@ -9881,6 +9872,29 @@
             </div>
           </div>
         </div>
+        <style>
+          .subtab-badge.needs-action:has(.subtab-badge-part) { background: none; border: 0; padding: 0; gap: 4px; display: inline-flex; }
+          .subtab-badge-part { border-radius: 9px; padding: 0 6px; font-size: 10.5px; font-weight: 700; }
+          .subtab-badge-part.fail { background: var(--red-bg, #FEE2E2); color: var(--red, #991B1B); }
+          .subtab-badge-part.signoff { background: var(--amber-bg, #FEF3C7); color: var(--amber, #92400E); }
+          .hist-section-title { font-size: 13px; font-weight: 700; margin: 4px 0 8px; }
+          .hist-section-count { font-weight: 600; color: var(--text-muted); margin-left: 4px; }
+          .hist-needs { margin-bottom: 12px; }
+          .hist-primary-btn { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); font-weight: 600; }
+          .hist-menu { position: relative; display: inline-block; }
+          .hist-menu > summary { list-style: none; cursor: pointer; }
+          .hist-menu > summary::-webkit-details-marker { display: none; }
+          .hist-menu-pop { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 190px; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+          .hist-menu-pop .hist-head-btn, .hist-menu-item { justify-content: flex-start; text-align: left; width: 100%; background: none; border: 0; padding: 6px 8px; font: inherit; font-size: 12px; cursor: pointer; border-radius: 5px; color: var(--text); }
+          .hist-menu-pop .hist-head-btn:hover, .hist-menu-item:hover { background: var(--surface-2); }
+          .hist-toolbar { display: flex; justify-content: flex-end; margin: 0 0 6px; }
+          .hist-done-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12.5px; cursor: pointer; }
+          .hist-done-row:hover { background: var(--surface-2); }
+          .hist-done-title { font-weight: 600; }
+          .hist-done-meta { color: var(--text-muted); flex: 1; }
+          .hist-show-older { background: none; border: 0; color: var(--blue); cursor: pointer; padding: 8px 10px; font-size: 12.5px; }
+          .hist-act-err { color: var(--red); font-size: 12px; padding: 4px 10px; }
+        </style>
         <style>
           .hist-csv-toolbar { display: flex; gap: 8px; justify-content: flex-end; margin: 0 0 8px; }
           .hist-csv-modal-backdrop {
@@ -12919,10 +12933,21 @@ function _smgmtUpdateSubnav() {
     // failure to investigate). Completed/deleted/running carry no action, so a
     // history of all-completed sprints shows no badge at all.
     const n = _histNeedsActionCount();
-    // AC2 (#2062): while the ledger fetch is pending, avoid zeroing the badge
-    // from stale/cleared data — keep the previous count visible.
     const loading = typeof globalThis._histIsLoading === 'function' && globalThis._histIsLoading();
-    if (!loading || n > 0) {
+    const rows = globalThis._histLedgerData || [];
+    if (rows.some(s => s && s.display_state)) {
+      // #2837: red "N failed" + amber "N to sign off", sprint counts, hidden at zero.
+      const c = _histBadgeCounts(rows);
+      if (!loading || c.failed || c.signoff) {
+        badge.innerHTML =
+          (c.failed ? '<span class="subtab-badge-part fail">' + c.failed + ' failed</span>' : '') +
+          (c.signoff ? '<span class="subtab-badge-part signoff">' + c.signoff + ' to sign off</span>' : '');
+        badge.hidden = !c.failed && !c.signoff;
+        badge.setAttribute('aria-label', badge.textContent);
+        const side = document.querySelector('[data-ref="shell.sidebar.attention-badge"]');
+        if (side) { side.textContent = badge.textContent; side.hidden = badge.hidden; }
+      }
+    } else if (!loading || n > 0) {
       badge.textContent = String(n);
       badge.hidden = n === 0;
     }

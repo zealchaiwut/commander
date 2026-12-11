@@ -29,7 +29,7 @@ import {
   _histToggleCard, _histToggleGroup, _histToggleFold, _histFocusLabel, _histStateChip,
   _histRenderLedger, _histToggleAgentTime, _histToggleMetrics, _histClearStaleLabels,
   _histResetLedgerCache, _histToggleShowClosed, _histLoadMore, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
-  _histBulkSignOff, _histIsLoading,
+  _histBulkSignOff, _histIsLoading, _histRetryFailed, _histToggleOlder, _histBadgeCounts,
 } from './history.js';
 
 import {
@@ -231,6 +231,9 @@ globalThis._histToggleTidy = _histToggleTidy;
 globalThis._histForceRefresh = _histForceRefresh;
 globalThis._histSetTtlMin = _histSetTtlMin;
 globalThis._histBulkSignOff = _histBulkSignOff;
+globalThis._histRetryFailed = _histRetryFailed;
+globalThis._histToggleOlder = _histToggleOlder;
+globalThis._histBadgeCounts = _histBadgeCounts;
 globalThis._histClearStaleLabels = _histClearStaleLabels;
 globalThis._histIsLoading = _histIsLoading;
 

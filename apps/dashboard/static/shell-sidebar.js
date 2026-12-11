@@ -34,6 +34,8 @@
   function renderSidebar(data, pathname) {
     var projects = (data && data.projects) || [];
     var count = (data && data.attention_count) || 0;
+    var failedN = (data && data.sprints_failed) || 0;
+    var signoffN = (data && data.sprints_to_sign_off) || 0;
     var slug = currentSlug(pathname);
     var onSettings = isSettingsPath(pathname);
     var onOverview = pathname === "/" || pathname === "/home";
@@ -42,9 +44,13 @@
     h += '<div class="ss-brand" data-ref="shell.sidebar.brand"><b>Commander</b></div>';
     h += '<a class="ss-item' + (onOverview ? " ss-on" : "") + '" href="/" data-ref="shell.sidebar.overview"' +
       (onOverview ? ' aria-current="page"' : "") + ">Overview" +
-      (count > 0
-        ? '<span class="ss-badge" data-ref="shell.sidebar.attention-badge">' + esc(count) + "</span>"
-        : "") + "</a>";
+      (failedN > 0 || signoffN > 0
+        ? '<span class="ss-badge" data-ref="shell.sidebar.attention-badge">' +
+          (failedN > 0 ? esc(failedN) + " failed" : "") + (failedN > 0 && signoffN > 0 ? " · " : "") +
+          (signoffN > 0 ? esc(signoffN) + " to sign off" : "") + "</span>"
+        : count > 0
+          ? '<span class="ss-badge" data-ref="shell.sidebar.attention-badge">' + esc(count) + "</span>"
+          : "") + "</a>";
     h += '<div class="ss-hdr">PROJECTS</div>';
     h += '<div class="ss-projects" data-ref="shell.sidebar.projects">';
     projects.forEach(function (p) {

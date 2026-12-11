@@ -2,10 +2,11 @@
 
 ## Sprint 1035
 
-Docs-only pass. **Switch docs and skills to the cmdr CLI (#2708):** new `docs/cmdr.md` documents every `cmdr` command with its flags, an example and its exit codes (including `board` and `stop`), and the `commander-*` skills and sprint docs now drive Commander through `cmdr` instead of raw HTTP endpoints, which stay as a labelled fallback when `cmdr` lacks a command (exit code 6). **Running on ICA quickstart (#2391):** `docs/quickstart.md` gains a "Running on ICA" section. Per-ticket affected tests with a full suite once per sprint (#2707) shipped in the same sprint.
+Docs-only pass. **Switch docs and skills to the cmdr CLI (#2708):** new `docs/cmdr.md` documents every `cmdr` command with its flags, an example and its exit codes (including `board` and `stop`), and the `commander-*` skills and sprint docs now drive Commander through `cmdr` instead of raw HTTP endpoints, which stay as a labelled fallback when `cmdr` lacks a command (exit code 6). **Running on ICA quickstart (#2391):** `docs/quickstart.md` gains a "Running on ICA" section. Per-ticket affected tests with a full suite once per sprint (#2707) shipped in the same sprint. **Fix `crashed` ReferenceError in History rows (#2833):** `_histIssueRowHtml` in `static/src/sprint-board/history.js` referenced an undefined `crashed` variable, which broke History issue rows and the frontend lint; it is now defined.
 
 - [#2708](https://github.com/zealchaiwut/commander/issues/2708) Switch docs and skills to the cmdr CLI — 2026-12-11
 - [#2391](https://github.com/zealchaiwut/commander/issues/2391) Add Running on ICA section to quickstart — 2026-12-11
+- [#2833](https://github.com/zealchaiwut/commander/issues/2833) Fix crashed ReferenceError in History rows — 2026-12-11
 
 ## Sprint 1025
 

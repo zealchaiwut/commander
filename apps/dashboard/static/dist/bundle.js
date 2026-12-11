@@ -2209,6 +2209,9 @@ Replace the existing draft (${data.existing_label})?`
     const sep = base.includes("?") ? "&" : "?";
     return base + sep + "issue=" + encodeURIComponent(String(issueNum)) + "&view=raw";
   }
+  function _histLogDrawerAttrs(s, num, title, reason) {
+    return `data-fd-log="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title))}" data-fd-reason="${escHtml(String(reason))}"`;
+  }
   function _histFailedIssueMeta(ft, s) {
     const issues = Array.isArray(s.issues) ? s.issues : [];
     const hit = issues.find((i) => String(i.ticket_id) === String(ft.ticket_id));
@@ -2929,7 +2932,7 @@ Replace the existing draft (${data.existing_label})?`
     if (fixN)
       dur += ` \xB7 ${fixN} fix`;
     const reason = crashed && iss.failure_reason ? `<span class="hist-irow-reason">${escHtml(String(iss.failure_reason))}</span>` : "";
-    const logHtml = crashed && num != null ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>` : "";
+    const logHtml = crashed && num != null ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" ${_histLogDrawerAttrs(s, num, titleText, iss.failure_reason || "")} onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>` : "";
     return `<div class="hist-irow${crashed ? " hist-irow--failed" : ""}${clickable ? " hist-irow-link" : ""}"${clickable}>
     ${icon}
     <span class="hist-irow-main">
@@ -3081,7 +3084,7 @@ Replace the existing draft (${data.existing_label})?`
           ${titleHtml}${accentHtml}
         </span>
         ${timeHtml}
-        <a class="wl-log" href="${logHref}" onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>
+        <a class="wl-log" href="${logHref}" ${_histLogDrawerAttrs(s, ft.ticket_id, "", "")} onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>
       </div>`;
       }).join("");
       const summary = !failed.length && sprintReason ? `<div class="wl-item"><span class="wl-reason-accent">${escHtml(String(sprintReason))}</span></div>` : "";
@@ -8365,6 +8368,43 @@ ${listing}`
       return { name, state: o.ok ? "ok" : "failed", duration: o.duration_s };
     });
   }
+  var KNOWN_CATEGORIES = [
+    "coder-no-test-edits",
+    "tests_failed",
+    "design_docs_missing",
+    "baseline_regression",
+    "merge_conflict",
+    "timeout",
+    "lint_failed"
+  ];
+  function parseFailure(reason, log) {
+    const text = `${reason || ""}
+${log || ""}`;
+    const chips = [];
+    const add = (c) => {
+      if (c && !chips.includes(c))
+        chips.push(c);
+    };
+    for (const m of text.matchAll(/\bgate[:= ]+["']?([\w-]+)/gi))
+      add(m[1]);
+    for (const c of KNOWN_CATEGORIES)
+      if (text.includes(c))
+        add(c);
+    const items = [];
+    for (const m of text.matchAll(/(?:FAILED\s+)?((?:[\w./-]+\.py)::[\w:.\[\]-]+)/g)) {
+      if (!items.includes(m[1]))
+        items.push(m[1]);
+    }
+    return { chips, items };
+  }
+  function failedAtStep(steps, chips) {
+    const f = (steps || []).find((s) => s.state === "failed");
+    if (f)
+      return f.name;
+    if ((chips || []).some((c) => /^coder/.test(c)))
+      return "coder";
+    return "tester";
+  }
   async function _errMsg(r) {
     let msg = `HTTP ${r.status}`;
     try {
@@ -8384,12 +8424,18 @@ ${listing}`
   };
   function drawerHtml(st) {
     const sel = st.mode || "tester";
-    const stepsHtml = st.steps ? st.steps.map((s) => {
+    const { chips, items } = parseFailure(st.reason, st.log);
+    const failedAt = failedAtStep(st.steps, chips);
+    const stepsHtml = st.steps ? `<div><div class="fd-h">STEPS</div>${st.steps.map((s) => {
       const icon = s.state === "ok" ? "\u2713" : s.state === "failed" ? "\u2715" : "\xB7";
-      const txt = s.state === "pending" ? "not run" : s.state === "ok" ? "passed" : "failed";
-      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc4(s.name)}</b><span>${_esc4(txt)}${s.duration != null ? " \xB7 " + _esc4(_dur(s.duration)) : ""}</span></div>`;
-    }).join("") : '<div class="fd-empty">No step data available.</div>';
-    const reason = st.reason ? `<div class="fd-reason">${_esc4(st.reason)}</div>` : '<div class="fd-empty">No failure reason recorded.</div>';
+      const txt = s.state === "pending" ? "skipped" : s.state === "ok" ? "done" : "failed";
+      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc4(s.name)}</b><span>${_esc4(txt)}${s.duration != null ? " \xB7 " + _esc4(_dur(s.duration)) : ""}</span><a class="fd-steplog" href="#" data-fd-log="${_esc4(st.issue)}">log</a></div>`;
+    }).join("")}</div>` : '<div class="fd-empty fd-nosteps">No run record was kept for this ticket.</div>';
+    const chipsHtml = chips.length ? `<div class="fd-chips">${chips.map((c) => `<span class="fd-chip">${_esc4(c)}</span>`).join("")}</div>` : "";
+    const itemsHtml = items.length ? `<ul class="fd-items mono">${items.map((i) => `<li>${_esc4(i)}</li>`).join("")}</ul>` : "";
+    const prose = st.reason ? `<details class="fd-agent-output"><summary>Agent output</summary><div class="fd-reason">${_esc4(st.reason)}</div></details>` : "";
+    const reason = chipsHtml || itemsHtml || prose ? `${chipsHtml}${itemsHtml}${prose}` : '<div class="fd-empty">No failure reason recorded.</div>';
+    const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc4(st.issue)}">Open full log</a>`;
     const log = st.log ? `<pre class="fd-log">${_esc4(st.log)}</pre>` : '<div class="fd-empty">No log excerpt available.</div>';
     const target = retryTargetLabel(st.sprint);
     const dis = st.pending ? " disabled" : "";
@@ -8397,14 +8443,14 @@ ${listing}`
     const ok = st.done ? `<div class="fd-ok" role="status">${_esc4(st.done)}</div>` : "";
     const editor = st.editing ? `<div class="fd-spec"><textarea class="fd-spec-text" aria-label="Ticket spec" rows="10"${dis}>${_esc4(st.spec || "")}</textarea><div class="fd-spec-btns"><button type="button" class="btn pri fd-spec-save"${dis}>Save &amp; retry</button><button type="button" class="btn fd-spec-cancel"${dis}>Cancel</button></div></div>` : "";
     return `<aside data-ref="history.failure-drawer" class="fd-drawer" aria-label="Failure details for #${_esc4(st.issue)}">
-  <div class="fd-head"><span class="mono">#${_esc4(st.issue)}</span><span>\xB7 ${_esc4(st.sprint)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
+  <div class="fd-head"><span class="mono">#${_esc4(st.issue)}</span><span>\xB7 ${_esc4(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc4(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
     <h2>${_esc4(st.title || "")}</h2></div>
   <div class="fd-body">
-    <div><div class="fd-h">STEPS</div>${stepsHtml}</div>
-    <div><div class="fd-h">WHY IT FAILED</div>${reason}${log}</div>
+    ${stepsHtml}
+    <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>
     <fieldset data-ref="history.retry-mode" class="fd-mode"><legend class="fd-h">RETRY AS</legend>
-      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b></span></label>
-      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b></span></label>
+      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
+      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
       <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc4(st.note || "")}</textarea>
     </fieldset>
     ${editor}${err}${ok}
@@ -8412,6 +8458,7 @@ ${listing}`
   <div data-ref="history.retry-actions" class="fd-actions">
     <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc4(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
     <div class="fd-row"><button type="button" class="btn fd-edit"${dis}>Edit spec &amp; retry</button><button type="button" class="btn fd-backlog"${dis}>Move to backlog</button></div>
+    <div class="fd-helper">${_esc4(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
   </div>
 </aside>`;
   }
@@ -8452,7 +8499,7 @@ ${listing}`
       throw new Error(await _errMsg(r));
     return r.json();
   }
-  async function openFailureDrawer({ issue, sprint, project, title, reason }, f, doc) {
+  async function openFailureDrawer({ issue, sprint, project, title, reason, showLog }, f, doc) {
     _fetch = f || _fetch || globalThis.fetch.bind(globalThis);
     _doc = doc || _doc || globalThis.document;
     Object.keys(_st).forEach((k) => delete _st[k]);
@@ -8466,14 +8513,15 @@ ${listing}`
       mode: "tester",
       note: "",
       steps: null,
-      log: ""
+      log: "",
+      showLog: !!showLog
     });
     _paint();
     const q = `project=${encodeURIComponent(project)}`;
     const mine = _st.issue;
     const [runs, log] = await Promise.allSettled([
       _json(`/api/sprints/${encodeURIComponent(sprint)}/runs?${q}`),
-      _json(`/api/sprints/${encodeURIComponent(sprint)}/issue/${mine}/log?${q}&tail_lines=40`)
+      _json(`/api/sprints/${encodeURIComponent(sprint)}/issue/${mine}/log?${q}&tail_lines=${showLog ? 500 : 40}`)
     ]);
     if (!_st.open || _st.issue !== mine)
       return;
@@ -8631,6 +8679,29 @@ ${listing}`
       if (t.closest(".fd-spec-cancel")) {
         _st.editing = false;
         return _paint();
+      }
+      const lg = t.closest("[data-fd-log]");
+      if (lg) {
+        if (e.preventDefault)
+          e.preventDefault();
+        if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
+          return void openFailureDrawer({
+            issue: _st.issue,
+            sprint: _st.sprint,
+            project: _st.project,
+            title: _st.title,
+            reason: _st.reason,
+            showLog: true
+          });
+        }
+        return void openFailureDrawer({
+          issue: lg.dataset.fdLog,
+          sprint: lg.dataset.fdSprint,
+          project: lg.dataset.fdProject,
+          title: lg.dataset.fdTitle,
+          reason: lg.dataset.fdReason,
+          showLog: true
+        });
       }
       const row = t.closest("[data-fd-issue]");
       if (row && !t.closest("a")) {

@@ -1374,8 +1374,22 @@ def _resolve_sprint_project(
 
 # ── public API ────────────────────────────────────────────────────────────────
 
+def _label_nums(label: str) -> tuple[int, ...]:
+    m = re.search(r"(\d+(?:\.\d+)*)\s*$", label or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else (-1,)
+
+
+def _label_group_key(rec: dict) -> int:
+    return _label_nums(rec.get("label") or "")[0]
+
+
+def _label_rest_key(rec: dict) -> tuple[int, ...]:
+    return _label_nums(rec.get("label") or "")[1:]
+
+
 def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
-                       project: str | None = None, active_only: bool = False) -> dict:
+                       project: str | None = None, active_only: bool = False,
+                       include_deleted: bool = False) -> dict:
     """Return paginated, enriched sprint-history rows. No GitHub calls (AC5).
 
     ``project`` (owner/repo) scopes the ledger to one project — without it the
@@ -1454,7 +1468,15 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
     if active_only:
         records = _filter_active_records(records)
 
-    records.sort(key=lambda r: r.get("_sort_key") or "", reverse=True)
+    if not include_deleted:
+        records = [r for r in records
+                   if (r.get("lifecycle_state") or "").lower() != "deleted"]
+
+    # Numeric order, newest group first; a child (1024.1) follows its parent
+    # (1024) with children ascending. Timestamps are unreliable (file-only
+    # sprints have none and sank below the page, hiding the newest sprints).
+    records.sort(key=_label_rest_key)
+    records.sort(key=_label_group_key, reverse=True)
     total = len(records)
     window = records[offset:offset + limit] if limit else records[offset:]
 

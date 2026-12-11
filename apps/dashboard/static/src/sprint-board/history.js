@@ -194,6 +194,11 @@ function _histIssueSucceeded(iss, sprint) {
 }
 
 function _histProgressText(s, group) {
+  if (s && s.counts && !group) {
+    const c = s.counts;
+    const moved = c.moved ? ` · ${c.moved} moved` : "";
+    return c.total || c.moved ? `${c.done}/${c.total} done${moved}` : "";
+  }
   const issues = group
     ? _histIssuesForDisplay(s, group)
     : Array.isArray(s.issues)
@@ -692,7 +697,27 @@ export function _histMetricsHtml(s) {
   return `<div class="hist-metrics">${bar}${badges.join("")}</div>`;
 }
 
+// issue #2836: the server derives one honest display_state per sprint; the chip
+// text and colour class read ONLY that field when present.
+const _HIST_DISPLAY_CHIPS = {
+  running: ["running", "RUNNING"],
+  needs_signoff: ["needs_signoff", "NEEDS SIGN-OFF"],
+  ready_to_merge: ["ready_to_merge", "READY TO MERGE"],
+  failed: ["failed", "FAILED"],
+  partial: ["partial", "PARTIAL"],
+  completed: ["completed", "COMPLETED"],
+  deleted: ["deleted", "DELETED"],
+};
+
 export function _histStateChip(state, sprint) {
+  const ds = sprint && sprint.display_state;
+  if (ds && _HIST_DISPLAY_CHIPS[ds]) {
+    const pair = _HIST_DISPLAY_CHIPS[ds];
+    const note = sprint.display_note
+      ? ` title="${escHtml(String(sprint.display_note))}"`
+      : "";
+    return `<span class="hist-state ${pair[0]}"${note}>${pair[1]}</span>`;
+  }
   // Unified lifecycle (docs/architecture/sprint-lifecycle.md). The server maps
   // legacy values (cancelled→needs_rework, failed→needs_rework, …) and derives
   // partial_finished from children's states, so no client-side inference here.
@@ -1853,8 +1878,10 @@ function _histCardHtml(s, opts) {
   if (child) cls.push("child");
   if (expanded) cls.push("expanded");
   const lifecycle = (s.lifecycle_state || "").toLowerCase();
-  if (lifecycle === "completed") cls.push("settled");
-  if (lifecycle === "ready_to_merge") cls.push("ready");
+  const dstate = s.display_state || lifecycle;
+  if (dstate === "completed") cls.push("settled");
+  if (dstate === "ready_to_merge") cls.push("ready");
+  if (s.display_state) cls.push("ds-" + s.display_state);
 
   const display =
     typeof sprintLabelDisplay === "function"
@@ -2401,6 +2428,15 @@ const _HIST_STATUS_CHIPS = [
 /** True when sprint `s` belongs to status bucket `key`. */
 export function _histSprintMatchesStatus(s, key) {
   if (key === "all") return true;
+  if (s && s.display_state) {
+    const ds = s.display_state;
+    if (key === "failed") return ds === "failed";
+    if (key === "partial") return ds === "partial";
+    if (key === "ready") return ds === "ready_to_merge";
+    if (key === "uat") return ds === "needs_signoff";
+    if (key === "done") return ds === "completed";
+    return true;
+  }
   const st = ((s && s.lifecycle_state) || "").toLowerCase();
   if (key === "failed") {
     return (

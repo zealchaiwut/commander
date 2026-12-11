@@ -78,6 +78,8 @@ draft (2)
     #2708 Switch docs and skills to the cmdr CLI
 ```
 
+Exit codes: 0, 2 (`--project` missing).
+
 ### `cmdr runs LABEL`
 
 Runs for a sprint label.
@@ -162,6 +164,8 @@ Stop a dispatch run at the next step boundary.
 $ cmdr stop run_7c1e
 stop requested: run_7c1e
 ```
+
+Exit codes: 0, 3 (unknown run), 2 (no `COMMANDER_API_TOKEN`).
 
 ### `cmdr retry LABEL [--tickets N,N] [--note TEXT] [--mode step|ticket]`
 

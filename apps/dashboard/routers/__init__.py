@@ -20,7 +20,6 @@ from .runs import router as runs_router
 from .signoff import router as signoff_router
 from .sprint_history import router as sprint_history_router
 from .sprints import router as sprints_router
-from .overnight_queue import router as overnight_queue_router
 from .status import router as status_router
 from .settings import router as settings_router
 from .system import router as system_router
@@ -79,7 +78,6 @@ __all__ = [
     "sprint_history_router",
     "sprints_router",
     "settings_router",
-    "overnight_queue_router",
     "status_router",
     "system_router",
     "tickets_router",

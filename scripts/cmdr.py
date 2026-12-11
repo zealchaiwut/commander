@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cmdr — read-only Commander CLI (stdlib only).
+"""cmdr — Commander CLI: read commands plus write commands for sprint control (stdlib only).
 
 Exit codes: 0 ok, 2 bad input, 3 not found, 4 conflict,
 5 server unreachable, 6 capability missing.
@@ -71,40 +71,108 @@ class Client:
         tok = self.cfg.get("token")
         return text.replace(tok, "***") if tok and text else text
 
-    def get(self, path: str, params: dict | None = None, raw: bool = False):
+    def _log(self, method: str, url: str, status) -> None:
+        if self.cfg.get("verbose"):
+            print(self._scrub(f"cmdr: {method} {url} -> {status}"), file=sys.stderr)
+
+    def _url(self, path: str, params: dict | None = None) -> str:
         q = {k: v for k, v in (params or {}).items() if v is not None}
-        url = self.cfg["url"] + path + ("?" + urllib.parse.urlencode(q) if q else "")
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        if self.cfg.get("token"):
-            req.add_header("Authorization", f"Bearer {self.cfg['token']}")
+        return self.cfg["url"] + path + ("?" + urllib.parse.urlencode(q) if q else "")
+
+    def _http_error(self, e: urllib.error.HTTPError, path: str) -> CmdrError:
+        detail = ""
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
+            detail = json.loads(e.read().decode("utf-8", "replace")).get("detail", "")
+        except Exception:
+            pass
+        detail = self._scrub(str(detail))
+        if e.code == 404:
+            return CmdrError(EXIT_NOT_FOUND, f"not found: {detail or path}")
+        if e.code == 409:
+            return CmdrError(EXIT_CONFLICT, f"conflict: {detail or path}")
+        if e.code in (400, 422):
+            return CmdrError(EXIT_BAD_INPUT, f"bad input: {detail or path}")
+        if e.code in (401, 403):
+            return CmdrError(EXIT_BAD_INPUT, f"auth rejected (HTTP {e.code})")
+        return CmdrError(EXIT_UNREACHABLE, f"server error HTTP {e.code}: {detail}")
+
+    def _open(self, req, path: str, stream: bool = False):
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout)
         except urllib.error.HTTPError as e:
-            detail = ""
-            try:
-                detail = json.loads(e.read().decode("utf-8", "replace")).get("detail", "")
-            except Exception:
-                pass
-            detail = self._scrub(str(detail))
-            if e.code == 404:
-                raise CmdrError(EXIT_NOT_FOUND, f"not found: {detail or path}")
-            if e.code == 409:
-                raise CmdrError(EXIT_CONFLICT, f"conflict: {detail or path}")
-            if e.code in (400, 422):
-                raise CmdrError(EXIT_BAD_INPUT, f"bad input: {detail or path}")
-            if e.code in (401, 403):
-                raise CmdrError(EXIT_BAD_INPUT, f"auth rejected (HTTP {e.code})")
-            raise CmdrError(EXIT_UNREACHABLE, f"server error HTTP {e.code}: {detail}")
+            self._log(req.get_method(), req.full_url, e.code)
+            raise self._http_error(e, path)
         except (urllib.error.URLError, OSError, TimeoutError) as e:
+            self._log(req.get_method(), req.full_url, "error")
             raise CmdrError(EXIT_UNREACHABLE,
                             self._scrub(f"server unreachable at {self.cfg['url']}: {getattr(e, 'reason', e)}"))
+        self._log(req.get_method(), req.full_url, getattr(resp, "status", 200))
+        return resp
+
+    def get(self, path: str, params: dict | None = None, raw: bool = False):
+        req = urllib.request.Request(self._url(path, params), headers={"Accept": "application/json"})
+        if self.cfg.get("token"):
+            req.add_header("Authorization", f"Bearer {self.cfg['token']}")
+        with self._open(req, path) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
         if raw:
             return body
         try:
             return json.loads(body)
         except ValueError:
             raise CmdrError(EXIT_UNREACHABLE, "server returned non-JSON response")
+
+    def _write_request(self, path, params, data, content_type, accept) -> urllib.request.Request:
+        # Fail fast: no token means no request is ever built or sent.
+        if not self.cfg.get("token"):
+            raise CmdrError(EXIT_BAD_INPUT, "API token required for write commands: set COMMANDER_API_TOKEN")
+        req = urllib.request.Request(self._url(path, params), data=data, method="POST",
+                                     headers={"Accept": accept, "Content-Type": content_type,
+                                              "Authorization": f"Bearer {self.cfg['token']}"})
+        return req
+
+    def post(self, path: str, body: dict | None = None, params: dict | None = None):
+        req = self._write_request(path, params, json.dumps(body or {}).encode(),
+                                  "application/json", "application/json")
+        with self._open(req, path) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+        try:
+            return json.loads(text) if text.strip() else {}
+        except ValueError:
+            raise CmdrError(EXIT_UNREACHABLE, "server returned non-JSON response")
+
+    def post_form(self, path: str, fields: dict):
+        boundary = "cmdr" + os.urandom(8).hex()
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n')
+        data = ("".join(parts) + f"--{boundary}--\r\n").encode()
+        req = self._write_request(path, None, data, f"multipart/form-data; boundary={boundary}",
+                                  "application/json")
+        with self._open(req, path) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+        try:
+            return json.loads(text) if text.strip() else {}
+        except ValueError:
+            raise CmdrError(EXIT_UNREACHABLE, "server returned non-JSON response")
+
+    def post_sse(self, path: str, params: dict | None = None):
+        """POST and yield (event, data) frames from an SSE response."""
+        req = self._write_request(path, params, b"", "application/json", "text/event-stream")
+        with self._open(req, path) as resp:
+            event, data = "message", []
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line == "":
+                    if data:
+                        yield event, "\n".join(data)
+                    event, data = "message", []
+                elif line.startswith("event:"):
+                    event = line[6:].strip()
+                elif line.startswith("data:"):
+                    data.append(line[5:].lstrip())
+            if data:
+                yield event, "\n".join(data)
 
     def version(self) -> dict:
         if self._version is None:
@@ -271,12 +339,144 @@ def cmd_ready(c: Client, a):
     return d, fmt_ready(d)
 
 
+# ── write commands ───────────────────────────────────────────────────────────
+
+def _q(label: str) -> str:
+    return urllib.parse.quote(label, safe="")
+
+
+def _ticket_list(raw: str | None) -> list[int] | None:
+    if raw is None:
+        return None
+    try:
+        nums = [int(x) for x in raw.split(",") if x.strip()]
+    except ValueError:
+        raise CmdrError(EXIT_BAD_INPUT, f"--tickets must be comma-separated numbers, got '{raw}'")
+    if not nums:
+        raise CmdrError(EXIT_BAD_INPUT, "--tickets must list at least one number")
+    return nums
+
+
+def cmd_dispatch(c: Client, a):
+    project = _need_project(c.cfg)
+    if a.max_retries is not None and a.max_retries < 0:
+        raise CmdrError(EXIT_BAD_INPUT, "--max-retries must be >= 0")
+    body: dict = {"repo": project, "all": True}
+    if a.overnight:
+        body["overnight"] = True
+    if a.max_retries is not None:
+        body["max_retries"] = a.max_retries
+    d = c.post(f"/api/sprints/{_q(a.label)}/dispatch", body)
+    run_id = d.get("run_id")
+    if not run_id:
+        raise CmdrError(EXIT_UNREACHABLE, "server response had no run_id")
+    return d, str(run_id)
+
+
+def cmd_stop(c: Client, a):
+    d = c.post(f"/api/sprints/dispatch/{_q(a.run_id)}/stop")
+    return d, f"stop requested: {a.run_id}"
+
+
+def cmd_ready_fix(c: Client, a):
+    project = _need_project(c.cfg)
+    done = None
+    for event, raw in c.post_sse(f"/api/sprints/{_q(a.label)}/preflight-fix", {"project": project}):
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            payload = raw
+        if event == "done":
+            done = payload
+            break
+        print(payload if isinstance(payload, str) else _scalar(payload), flush=True)
+    if done is None:
+        raise CmdrError(EXIT_UNREACHABLE, "preflight-fix stream ended without a done event")
+    errors = done.get("errors") if isinstance(done, dict) else None
+    if errors:
+        raise CmdrError(EXIT_CONFLICT, "preflight-fix reported failures: " + "; ".join(map(str, errors)))
+    return {"label": a.label, "done": done}, f"done: {_scalar(done)}"
+
+
+def cmd_retry(c: Client, a):
+    project = _need_project(c.cfg)
+    tickets = _ticket_list(a.tickets)
+    caps = c.version().get("capabilities") or []
+    if "retry_child" in caps:
+        body: dict = {"project": project, "mode": a.mode}
+        if tickets:
+            body["tickets"] = tickets
+        if a.note:
+            body["note"] = a.note
+        d = c.post(f"/api/sprints/{_q(a.label)}/retry-child", body)
+        return d, fmt_value(d)
+    print("cmdr: server lacks retry_child; falling back to rerun "
+          "(--tickets/--mode/--note are not applied)", file=sys.stderr)
+    d = c.post(f"/api/sprints/{_q(a.label)}/rerun", {"repo": project})
+    return d, fmt_value(d)
+
+
+def cmd_finish(c: Client, a):
+    body = {"project": _need_project(c.cfg), "preview": bool(a.preview), "uat_signoff": bool(a.signoff)}
+    d = c.post(f"/api/sprints/{_q(a.label)}/complete-after-dispatch", body)
+    return d, fmt_value(d)
+
+
+def load_bulk_input(src: str, stdin=None) -> dict:
+    """Parse + validate bulk input before any HTTP call. Returns form fields."""
+    try:
+        text = (stdin or sys.stdin).read() if src == "-" else Path(src).read_text(encoding="utf-8")
+    except OSError as e:
+        raise CmdrError(EXIT_BAD_INPUT, f"cannot read bulk input: {e}")
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise CmdrError(EXIT_BAD_INPUT, f"invalid JSON in bulk input: {e}")
+    if isinstance(data, list):
+        data = {"prompts": data}
+    if not isinstance(data, dict):
+        raise CmdrError(EXIT_BAD_INPUT, "bulk input must be a JSON array of prompts or an object with 'prompts'")
+    prompts = data.get("prompts")
+    if not isinstance(prompts, list) or not prompts or not all(isinstance(x, str) and x.strip() for x in prompts):
+        raise CmdrError(EXIT_BAD_INPUT, "'prompts' must be a non-empty array of non-empty strings")
+    fields = {"prompts": json.dumps(prompts)}
+    if "default_labels" in data:
+        dl = data["default_labels"]
+        if not isinstance(dl, list) or not all(isinstance(x, str) for x in dl):
+            raise CmdrError(EXIT_BAD_INPUT, "'default_labels' must be an array of strings")
+        fields["default_labels"] = json.dumps(dl)
+    if data.get("sprint_label"):
+        fields["sprint_label"] = str(data["sprint_label"])
+    if "concurrency" in data:
+        if not isinstance(data["concurrency"], int) or data["concurrency"] < 1:
+            raise CmdrError(EXIT_BAD_INPUT, "'concurrency' must be a positive integer")
+        fields["concurrency"] = str(data["concurrency"])
+    return fields
+
+
+def cmd_bulk(c: Client, a):
+    project = _need_project(c.cfg)
+    fields = load_bulk_input(a.source)
+    d = c.post_form("/api/tickets/bulk", {"repo": project, **fields})
+    return d, fmt_value(d)
+
+
+def cmd_create_sprint(c: Client, a):
+    body: dict = {"project": _need_project(c.cfg)}
+    tickets = _ticket_list(a.tickets)
+    if tickets:
+        body["tickets"] = tickets
+    d = c.post("/api/sprints/create", body)
+    return d, str(d.get("sprint_label", fmt_value(d)))
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="cmdr", description="Read-only Commander CLI")
+    p = argparse.ArgumentParser(prog="cmdr", description="Commander CLI")
     p.add_argument("--url", help=f"Commander base URL (env COMMANDER_URL, default {DEFAULT_URL})")
     p.add_argument("--project", help="owner/repo (env COMMANDER_PROJECT)")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="emit JSON only")
+    common.add_argument("--verbose", action="store_true", help="print each HTTP call to stderr")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("version", parents=[common])
     s = sub.add_parser("status", parents=[common])
@@ -290,11 +490,24 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("usage", parents=[common])
     s.add_argument("--window", default=DEFAULT_WINDOW, help=f"{'|'.join(WINDOWS)} (default {DEFAULT_WINDOW})")
     s = sub.add_parser("ready", parents=[common]); s.add_argument("label")
+    s.add_argument("--fix", action="store_true", help="run preflight auto-fix (needs token)")
+    s = sub.add_parser("dispatch", parents=[common]); s.add_argument("label")
+    s.add_argument("--overnight", action="store_true"); s.add_argument("--max-retries", type=int, metavar="N")
+    s = sub.add_parser("stop", parents=[common]); s.add_argument("run_id")
+    s = sub.add_parser("retry", parents=[common]); s.add_argument("label")
+    s.add_argument("--tickets", metavar="N,N"); s.add_argument("--note")
+    s.add_argument("--mode", choices=("step", "ticket"), default="ticket")
+    s = sub.add_parser("finish", parents=[common]); s.add_argument("label")
+    s.add_argument("--preview", action="store_true"); s.add_argument("--signoff", action="store_true")
+    s = sub.add_parser("bulk", parents=[common]); s.add_argument("source", metavar="file|-")
+    s = sub.add_parser("create-sprint", parents=[common]); s.add_argument("--tickets", metavar="N,N")
     return p
 
 
 COMMANDS = {"version": cmd_version, "status": cmd_status, "board": cmd_board, "runs": cmd_runs,
-            "run": cmd_run, "log": cmd_log, "usage": cmd_usage, "ready": cmd_ready}
+            "run": cmd_run, "log": cmd_log, "usage": cmd_usage, "ready": cmd_ready,
+            "dispatch": cmd_dispatch, "stop": cmd_stop, "retry": cmd_retry, "finish": cmd_finish,
+            "bulk": cmd_bulk, "create-sprint": cmd_create_sprint}
 
 
 def _emit(data, text, as_json: bool) -> None:
@@ -308,6 +521,7 @@ def main(argv=None, env=None, out=None) -> int:
     except SystemExit as e:
         return EXIT_BAD_INPUT if e.code else EXIT_OK
     cfg = load_config(args.url, args.project, env)
+    cfg["verbose"] = bool(getattr(args, "verbose", False))
     client = Client(cfg)
     try:
         if args.cmd == "usage" and args.window not in WINDOWS:
@@ -323,6 +537,10 @@ def main(argv=None, env=None, out=None) -> int:
                     time.sleep(args.watch * 60)
             except KeyboardInterrupt:
                 return EXIT_OK
+        if args.cmd == "ready" and args.fix:
+            data, text = cmd_ready_fix(client, args)
+            _emit(data, text, args.json)
+            return EXIT_OK
         data, text = COMMANDS[args.cmd](client, args)
         _emit(data, text, args.json)
         if args.cmd == "ready" and not data["ready"]:

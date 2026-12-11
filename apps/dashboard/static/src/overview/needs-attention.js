@@ -39,32 +39,77 @@ export function rowHref(row) {
   return (row && row.href) || "#";
 }
 
-function actionHtml(a, rowId) {
+export const TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
+const KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
+const TYPE_COLOR = {
+  failed: "background:#FEE2E2;color:#991B1B",
+  merge: "background:#DCFCE7;color:#166534",
+  uat: "background:#DBEAFE;color:#1E40AF",
+  not_ready: "background:#FEF3C7;color:#92400E",
+};
+
+export function rowType(row) {
+  return row.type || KIND_TO_TYPE[row.kind] || "not_ready";
+}
+
+/** "12m ago" style age; empty string when the timestamp is missing/invalid. */
+export function ageText(ts, now) {
+  const t = Date.parse(ts || "");
+  if (isNaN(t)) return "";
+  const s = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+
+/** "Commander, Sprint 1031, 12m ago" muted line. */
+export function metaText(row, now) {
+  const m = /^sprint-(\d+)/.exec(row.sprint || "");
+  return [row.project, m ? "Sprint " + m[1] : row.sprint, ageText(row.created_at, now)]
+    .filter(Boolean).join(", ");
+}
+
+export function summaryText(summary) {
+  const s = summary || {};
+  const n = (v) => Number(v) || 0;
+  return n(s.projects) + " projects, " + n(s.running) + " running, " + n(s.attention) + " need attention";
+}
+
+function actionHtml(a, rowId, primary) {
+  const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
   if (a.href) {
-    return '<a class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) +
+    return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) +
       '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
   }
-  return '<button type="button" class="ov-act" data-ref="overview.needs-attention.action" data-action="' +
+  return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' +
     esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
 }
 
-export function rowHtml(row) {
+export function rowHtml(row, now) {
+  const type = rowType(row);
   const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : (row.sprint || "");
+  const title = row.reason ? what + " — " + row.reason : what;
+  const acts = row.actions || [];
   return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) +
-    '" data-id="' + esc(row.id) + '">' +
-    '<a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-proj">' + esc(row.project) +
-    '</span><span class="ov-what">' + esc(what) + '</span></a>' +
-    '<span class="ov-actions">' + (row.actions || []).map((a) => actionHtml(a, row.id)).join("") + "</span>" +
+    '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '">' +
+    '<span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' +
+    esc(TYPE_LABEL[type]) + "</span>" +
+    '<a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) +
+    '</span><span class="ov-meta">' + esc(metaText(row, now)) + "</span></a>" +
+    '<span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + "</span>" +
     '<span class="ov-err" role="alert" hidden></span></li>';
 }
 
-export function listHtml(rows) {
-  const groups = groupRows(rows);
-  if (!groups.length) {
-    return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention.</p>';
+export function listHtml(rows, lastResults, now) {
+  const ordered = orderRows(rows);
+  if (!ordered.length) {
+    const last = (lastResults || []).filter((r) => r && r.project).map((r) =>
+      r.project + (r.sprint != null ? " sprint " + r.sprint : "") + (r.status ? " " + r.status : ""));
+    return '<p class="ov-empty" data-ref="overview.needs-attention.empty">All clear' +
+      (last.length ? " — last: " + esc(last.join("; ")) : "") + "</p>";
   }
-  return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + "</h3><ul class=\"ov-list\">" +
-    g.rows.map(rowHtml).join("") + "</ul>").join("");
+  return '<ul class="ov-list">' + ordered.map((r) => rowHtml(r, now)).join("") + "</ul>";
 }
 
 function fmtTokens(n) {
@@ -115,7 +160,11 @@ async function _json(url, init) {
 export async function loadAttention(root, fetcher) {
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
   const data = await (fetcher || _json)("/api/overview/attention");
-  host.innerHTML = listHtml(data.rows);
+  host.innerHTML = listHtml(data.rows, data.last_results);
+  const sum = root.querySelector('[data-ref="overview.summary"]');
+  if (sum) sum.textContent = summaryText(data.summary);
+  const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
+  if (cnt) cnt.textContent = String((data.rows || []).length);
   return data;
 }
 

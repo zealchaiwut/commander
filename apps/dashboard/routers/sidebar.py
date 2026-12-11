@@ -24,6 +24,7 @@ from home_service import _project_identity  # noqa: E402
 
 router = APIRouter(tags=["sidebar"])
 
+from routers.overview import collect_attention_rows as _collect_attention_rows  # noqa: E402
 from routers.overview import router as _overview_router  # noqa: E402
 
 router.include_router(_overview_router)  # /api/overview/attention (#2494)
@@ -75,7 +76,10 @@ def get_sidebar():
         running = []
 
     out_projects: list[dict] = []
-    attention = 0
+    try:
+        attention = len(_collect_attention_rows())  # same source as the Overview list
+    except Exception:
+        attention = 0
     for proj in projs:
         repo = proj["repo"]
         slug = repo.split("/")[-1]
@@ -88,10 +92,6 @@ def get_sidebar():
         if r0:
             label = r0["sprint_label"]
             entry["sprint_running"] = {"label": label, "progress": _progress(repo, label)}
-        try:
-            attention += _attention_count(github_client.list_all_open_issues(repo_name=repo))
-        except Exception:
-            pass
         out_projects.append(entry)
 
     return {"attention_count": attention, "projects": out_projects}

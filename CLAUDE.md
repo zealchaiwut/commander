@@ -251,7 +251,7 @@ per-ticket coder → tester loop inside Commander. Claude Code overnight should
 **only call HTTP** — never spawn `claude -p --dangerously-skip-permissions`
 itself.
 
-**Via the API** (preferred, issues #2314/#2315/#2353–#2357):
+**Via `cmdr`** (preferred; see "Operating Commander from Claude Code"). `cmdr` wraps the HTTP API below, which is the labelled fallback (issues #2314/#2315/#2353–#2357):
 
 ```
 POST /api/sprints/{label}/dispatch   {"all": true, "repo": "owner/repo"}
@@ -278,6 +278,17 @@ export CLAUDE_AGENT_ROLE=coder CLAUDE_AGENT_ISSUE=<N>
 claude -p "/coder <issue-url>" --dangerously-skip-permissions
 claude -p "/tester verify issue <N>" --dangerously-skip-permissions
 ```
+
+### Operating Commander from Claude Code
+
+Use the `cmdr` CLI (`docs/cmdr.md`) and the `commander-*` skills
+(`commander-autopilot`, `commander-status`, `commander-usage`,
+`commander-bulk-create`). Never call raw HTTP endpoints and never spawn agents
+(`claude -p ...`) yourself; Commander spawns its own coder and tester agents.
+Overnight work is started with `cmdr overnight start`, which runs on the server
+and keeps going if Claude Code closes; Claude Code only monitors and reports.
+Raw endpoints are a labelled fallback inside a skill, used only when `cmdr`
+lacks the command or the server lacks the capability (exit code 6).
 
 ### An assistant session cannot dispatch by hand
 

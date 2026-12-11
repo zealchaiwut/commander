@@ -65,8 +65,17 @@ export function controlStates(run, busy = {}) {
   };
 }
 
+/** "Overnight queue 2/5" text, or "" when no queue is active (#2706). */
+export function overnightQueueLabel(q) {
+  if (!q || typeof q !== "object") return "";
+  const c = Number(q.completed), t = Number(q.total);
+  if (!Number.isFinite(c) || !Number.isFinite(t) || t <= 0) return "";
+  return `Overnight queue ${c}/${t}`;
+}
+
 export function runHeaderHtml(run, opts = {}) {
-  const { busy = {}, error = "", stopping = false } = opts;
+  const { busy = {}, error = "", stopping = false, queue = null } = opts;
+  const queueText = overnightQueueLabel(queue);
   const c = deriveCounters(run);
   const st = controlStates(run, busy);
   const segs = deriveSegments(run).map((s) =>
@@ -80,6 +89,7 @@ export function runHeaderHtml(run, opts = {}) {
     `<div class="run-hdr-top">` +
     `<span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc(run ? run.status : "none")}">${_esc(runStatusLabel(run, stopping))}</span>` +
     `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${label}</h2>` +
+    (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
     (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}</span>` +
       `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") +
     `<div class="run-hdr-controls">` +
@@ -97,7 +107,7 @@ export function runHeaderHtml(run, opts = {}) {
 }
 
 // ── DOM driver ───────────────────────────────────────────────────────────────
-const _s = { run: null, busy: {}, error: "", stopping: false, runId: null };
+const _s = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
 
 function _mount() {
   return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
@@ -116,6 +126,10 @@ async function _fetchRun(runId, f = globalThis.fetch) {
 
 /** Called on every Run-view refresh with the live snapshot (carries dispatch.run_id). */
 export async function runHeaderUpdate(live, f = globalThis.fetch) {
+  try {
+    const r = await f("/api/status");
+    _s.queue = r && r.ok ? ((await r.json()).overnight_queue || null) : null;
+  } catch (_) { _s.queue = null; }
   const runId = live && live.dispatch && live.dispatch.run_id;
   if (!runId) {
     _s.run = null; _s.runId = null; _s.stopping = false;

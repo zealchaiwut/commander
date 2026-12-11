@@ -8633,16 +8633,25 @@ ${listing}`
       stop: { disabled: !active || !!busy.stop }
     };
   }
+  function overnightQueueLabel(q) {
+    if (!q || typeof q !== "object")
+      return "";
+    const c = Number(q.completed), t = Number(q.total);
+    if (!Number.isFinite(c) || !Number.isFinite(t) || t <= 0)
+      return "";
+    return `Overnight queue ${c}/${t}`;
+  }
   function runHeaderHtml(run, opts = {}) {
-    const { busy = {}, error = "", stopping = false } = opts;
+    const { busy = {}, error = "", stopping = false, queue = null } = opts;
+    const queueText = overnightQueueLabel(queue);
     const c = deriveCounters(run);
     const st = controlStates(run, busy);
     const segs = deriveSegments(run).map((s) => `<span class="run-hdr-seg" data-state="${_esc5(s.state)}" data-issue="${_esc5(s.issue)}" style="flex:1;background:${SEG_COLOR[s.state] || SEG_COLOR.queued}"></span>`).join("");
     const label = run ? _esc5(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc5(run ? run.status : "none")}">${_esc5(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${label}</h2>` + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc5(startedByLabel(run))}</span><span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", "Skip current ticket", st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters"><span><b data-k="done">${c.done}</b> done</span><span><b data-k="failed">${c.failed}</b> failed</span><span><b data-k="skipped">${c.skipped}</b> skipped</span><span><b data-k="total">${c.total}</b> total</span></div><div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc5(error)}</div></section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc5(run ? run.status : "none")}">${_esc5(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${label}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc5(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc5(startedByLabel(run))}</span><span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", "Skip current ticket", st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters"><span><b data-k="done">${c.done}</b> done</span><span><b data-k="failed">${c.failed}</b> failed</span><span><b data-k="skipped">${c.skipped}</b> skipped</span><span><b data-k="total">${c.total}</b> total</span></div><div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc5(error)}</div></section>`;
   }
-  var _s = { run: null, busy: {}, error: "", stopping: false, runId: null };
+  var _s = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
   function _mount2() {
     return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
   }
@@ -8658,6 +8667,12 @@ ${listing}`
     return r.json();
   }
   async function runHeaderUpdate(live, f = globalThis.fetch) {
+    try {
+      const r = await f("/api/status");
+      _s.queue = r && r.ok ? (await r.json()).overnight_queue || null : null;
+    } catch (_) {
+      _s.queue = null;
+    }
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (!runId) {
       _s.run = null;

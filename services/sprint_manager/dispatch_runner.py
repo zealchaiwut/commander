@@ -75,6 +75,7 @@ class StepOutcome:
     detail: str = ""
     finished_at: str = field(default_factory=_now)
     duration_s: Optional[float] = None  # wall time of the step (#2501)
+    selected_tests: Optional[list] = None  # tests the tester selected (#2707)
 
     def to_dict(self) -> dict:
         return {
@@ -84,6 +85,7 @@ class StepOutcome:
             "detail": self.detail,
             "finished_at": self.finished_at,
             "duration_s": self.duration_s,
+            "selected_tests": self.selected_tests,
         }
 
 
@@ -900,6 +902,16 @@ def usage_from_envelope(stdout: str) -> Optional[dict]:
                 "duration_s": (dur / 1000.0) if isinstance(dur, (int, float)) else None,
             }
     return None
+
+
+def _selected_tests(step: str, issue: int, repo_root: Path) -> Optional[list]:
+    """Tests the per-ticket tester selected, from finish_feature's sidecar (#2707)."""
+    if step != "tester":
+        return None
+    from services.sprint_manager.affected_tests import load_selection
+
+    data = load_selection(repo_root, issue)
+    return list(data["selected"]) if data else None
 
 
 def _record_step_telemetry(run: "DispatchRun", step: str, issue: int,
@@ -1758,7 +1770,8 @@ def _run_pipelined(
         with cond:
             run.outcomes.append(StepOutcome(
                 issue=issue, step=step, ok=ok, detail=detail,
-                duration_s=round(time.monotonic() - t0, 1)))
+                duration_s=round(time.monotonic() - t0, 1),
+                selected_tests=_selected_tests(step, issue, repo_root)))
             if not ok:
                 _apply_stall_reason(run)
         _emit(run, "step_finished", ticket=issue, step=step, ok=ok,
@@ -1997,7 +2010,8 @@ def _execute_run_inner(
 
             run.outcomes.append(StepOutcome(
                 issue=issue, step=step, ok=ok, detail=detail,
-                duration_s=round(time.monotonic() - _step_t0, 1)))
+                duration_s=round(time.monotonic() - _step_t0, 1),
+                selected_tests=_selected_tests(step, issue, repo_root)))
             _emit(run, "step_finished", ticket=issue, step=step, ok=ok,
                   duration_s=run.outcomes[-1].duration_s)
 
@@ -2096,9 +2110,15 @@ def _execute_run_inner(
         pr_kwargs = {"python": test_python} if test_python else {}
         pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)
         run.sprint_pr_number = pr_num
+        # The once-per-sprint full suite + baseline gate refusing blocks sprint
+        # completion and names the failing tests (#2707).
+        if pr_num is None and (run.sprint_pr_error or "").startswith("baseline gate refused"):
+            run.status = "failed"
+            run.failed_step = "full_suite"
+            run.error = run.sprint_pr_error
 
     save_run(run, repo_root)
-    _emit(run, "run_finished", status="done")
+    _emit(run, "run_finished", status=run.status)
     return run
 
 

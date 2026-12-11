@@ -380,6 +380,7 @@ function _histIssueRowHtml(iss, isChild, s) {
   // Clickable like the board: open the GitHub issue in a new tab. Guard
   // stopPropagation so it doesn't toggle the history card's expand state.
   const repo = typeof _histRepo === "function" ? _histRepo(s) : "";
+  const crashed = chip.cls === "crashed";
   const drawerAttrs = crashed && num != null && repo ? _histFdAttrs(num, s, titleText, iss.failure_reason) : "";
   const clickable = drawerAttrs
     ? ` role="button" tabindex="0" ${drawerAttrs}`

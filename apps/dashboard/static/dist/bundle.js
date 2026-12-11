@@ -2940,16 +2940,16 @@ Replace the existing draft (${data.existing_label})?`
     const titleText = _histIssueTitle(iss, s, titleMap);
     const repo = _histRepo(s);
     const chip = _histIssueChip(iss, { binary: _histSprintShowsBinaryIssues(s) });
-    const crashed2 = chip.cls === "crashed";
+    const crashed = chip.cls === "crashed";
     const clickable = num != null && repo ? ` role="link" tabindex="0" onclick="event.stopPropagation();window.open('https://github.com/${escHtml(repo)}/issues/${escHtml(String(num))}','_blank','noopener')"` : "";
     const icon = _histIssueIcon(iss, s);
     let dur = _histFmtSecs(iss.time_spent);
     const fixN = _histFixCountForIssue(num, stats);
     if (fixN)
       dur += ` \xB7 ${fixN} fix`;
-    const reason = crashed2 && iss.failure_reason ? `<span class="hist-irow-reason">${escHtml(String(iss.failure_reason))}</span>` : "";
-    const logHtml = crashed2 && num != null ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>` : "";
-    return `<div class="hist-irow${crashed2 ? " hist-irow--failed" : ""}${clickable ? " hist-irow-link" : ""}"${clickable}>
+    const reason = crashed && iss.failure_reason ? `<span class="hist-irow-reason">${escHtml(String(iss.failure_reason))}</span>` : "";
+    const logHtml = crashed && num != null ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>` : "";
+    return `<div class="hist-irow${crashed ? " hist-irow--failed" : ""}${clickable ? " hist-irow-link" : ""}"${clickable}>
     ${icon}
     <span class="hist-irow-main">
       <span class="hist-irow-line">

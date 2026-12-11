@@ -2032,6 +2032,10 @@ Replace the existing draft (${data.existing_label})?`
   }
   var _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
+  var _HIST_PAGE_SIZE = 20;
+  var _histTotal = 0;
+  var _histLoadingMore = false;
+  var _histLoadMoreFailed = false;
   var _histExpanded = /* @__PURE__ */ new Set();
   var _histDidAutoExpand = false;
   var _histFoldSize = 10;
@@ -2047,6 +2051,9 @@ Replace the existing draft (${data.existing_label})?`
   function _histResetLedgerCache() {
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
+    _histTotal = 0;
+    _histLoadingMore = false;
+    _histLoadMoreFailed = false;
     _histLedgerCacheRepo = "";
     _histLedgerCacheAt = 0;
     _histLedgerInflight = null;
@@ -3686,6 +3693,8 @@ Replace the existing draft (${data.existing_label})?`
     );
   }
   function _histChipCount(sprints, key) {
+    if (key === "all")
+      return Math.max(_histTotal, sprints.length);
     return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
   }
   function _histRenderFilters(sprints) {
@@ -3759,7 +3768,7 @@ Replace the existing draft (${data.existing_label})?`
       const { recent, folds } = _histPartitionGroups(groups, _histFoldSize);
       bodyHtml = recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
     }
-    el.innerHTML = _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+    el.innerHTML = _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml + _histLoadMoreHtml();
   }
   function _histPrefetchLedger(repo) {
     if (!repo)
@@ -3810,7 +3819,7 @@ Replace the existing draft (${data.existing_label})?`
       try {
         const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
         const activeParam = _histShowClosed ? "" : "&active_only=1";
-        const historyUrl = "/api/sprints/history?limit=50" + activeParam + "&project=" + encodeURIComponent(repo || "");
+        const historyUrl = "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=0" + activeParam + "&project=" + encodeURIComponent(repo || "");
         const [sresp, resp] = await Promise.all([
           fetch(settingsUrl).catch(() => null),
           fetch(historyUrl)
@@ -3837,6 +3846,8 @@ Replace the existing draft (${data.existing_label})?`
         const sprints = data.sprints || [];
         _histLedgerData = sprints;
         globalThis._histLedgerData = sprints;
+        _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+        _histLoadMoreFailed = false;
         _histSeedRunStatsFromInline(sprints);
         _histLedgerCacheRepo = repo;
         _histLedgerCacheAt = Date.now();
@@ -3856,6 +3867,57 @@ Replace the existing draft (${data.existing_label})?`
     })();
     _histLedgerInflight = loadPromise;
     await loadPromise;
+  }
+  function _histMergePage(existing, page) {
+    const key = (x) => (x.project || "") + "\0" + (x.label || "");
+    const seen = new Set(existing.map(key));
+    const out = existing.slice();
+    for (const x of page || []) {
+      if (!seen.has(key(x))) {
+        seen.add(key(x));
+        out.push(x);
+      }
+    }
+    return out;
+  }
+  async function _histLoadMore() {
+    const repo = _cachedFullRepo[_slug];
+    if (!repo || _histLoadingMore)
+      return;
+    _histLoadingMore = true;
+    _histLoadMoreFailed = false;
+    _histRenderLedger(_histLedgerData);
+    try {
+      const activeParam = _histShowClosed ? "" : "&active_only=1";
+      const resp = await fetch(
+        "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=" + _histLedgerData.length + activeParam + "&project=" + encodeURIComponent(repo)
+      );
+      if (!resp.ok)
+        throw new Error("http " + resp.status);
+      const data = await resp.json();
+      const page = data.sprints || [];
+      _histSeedRunStatsFromInline(page);
+      _histLedgerData = _histMergePage(_histLedgerData, page);
+      globalThis._histLedgerData = _histLedgerData;
+      if (Number.isFinite(data.total))
+        _histTotal = data.total;
+      if (!page.length)
+        _histTotal = _histLedgerData.length;
+    } catch (_) {
+      _histLoadMoreFailed = true;
+    } finally {
+      _histLoadingMore = false;
+      _histRenderLedger(_histLedgerData);
+    }
+  }
+  function _histLoadMoreHtml() {
+    const remaining = _histTotal - (_histLedgerData || []).length;
+    if (remaining <= 0 && !_histLoadMoreFailed)
+      return "";
+    const err = _histLoadMoreFailed ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>` : "";
+    return `<div class="hist-load-more" data-ref="history.load-more">
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Load more (" + remaining + " left)"}</button>${err}
+  </div>`;
   }
   function _histSyncShowClosedBtn() {
     const btn = document.getElementById("hist-show-closed-btn");
@@ -8154,6 +8216,7 @@ ${listing}`
   globalThis._histResetLedgerCache = _histResetLedgerCache;
   globalThis._histToggleShowClosed = _histToggleShowClosed;
   globalThis._histSetStatusFilter = _histSetStatusFilter;
+  globalThis._histLoadMore = _histLoadMore;
   globalThis._histSearchChange = _histSearchChange;
   globalThis._histToggleTidy = _histToggleTidy;
   globalThis._histForceRefresh = _histForceRefresh;

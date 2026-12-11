@@ -28,7 +28,7 @@ import {
   _histNeedsActionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
   _histToggleCard, _histToggleGroup, _histToggleFold, _histFocusLabel, _histStateChip,
   _histRenderLedger, _histToggleAgentTime, _histToggleMetrics, _histClearStaleLabels,
-  _histResetLedgerCache, _histToggleShowClosed, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
+  _histResetLedgerCache, _histToggleShowClosed, _histLoadMore, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
   _histBulkSignOff, _histIsLoading,
 } from './history.js';
 
@@ -225,6 +225,7 @@ globalThis._histToggleMetrics = _histToggleMetrics;
 globalThis._histResetLedgerCache = _histResetLedgerCache;
 globalThis._histToggleShowClosed = _histToggleShowClosed;
 globalThis._histSetStatusFilter = _histSetStatusFilter;
+globalThis._histLoadMore = _histLoadMore;
 globalThis._histSearchChange = _histSearchChange;
 globalThis._histToggleTidy = _histToggleTidy;
 globalThis._histForceRefresh = _histForceRefresh;

@@ -35,6 +35,11 @@ export function _histNeedsActionCount() {
 // fed by GET /api/sprints/history (issue #805) — local-only, no GitHub call.
 let _histLedgerData = [];
 globalThis._histLedgerData = _histLedgerData;
+// Paging: the API total (all sprints, not the page size) and Load more state.
+const _HIST_PAGE_SIZE = 20;
+let _histTotal = 0;
+let _histLoadingMore = false;
+let _histLoadMoreFailed = false;
 const _histExpanded = new Set(); // labels of currently-expanded cards
 let _histDidAutoExpand = false; // auto-expand recent cards once per session
 // Folding (issue #807): the N most-recent sprints render expanded; older ones
@@ -65,6 +70,9 @@ let _histTidyOpen = false;
 export function _histResetLedgerCache() {
   _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
+  _histTotal = 0;
+  _histLoadingMore = false;
+  _histLoadMoreFailed = false;
   _histLedgerCacheRepo = "";
   _histLedgerCacheAt = 0;
   _histLedgerInflight = null;
@@ -2431,6 +2439,8 @@ export function _histFilterGroups(groups, status, text) {
 }
 
 function _histChipCount(sprints, key) {
+  // "All" is the API total, not the loaded page size.
+  if (key === "all") return Math.max(_histTotal, sprints.length);
   return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
 }
 
@@ -2524,7 +2534,11 @@ export function _histRenderLedger(sprints) {
       recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
   }
   el.innerHTML =
-    _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+    _histTidyHtml(sprints) +
+    _histLegendHtml() +
+    _histToolbarHtml() +
+    bodyHtml +
+    _histLoadMoreHtml();
 }
 
 export function _histPrefetchLedger(repo) {
@@ -2585,7 +2599,9 @@ export async function _histLoadLedger(repo, opts) {
       // active_only is the default fast feed; "Show completed" loads the full set.
       const activeParam = _histShowClosed ? "" : "&active_only=1";
       const historyUrl =
-        "/api/sprints/history?limit=50" +
+        "/api/sprints/history?limit=" +
+        _HIST_PAGE_SIZE +
+        "&offset=0" +
         activeParam +
         "&project=" +
         encodeURIComponent(repo || "");
@@ -2615,6 +2631,8 @@ export async function _histLoadLedger(repo, opts) {
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;
+      _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+      _histLoadMoreFailed = false;
       // Seed _histRunStats from inline run_stats so per-card lazy-fetches become no-ops.
       _histSeedRunStatsFromInline(sprints);
       _histLedgerCacheRepo = repo;
@@ -2637,6 +2655,65 @@ export async function _histLoadLedger(repo, opts) {
 
   _histLedgerInflight = loadPromise;
   await loadPromise;
+}
+
+/** Append a fetched page, skipping sprints already present (label+project). */
+export function _histMergePage(existing, page) {
+  const key = (x) => (x.project || "") + "\u0000" + (x.label || "");
+  const seen = new Set(existing.map(key));
+  const out = existing.slice();
+  for (const x of page || []) {
+    if (!seen.has(key(x))) {
+      seen.add(key(x));
+      out.push(x);
+    }
+  }
+  return out;
+}
+
+/** Fetch the next page (offset = rows already loaded) and append it. */
+export async function _histLoadMore() {
+  const repo = _cachedFullRepo[_slug];
+  if (!repo || _histLoadingMore) return;
+  _histLoadingMore = true;
+  _histLoadMoreFailed = false;
+  _histRenderLedger(_histLedgerData);
+  try {
+    const activeParam = _histShowClosed ? "" : "&active_only=1";
+    const resp = await fetch(
+      "/api/sprints/history?limit=" +
+        _HIST_PAGE_SIZE +
+        "&offset=" +
+        _histLedgerData.length +
+        activeParam +
+        "&project=" +
+        encodeURIComponent(repo),
+    );
+    if (!resp.ok) throw new Error("http " + resp.status);
+    const data = await resp.json();
+    const page = data.sprints || [];
+    _histSeedRunStatsFromInline(page);
+    _histLedgerData = _histMergePage(_histLedgerData, page);
+    globalThis._histLedgerData = _histLedgerData;
+    if (Number.isFinite(data.total)) _histTotal = data.total;
+    if (!page.length) _histTotal = _histLedgerData.length; // nothing more
+  } catch (_) {
+    _histLoadMoreFailed = true;
+  } finally {
+    _histLoadingMore = false;
+    _histRenderLedger(_histLedgerData);
+  }
+}
+
+function _histLoadMoreHtml() {
+  const remaining = _histTotal - (_histLedgerData || []).length;
+  if (remaining <= 0 && !_histLoadMoreFailed) return "";
+  const err = _histLoadMoreFailed
+    ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
+    : "";
+  return `<div class="hist-load-more" data-ref="history.load-more">
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
+  </div>`;
 }
 
 // Reflect the current view mode on the toolbar's "Show completed" button.

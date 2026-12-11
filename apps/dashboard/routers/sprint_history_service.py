@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import sys as _sys
 from pathlib import Path
 
@@ -1236,10 +1237,28 @@ def _links_from_events(project: str, label: str) -> dict:
     return out
 
 
+_SUMMARY_CACHE_TTL_S = 60.0
+_summary_cache: dict[str, tuple[float, dict[str, dict]]] = {}
+
+
 def _github_summary_by_label(project: str) -> dict[str, dict]:
-    """Map sprint label → {number, url} from cached GitHub sprint-summary issues."""
+    """Map sprint label → {number, url} from GitHub sprint-summary issues.
+
+    Memoised per project for ``_SUMMARY_CACHE_TTL_S`` — including failures —
+    so a History load never pays a ``gh`` round-trip (~0.5 s) on every request.
+    """
     if not project:
         return {}
+    hit = _summary_cache.get(project)
+    now = time.monotonic()
+    if hit and now - hit[0] < _SUMMARY_CACHE_TTL_S:
+        return hit[1]
+    result = _github_summary_by_label_uncached(project)
+    _summary_cache[project] = (now, result)
+    return result
+
+
+def _github_summary_by_label_uncached(project: str) -> dict[str, dict]:
     try:
         import github_client  # noqa: PLC0415
         issues = github_client.list_summary_issues(repo_name=project)

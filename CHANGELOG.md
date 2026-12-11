@@ -1,5 +1,12 @@
 # Changelog
 
+## Sprint 1035
+
+Docs-only pass. **Switch docs and skills to the cmdr CLI (#2708):** new `docs/cmdr.md` documents every `cmdr` command with its flags, an example and its exit codes (including `board` and `stop`), and the `commander-*` skills and sprint docs now drive Commander through `cmdr` instead of raw HTTP endpoints, which stay as a labelled fallback when `cmdr` lacks a command (exit code 6). **Running on ICA quickstart (#2391):** `docs/quickstart.md` gains a "Running on ICA" section. Per-ticket affected tests with a full suite once per sprint (#2707) shipped in the same sprint.
+
+- [#2708](https://github.com/zealchaiwut/commander/issues/2708) Switch docs and skills to the cmdr CLI — 2026-12-11
+- [#2391](https://github.com/zealchaiwut/commander/issues/2391) Add Running on ICA section to quickstart — 2026-12-11
+
 ## Sprint 1025
 
 Planning-board visibility and cross-project navigation, all landing on existing backend data. **Live cross-project status view (#2261):** `static/home.html` was rewritten from the nightly Dev Report into a live status view that consumes `/api/home` directly — per-project sprint state rendered on load instead of a stale generated report. **Definition of Ready — parser, preflight readiness, board gate (#2262):** `GET /api/sprints/{label}/preflight` now sets `ok: false` when `dor_mode == "block"` and any work ticket is `not_ready` (previously `ok` was hard-coded `true`); the `readiness` (`ready` / `not_ready` with per-ticket `missing` reasons) and `dor_mode` fields already returned inline continue to drive the board's ✓/✗ badges. Non-work tickets (`sprint-summary`, `docs`, `documentation`) are skipped; DoR stays advisory in `warn`/`off` modes. **Diagnostics reachable from the shell (#2263):** `diagnostics.html` now has a nav link from the current project shell so it is no longer an orphaned page. **Surface buried planning data (#2264):** the sprint board injects two server-computed panels inline on cards — a stale-estimate warning row (from `/preflight` `warnings.stale_estimates`, planning-state cards) and a collapsible per-ticket estimate-vs-actual panel (from `/api/sprints/{label}/estimate-vs-actual`, finished-sprint cards) — surfacing data that previously required opening a modal. **Project switcher in the header (#2291):** a keyboard-accessible, all-viewport `<select>` in the project header switches projects while preserving the active tab, so navigation no longer routes back through the home page. Bundle rebuilt and committed.

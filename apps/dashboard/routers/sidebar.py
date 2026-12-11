@@ -66,6 +66,22 @@ def _progress(repo: str, label: str) -> dict | None:
     return {"done": done, "total": len(work)}
 
 
+def _uat_pending_repos(projs: list[dict]) -> set[str]:
+    """Repos with an open UAT-labelled ticket, read from the local issues mirror (no GH calls)."""
+    import db  # noqa: PLC0415
+    out: set[str] = set()
+    for proj in projs:
+        try:
+            issues = db.get_mirrored_issues(proj["repo"])
+        except Exception:
+            continue
+        if _ATTENTION_LABELS - {"needs-rework"} & {
+                lbl.get("name") if isinstance(lbl, dict) else lbl
+                for i in issues if i.get("state", "open") == "open" for lbl in i.get("labels", [])}:
+            out.add(proj["repo"])
+    return out
+
+
 @router.get("/api/sidebar")
 def get_sidebar():
     srv = _server()
@@ -80,6 +96,7 @@ def get_sidebar():
         attention = len(_collect_attention_rows())  # same source as the Overview list
     except Exception:
         attention = 0
+    uat_repos = _uat_pending_repos(projs)
     for proj in projs:
         repo = proj["repo"]
         slug = repo.split("/")[-1]
@@ -87,11 +104,15 @@ def get_sidebar():
         entry: dict = {
             "name": ident["name"], "slug": slug, "repo": repo,
             "color": ident["color"], "sprint_running": None,
+            "status": "idle", "uat_sprint": None,
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
         if r0:
             label = r0["sprint_label"]
             entry["sprint_running"] = {"label": label, "progress": _progress(repo, label)}
+            entry["status"] = "running"
+        elif repo in uat_repos:
+            entry["status"] = "uat-pending"
         out_projects.append(entry)
 
     return {"attention_count": attention, "projects": out_projects}

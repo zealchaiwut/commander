@@ -10023,7 +10023,8 @@ ${log || ""}`;
       else if (pct != null && pct >= 80)
         style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
       const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
-      const tip = total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
+      const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
+      const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
       return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";
     }).join("");
   }
@@ -10119,12 +10120,15 @@ ${log || ""}`;
   __export(projects_table_exports, {
     COLUMNS: () => COLUMNS,
     EMPTY: () => EMPTY,
+    fmtDuration: () => fmtDuration2,
     fmtLastRun: () => fmtLastRun,
     fmtPct: () => fmtPct,
+    legendText: () => legendText,
     loadProjects: () => loadProjects,
     progressHtml: () => progressHtml,
     progressSegments: () => progressSegments,
     rowHtml: () => rowHtml3,
+    sprintCellHtml: () => sprintCellHtml,
     startedByText: () => startedByText,
     tableHtml: () => tableHtml
   });
@@ -10138,8 +10142,7 @@ ${log || ""}`;
     "Started by",
     "Last run",
     "Backlog",
-    "1st pass",
-    "Rework"
+    "1st pass"
   ];
   var STATUS_LABEL = { running: "Running", idle: "Idle", "uat-pending": "UAT pending" };
   function progressSegments(counts) {
@@ -10193,15 +10196,66 @@ ${log || ""}`;
       return "Claude Code";
     return s === "unknown" ? "unknown" : s;
   }
-  function progressHtml(counts) {
+  function fmtDuration2(sec) {
+    const n = Number(sec);
+    if (!Number.isFinite(n) || n < 0)
+      return "";
+    const m = Math.round(n / 60);
+    return m >= 60 ? Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m" : Math.max(m, 1) + "m";
+  }
+  function legendText(counts) {
+    const s = progressSegments(counts);
+    if (!s.total)
+      return "";
+    const queued = Math.max(0, s.total - s.doneCount - s.failedCount - s.runningCount);
+    return [
+      s.doneCount + " done",
+      s.failedCount && s.failedCount + " failed",
+      s.runningCount && s.runningCount + " running",
+      queued && queued + " queued"
+    ].filter(Boolean).join(", ");
+  }
+  function sprintHref(p, label) {
+    const m = /^sprint-(\d+)/.exec(label || "");
+    return m ? "/project/" + encodeURIComponent(p.slug || String(p.repo || "").split("/").pop()) + "/sprint-mgmt?sprint=" + m[1] : null;
+  }
+  function sprintName(label) {
+    return String(label || "").replace(/^sprint-/, "Sprint ");
+  }
+  function sprintCellHtml(p) {
+    if (p.status === "uat-pending" && (p.uat_sprint || p.sprint)) {
+      const label = p.uat_sprint || p.sprint;
+      const href = sprintHref(p, label);
+      const t = esc(sprintName(label)) + " \xB7 awaiting sign-off";
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc(href) + '">' + t + "</a>" : t;
+    }
+    if (p.status === "idle" && p.last_sprint) {
+      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc(p.last_sprint.status) + '">Last sprint ' + esc(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc(sprintName(p.last_sprint.label)) + "</div>";
+    }
+    return esc(val(p.sprint));
+  }
+  function progressHtml(counts, opts) {
+    const o = opts || {};
+    const legend = legendText(counts);
     const s = progressSegments(counts);
     const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
+  }
+  function shownCounts(p) {
+    const c = p.counts || {};
+    if (p.status === "idle" && !c.total && p.last_sprint && p.last_sprint.counts)
+      return p.last_sprint.counts;
+    return p.counts;
+  }
+  function lastRunText(p) {
+    const base = fmtLastRun(p.last_run);
+    const d = fmtDuration2(p.last_run_duration_sec);
+    return d && base !== EMPTY ? base + ", " + d : base;
   }
   function rowHtml3(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + esc(val(p.sprint)) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(p.counts) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(fmtLastRun(p.last_run)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + '</td><td data-ref="overview.projects-table.rework">' + esc(fmtPct(p.rework_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
@@ -10233,6 +10287,7 @@ ${log || ""}`;
     COLUMNS: () => COLUMNS2,
     EMPTY: () => EMPTY2,
     driftInfo: () => driftInfo,
+    isProblem: () => isProblem,
     loadEnvironments: () => loadEnvironments,
     loadStates: () => loadStates,
     rowHtml: () => rowHtml4,
@@ -10247,7 +10302,7 @@ ${log || ""}`;
   var STATUS = {
     running: { label: "Running", bg: "#DCFCE7", fg: "#166534" },
     stopped: { label: "Stopped", bg: "#FEE2E2", fg: "#991B1B" },
-    unknown: { label: "Unknown", bg: "#F4F4F5", fg: "#52525B" }
+    unknown: { label: "Unknown", title: "Status unknown: this environment is not hosted on this machine, so its run state cannot be checked.", bg: "#F4F4F5", fg: "#52525B" }
   };
   function statusKey(state) {
     return state === "running" ? "running" : state === "stopped" ? "stopped" : "unknown";
@@ -10267,15 +10322,41 @@ ${log || ""}`;
     const s = STATUS[k];
     const d = driftInfo(card.commits_behind);
     const driftCell = d.behind ? '<span class="ov-chip" style="background:#FEF3C7;color:#92400E">' + esc(d.text) + "</span>" : esc(d.text);
-    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '" style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
   }
+  function isProblem(card, state) {
+    const k = statusKey(state);
+    return k === "stopped" || driftInfo(card.commits_behind).behind;
+  }
+  function tbl(rows, states) {
+    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") + "</tbody></table>";
+  }
   function tableHtml2(cards, states) {
     const rows = sortCards(Array.isArray(cards) ? cards : []);
-    const body = rows.length ? rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") : '<tr><td colspan="' + COLUMNS2.length + '" class="ov-empty">No projects.</td></tr>';
-    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>";
+    const st = states || {};
+    if (!rows.length)
+      return '<p class="ov-empty">No projects.</p>';
+    const groups = [];
+    rows.forEach((c) => {
+      let g = groups[groups.length - 1];
+      if (!g || g.project !== c.project) {
+        g = { project: c.project, rows: [] };
+        groups.push(g);
+      }
+      g.rows.push(c);
+    });
+    const out = groups.map((g) => {
+      const bad = g.rows.filter((c) => isProblem(c, st[c.project + "/" + c.env]));
+      const ok = g.rows.filter((c) => !bad.includes(c));
+      return '<div data-ref="overview.environments.group" data-project="' + esc(g.project) + '" style="padding:8px 10px"><div style="font-weight:600;margin-bottom:4px">' + esc(g.project) + "</div>" + (bad.length ? tbl(bad, st) : '<div class="ov-empty" data-ref="overview.environments.all-clear">All environments in sync</div>') + (ok.length ? '<details data-ref="overview.environments.expander"><summary>' + ok.length + " more environment" + (ok.length === 1 ? "" : "s") + "</summary>" + tbl(ok, st) + "</details>" : "") + "</div>";
+    }).join("");
+    return out + manageLink(groups[0].project);
+  }
+  function manageLink(project) {
+    return '<div style="padding:8px 10px"><a data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy">Manage in More, Deploy</a></div>';
   }
   async function defaultFetch(u) {
     const r = await fetch(u);
@@ -10305,10 +10386,13 @@ ${log || ""}`;
     if (!host)
       return null;
     const f = fetcher || defaultFetch;
+    if (host.style)
+      host.style.minHeight = "220px";
     host.innerHTML = '<p class="ov-empty" role="status">Loading environments\u2026</p>';
     try {
       const data = await f("/api/deploy/overview");
-      const cards = (data && data.environments || []).filter((c) => c && c.project && c.env);
+      const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
+      const cards = (data && data.environments || []).filter((c) => c && c.project && c.env && (!reg || reg.has(c.project)));
       host.innerHTML = tableHtml2(cards, {});
       const states = await loadStates(cards, f);
       host.innerHTML = tableHtml2(cards, states);

@@ -13,8 +13,10 @@ everything else is reported back as an error.
 ```bash
 export COMMANDER_URL="${COMMANDER_URL:-http://localhost:8000}"
 export PROJECT="${PROJECT:-zealchaiwut/commander}"
-AUTH=(-H "Authorization: Bearer ${COMMANDER_API_TOKEN}")
+AUTH=(-H "Authorization: Bearer ${COMMANDER_API_TOKEN}")   # fallback only
 ```
+
+Use `cmdr` first; raw `curl` below is a labelled fallback.
 
 ## 1. Split the input into atomic requirements
 
@@ -80,7 +82,27 @@ When the requirement comes from an approved canvas (`docs/design/<slug>/`):
 - one ticket per object group that can ship alone; never "implement the whole
   artboard" in one ticket.
 
-## 5. Submit to Commander (real API — form fields, not JSON)
+## 5. Submit to Commander with `cmdr bulk`
+
+Use the **`cmdr` CLI** first (`docs/cmdr.md`):
+
+```bash
+export COMMANDER_PROJECT="${COMMANDER_PROJECT:-zealchaiwut/commander}"
+cat > /tmp/bulk.json <<'JSON'
+{"prompts": ["<requirement 1, with context>", "<requirement 2>"],
+ "default_labels": ["enhancement"], "concurrency": 2}
+JSON
+cmdr bulk /tmp/bulk.json        # or: cmdr bulk -  (stdin); prints the job id
+cmdr create-sprint --tickets 2490,2491   # optional: group the posted tickets
+```
+
+Exit 2 = invalid input (max 25 prompts). `cmdr bulk` submits the job; reviewing
+and posting the drafts below still uses the raw fallback, since `cmdr` has no
+command for it yet.
+
+### Fallback — raw HTTP (labelled; only when `cmdr` lacks the command or exits 6)
+
+Submit (real API — form fields, not JSON):
 
 ```bash
 curl -s "${AUTH[@]}" -X POST "$COMMANDER_URL/api/tickets/bulk" \

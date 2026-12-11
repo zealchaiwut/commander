@@ -202,7 +202,8 @@ integer) and `sprint_label`. Max 25 prompts. Prints the server response
 (including `job_id`).
 
 ```
-$ echo '["Add a CSV export to the history tab"]' | cmdr bulk -
+$ echo '["Add a CSV export to the history tab"]' > prompts.json
+$ cmdr bulk prompts.json
 job_id: 9b2e...
 ```
 

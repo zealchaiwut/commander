@@ -2025,6 +2025,8 @@ Replace the existing draft (${data.existing_label})?`
   ]);
   var _HIST_INBOX_STATES = _HIST_ACTION_STATES;
   function _histNeedsActionCount() {
+    if ((_histLedgerData || []).some((s) => s && s.display_state))
+      return _histBadgeCounts(_histLedgerData).failed;
     return (_histLedgerData || []).reduce(
       (acc, s) => acc + (_HIST_ACTION_STATES.has(s && s.lifecycle_state) ? 1 : 0),
       0
@@ -2032,8 +2034,11 @@ Replace the existing draft (${data.existing_label})?`
   }
   var _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
+  var _HIST_PAGE_SIZE = 20;
+  var _histTotal = 0;
+  var _histLoadingMore = false;
+  var _histLoadMoreFailed = false;
   var _histExpanded = /* @__PURE__ */ new Set();
-  var _histDidAutoExpand = false;
   var _histFoldSize = 10;
   var _histFoldExpanded = /* @__PURE__ */ new Set();
   var _histLedgerCacheRepo = "";
@@ -2047,6 +2052,9 @@ Replace the existing draft (${data.existing_label})?`
   function _histResetLedgerCache() {
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
+    _histTotal = 0;
+    _histLoadingMore = false;
+    _histLoadMoreFailed = false;
     _histLedgerCacheRepo = "";
     _histLedgerCacheAt = 0;
     _histLedgerInflight = null;
@@ -2145,6 +2153,11 @@ Replace the existing draft (${data.existing_label})?`
     return _histIssueChip(iss, { binary: _histSprintShowsBinaryIssues(sprint) }).cls === "merged";
   }
   function _histProgressText(s, group) {
+    if (s && s.counts && !group) {
+      const c = s.counts;
+      const moved = c.moved ? ` \xB7 ${c.moved} moved` : "";
+      return c.total || c.moved ? `${c.done}/${c.total} done${moved}` : "";
+    }
     const issues = group ? _histIssuesForDisplay(s, group) : Array.isArray(s.issues) ? s.issues : [];
     if (!issues.length)
       return "";
@@ -2195,6 +2208,9 @@ Replace the existing draft (${data.existing_label})?`
       return base;
     const sep = base.includes("?") ? "&" : "?";
     return base + sep + "issue=" + encodeURIComponent(String(issueNum)) + "&view=raw";
+  }
+  function _histLogDrawerAttrs(s, num, title, reason) {
+    return `data-fd-log="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title))}" data-fd-reason="${escHtml(String(reason))}"`;
   }
   function _histFailedIssueMeta(ft, s) {
     const issues = Array.isArray(s.issues) ? s.issues : [];
@@ -2407,7 +2423,22 @@ Replace the existing draft (${data.existing_label})?`
              <i class="ti ti-list-details"></i> Logs</a>`;
     return `<div class="hist-links">${html}</div>`;
   }
+  var _HIST_DISPLAY_CHIPS = {
+    running: ["running", "RUNNING"],
+    needs_signoff: ["needs_signoff", "NEEDS SIGN-OFF"],
+    ready_to_merge: ["ready_to_merge", "READY TO MERGE"],
+    failed: ["failed", "FAILED"],
+    partial: ["partial", "PARTIAL"],
+    completed: ["completed", "COMPLETED"],
+    deleted: ["deleted", "DELETED"]
+  };
   function _histStateChip(state, sprint) {
+    const ds = sprint && sprint.display_state;
+    if (ds && _HIST_DISPLAY_CHIPS[ds]) {
+      const pair2 = _HIST_DISPLAY_CHIPS[ds];
+      const note = sprint.display_note ? ` title="${escHtml(String(sprint.display_note))}"` : "";
+      return `<span class="hist-state ${pair2[0]}"${note}>${pair2[1]}</span>`;
+    }
     const s = (state || "unknown").toLowerCase();
     const er = sprint && sprint.end_reason ? String(sprint.end_reason).toLowerCase() : "";
     const displayState = s === "needs_rework" && (er === "natural" || er === "merge_sprint") && sprint && !_histSprintFailed(sprint) ? "ready_to_merge" : s === "needs_rework" && er === "queued" ? "queued_rerun" : s;
@@ -2452,53 +2483,6 @@ Replace the existing draft (${data.existing_label})?`
     <div class="split-bar">${segs}</div>
     <div class="split-legend">${legend}</div>
   </div>`;
-  }
-  function _histShouldAutoExpand(s) {
-    if (!s || !s.label)
-      return false;
-    const st = (s.lifecycle_state || "").toLowerCase();
-    if (_histIsLocked(st))
-      return false;
-    return st === "needs_rework" || st === "failed" || st === "ready_to_merge" || st === "running" || st === "draft" || st === "planned" || st === "partial_finished";
-  }
-  var _histCollapseDefaultsApplied = /* @__PURE__ */ new Set();
-  function _histAutoExpandRecent(groups) {
-    const _expand = (s) => {
-      if (!_histShouldAutoExpand(s))
-        return;
-      _histExpanded.add(s.label);
-      _histLoadRunStats(s.label);
-    };
-    for (let i = 0; i < groups.length; i++) {
-      const g = groups[i];
-      const children = g.children || [];
-      const baseLbl = g.baseLabel || g.baseSprint && g.baseSprint.label || "";
-      if (children.length && baseLbl && !_histCollapseDefaultsApplied.has(baseLbl)) {
-        _histCollapseDefaultsApplied.add(baseLbl);
-        const parentSt = (g.baseSprint && g.baseSprint.lifecycle_state || "").toLowerCase();
-        const anyChildOpen = children.some((c) => {
-          const cst = (c.lifecycle_state || "").toLowerCase();
-          return cst !== "completed" && cst !== "deleted";
-        });
-        if (g.baseSprint && parentSt === "completed" && !anyChildOpen) {
-          _histExpanded.delete(g.baseSprint.label);
-        }
-      }
-      if (i >= _histFoldSize)
-        continue;
-      if (children.length) {
-        if (g.baseSprint && (_histShouldAutoExpand(g.baseSprint) || _histIssuesForDisplay(g.baseSprint, g).length)) {
-          _expand(g.baseSprint);
-        }
-        for (const c of children) {
-          if (_histShouldAutoExpand(c) || _histIssuesForDisplay(c, g).length) {
-            _expand(c);
-          }
-        }
-      } else {
-        _expand(g.baseSprint);
-      }
-    }
   }
   function _histMergeGanttTickets(s, stats) {
     const byNum = /* @__PURE__ */ new Map();
@@ -2948,7 +2932,7 @@ Replace the existing draft (${data.existing_label})?`
     if (fixN)
       dur += ` \xB7 ${fixN} fix`;
     const reason = crashed && iss.failure_reason ? `<span class="hist-irow-reason">${escHtml(String(iss.failure_reason))}</span>` : "";
-    const logHtml = crashed && num != null ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>` : "";
+    const logHtml = crashed && num != null ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" ${_histLogDrawerAttrs(s, num, titleText, iss.failure_reason || "")} onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>` : "";
     return `<div class="hist-irow${crashed ? " hist-irow--failed" : ""}${clickable ? " hist-irow-link" : ""}"${clickable}>
     ${icon}
     <span class="hist-irow-main">
@@ -3038,11 +3022,15 @@ Replace the existing draft (${data.existing_label})?`
     const display = sprintLabelDisplay(s.label);
     const fromLine = !isLineageParent && _histIsChild(s.label) ? _histParentFromLabel(s.label) : "";
     const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
-    const recoveryBtn = _histRecoveryBtnHtml(s);
-    const deleteBtn = _histDeleteBtnHtml(s);
     const secondaryLinks = _histSecondaryLinksHtml(s);
-    const bulkBtn = opts.bulkCompleteBtn || "";
-    const headRight = `<span class="hist-child-head-right">${secondaryLinks}${recoveryBtn}${deleteBtn}${bulkBtn}</span>`;
+    const primaryBtn = _histPrimaryBtnHtml(s);
+    const menu = _histMenuHtml(
+      s,
+      opts.bulkCompleteBtn,
+      _histRecoveryBtnHtml(s, { menu: true }),
+      _histDeleteBtnHtml(s, { menu: true })
+    );
+    const headRight = `<span class="hist-child-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-child-body">
@@ -3096,7 +3084,7 @@ Replace the existing draft (${data.existing_label})?`
           ${titleHtml}${accentHtml}
         </span>
         ${timeHtml}
-        <a class="wl-log" href="${logHref}" onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>
+        <a class="wl-log" href="${logHref}" ${_histLogDrawerAttrs(s, ft.ticket_id, "", "")} onclick="event.stopPropagation()" title="View issue log">Log \u2192</a>
       </div>`;
       }).join("");
       const summary = !failed.length && sprintReason ? `<div class="wl-item"><span class="wl-reason-accent">${escHtml(String(sprintReason))}</span></div>` : "";
@@ -3169,7 +3157,7 @@ Replace the existing draft (${data.existing_label})?`
     }
     _histRenderLedger(_histLedgerData);
   }
-  function _histRecoveryBtnHtml(s) {
+  function _histRecoveryBtnHtml(s, opts) {
     if (_histIsLocked(s.lifecycle_state))
       return "";
     const state = (s.lifecycle_state || "").toLowerCase();
@@ -3178,6 +3166,8 @@ Replace the existing draft (${data.existing_label})?`
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">
       <i class="ti ti-git-compare"></i> Reconcile</button>`;
+    if (opts && opts.menu)
+      return state === "running" ? "" : reconcileBtn;
     if (_histSprintFailed(s) || state === "needs_rework" || state === "failed" || state === "cancelled") {
       return reconcileBtn;
     }
@@ -3198,7 +3188,7 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     return reconcileBtn;
   }
-  function _histDeleteBtnHtml(s) {
+  function _histDeleteBtnHtml(s, opts) {
     if (_histIsLocked(s.lifecycle_state))
       return "";
     const state = (s.lifecycle_state || "").toLowerCase();
@@ -3213,6 +3203,11 @@ Replace the existing draft (${data.existing_label})?`
     if (!actionable.has(state))
       return "";
     const lbl = escHtml(s.label || "");
+    if (opts && opts.menu) {
+      return `<button type="button" class="hist-head-btn hist-head-btn--delete"
+    onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
+    title="Delete sprint"><i class="ti ti-trash"></i> Delete</button>`;
+    }
     return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon"
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i></button>`;
@@ -3240,6 +3235,63 @@ Replace the existing draft (${data.existing_label})?`
     <i class="ti ti-list-details"></i> Logs</a>`;
     return html;
   }
+  var _histActionErr = {};
+  function _histPrimaryAction(s) {
+    const lbl = escHtml(s && s.label || "");
+    switch (_histDS(s)) {
+      case "needs_signoff":
+        return { text: "Sign off", icon: "ti-circle-check", onclick: `smgmtFinishSprint('${lbl}')` };
+      case "ready_to_merge":
+        return { text: "Finish to develop", icon: "ti-git-merge", onclick: `smgmtFinishSprint('${lbl}')` };
+      case "failed":
+      case "partial":
+        return { text: "Retry failed", icon: "ti-refresh", onclick: `_histRetryFailed('${lbl}')` };
+      case "running":
+        return { text: "View run", icon: "ti-player-play", onclick: "_smgmtShowSubView('running')" };
+      default:
+        return null;
+    }
+  }
+  function _histPrimaryBtnHtml(s) {
+    const a = _histPrimaryAction(s);
+    if (!a)
+      return "";
+    return `<button type="button" class="hist-head-btn hist-primary-btn" data-ref="history.primary-action"
+    onclick="event.stopPropagation();${a.onclick}"><i class="ti ${a.icon}"></i> ${a.text}</button>`;
+  }
+  function _histMenuHtml(s, bulkBtn, recoveryBtn, deleteBtn) {
+    const items = [recoveryBtn, bulkBtn || "", deleteBtn].join("");
+    if (!items.trim())
+      return "";
+    return `<details class="hist-menu" data-ref="history.card-menu" onclick="event.stopPropagation()">
+    <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
+    <div class="hist-menu-pop">${items}</div>
+  </details>`;
+  }
+  async function _histRetryFailed(label) {
+    const s = (_histLedgerData || []).find((x) => x.label === label) || { label };
+    delete _histActionErr[label];
+    try {
+      const resp = await fetch(`/api/sprints/${encodeURIComponent(label)}/rerun`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: _histRepo(s) || _cachedFullRepo[_slug] || null })
+      });
+      if (!resp.ok)
+        throw new Error("Retry failed (" + resp.status + ")");
+      _histResetLedgerCache();
+      const repo = _cachedFullRepo[_slug];
+      if (repo)
+        await _histLoadLedger2(repo, { force: true });
+    } catch (e) {
+      _histActionErr[label] = e && e.message || "Retry failed";
+      _histRenderLedger(_histLedgerData);
+    }
+  }
+  function _histActionErrHtml(s) {
+    const m = _histActionErr[s.label];
+    return m ? `<div class="hist-act-err" role="alert">${escHtml(m)}</div>` : "";
+  }
   function _histCardHtml(s, opts) {
     opts = opts || {};
     const locked = _histIsLocked(s.lifecycle_state);
@@ -3253,19 +3305,26 @@ Replace the existing draft (${data.existing_label})?`
     if (expanded)
       cls.push("expanded");
     const lifecycle = (s.lifecycle_state || "").toLowerCase();
-    if (lifecycle === "completed")
+    const dstate = s.display_state || lifecycle;
+    if (dstate === "completed")
       cls.push("settled");
-    if (lifecycle === "ready_to_merge")
+    if (dstate === "ready_to_merge")
       cls.push("ready");
+    if (s.display_state)
+      cls.push("ds-" + s.display_state);
     const display = typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "";
     const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
     const lbl = escHtml(s.label || "");
     const headStatsHtml = _histHeadStatsHtml(s);
-    const recoveryBtn = _histRecoveryBtnHtml(s);
-    const bulkBtn = opts.bulkCompleteBtn || "";
-    const deleteBtn = _histDeleteBtnHtml(s);
     const secondaryLinks = _histSecondaryLinksHtml(s);
-    const headRight = secondaryLinks || deleteBtn || bulkBtn || recoveryBtn ? `<span class="hist-card-head-right">${secondaryLinks}${recoveryBtn}${deleteBtn}${bulkBtn}</span>` : "";
+    const primaryBtn = _histPrimaryBtnHtml(s);
+    const menu = _histMenuHtml(
+      s,
+      opts.bulkCompleteBtn,
+      _histRecoveryBtnHtml(s, { menu: true }),
+      _histDeleteBtnHtml(s, { menu: true })
+    );
+    const headRight = `<span class="hist-card-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-card-body">
@@ -3285,6 +3344,7 @@ Replace the existing draft (${data.existing_label})?`
       </div>
       ${headRight}
     </div>
+    ${_histActionErrHtml(s)}
     ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
@@ -3451,77 +3511,6 @@ Replace the existing draft (${data.existing_label})?`
       dataRef: "history.sprint-card"
     }) : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
   }
-  function _histTicketsDone(s) {
-    const issues = Array.isArray(s.issues) ? s.issues : [];
-    return issues.filter((i) => (i.state || "").toLowerCase() === "merged").length;
-  }
-  function _histPartitionGroups(groups, foldSize) {
-    foldSize = Math.max(1, foldSize | 0);
-    const recent = groups.slice(0, foldSize);
-    const older = groups.slice(foldSize);
-    const folds = [];
-    for (let i = 0; i < older.length; i += foldSize) {
-      const chunk = older.slice(i, i + foldSize);
-      const nums = chunk.map((g) => _histLabelParts(g.baseLabel).baseNum).filter((n) => n > 0);
-      folds.push({
-        id: "fold-" + i,
-        groups: chunk,
-        sprints: chunk.flatMap(_histGroupMembers),
-        from: nums.length ? Math.min(...nums) : null,
-        to: nums.length ? Math.max(...nums) : null
-      });
-    }
-    return { recent, folds };
-  }
-  function _histFoldAgg(group) {
-    let done = 0, failed = 0, accSum = 0, accN = 0;
-    group.forEach((s) => {
-      done += _histTicketsDone(s);
-      const _fst = (s.lifecycle_state || "").toLowerCase();
-      if (_fst === "needs_rework" || _fst === "failed")
-        failed += 1;
-      const acc = s.estimate_accuracy;
-      if (acc != null && !isNaN(acc)) {
-        accSum += Number(acc);
-        accN += 1;
-      }
-    });
-    return {
-      done,
-      failed,
-      avgAcc: accN ? accSum / accN : null,
-      count: group.length
-    };
-  }
-  function _histFoldAggHtml(group) {
-    const a = _histFoldAgg(group);
-    const acc = a.avgAcc != null ? Number(a.avgAcc).toFixed(2) + "\xD7" : "\u2014";
-    return `<div class="fold-agg">
-    <span class="fold-stat"><i class="ti ti-checks"></i> ${a.done} done</span>
-    <span class="fold-stat"><i class="ti ti-gauge"></i> ${escHtml(acc)} avg est</span>
-    <span class="fold-stat fold-stat--fail"><i class="ti ti-alert-triangle"></i> ${a.failed} failed</span>
-  </div>`;
-  }
-  function _histFoldHtml(fold) {
-    const open = _histFoldExpanded.has(fold.id);
-    const chev = open ? "ti-chevron-down" : "ti-chevron-right";
-    const range = fold.from != null && fold.to != null ? fold.from === fold.to ? "Sprint " + fold.from : "Sprints " + fold.from + "\u2013" + fold.to : "Sprints \xB7 " + fold.sprints.length;
-    const fid = escHtml(fold.id);
-    const nums = (fold.groups || []).map((g) => _histLabelParts(g.baseLabel).baseNum).filter((n) => n > 0);
-    const chips = !open && nums.length ? `<div class="fold-chip-row" onclick="event.stopPropagation();_histToggleFold('${fid}')">` + nums.map((n) => `<span class="fold-num-chip">${n}</span>`).join("") + "</div>" : "";
-    const body = open ? `<div class="fold-body">${(fold.groups || []).map(_histGroupHtml).join("")}</div>` : "";
-    return `<div class="fold ${open ? "expanded" : ""}" data-fold="${fid}">
-    <div class="fold-head" onclick="_histToggleFold('${fid}')">
-      <i class="ti ${chev} fold-chev"></i>
-      <span class="fold-title">${open ? escHtml(range) : "Older sprints"}</span>
-      ${open ? `<span class="fold-count">${fold.sprints.length} sprints</span>` : ""}
-      ${chips}
-      <span class="fold-spacer"></span>
-      ${_histFoldAggHtml(fold.sprints)}
-    </div>
-    ${body}
-  </div>`;
-  }
   function _histToggleFold(id) {
     if (_histFoldExpanded.has(id))
       _histFoldExpanded.delete(id);
@@ -3529,10 +3518,18 @@ Replace the existing draft (${data.existing_label})?`
       _histFoldExpanded.add(id);
     _histRenderLedger(_histLedgerData);
   }
-  function _histToolbarHtml() {
-    const note = _histShowClosed ? `<span class="hist-toolbar-note"><i class="ti ti-history"></i> Full archive \u2014 older sprint groups collapse into numbered folds; click to expand.</span>` : `<span class="hist-toolbar-note"><i class="ti ti-inbox"></i> Action inbox \u2014 sprints needing Complete, Re-run, or Bulk complete. Lineage groups stay together (e.g. Sprint 98 with 98.1).</span>`;
-    const signOffBtn = `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn" onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox"><i class="ti ti-circle-check"></i> Sign off all ready</button>`;
-    return `<div class="hist-toolbar">${note}${signOffBtn}</div>`;
+  function _histToolbarHtml(legendHtml) {
+    const item = (icon, label, onclick, extra) => `<button type="button" class="hist-menu-item" ${extra || ""} onclick="${onclick}"><i class="ti ${icon}"></i> ${label}</button>`;
+    return `<div class="hist-toolbar"><details class="hist-menu hist-toolbar-menu" data-ref="history.toolbar-menu">
+    <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
+    <div class="hist-menu-pop">
+      ${item("ti-circle-check", "Sign off all ready", "_histBulkSignOff()", 'id="hist-bulk-signoff-btn"')}
+      ${item("ti-refresh", "Refresh all", "_histForceRefresh()", 'id="hist-refresh-btn"')}
+      ${item("ti-download", "Export CSV", "_histCsvExport()")}
+      ${item("ti-upload", "Import CSV", "document.getElementById('hist-csv-file').click()")}
+      ${legendHtml || ""}
+    </div>
+  </details></div>`;
   }
   async function _histScanStale2() {
     const repo = _cachedFullRepo[_slug];
@@ -3649,11 +3646,26 @@ Replace the existing draft (${data.existing_label})?`
     ["partial", "Partial"],
     ["ready", "Ready to merge"],
     ["uat", "Waiting UAT"],
+    ["signoff", "Needs sign off"],
     ["done", "Done"]
   ];
   function _histSprintMatchesStatus(s, key) {
     if (key === "all")
       return true;
+    if (s && s.display_state) {
+      const ds = s.display_state;
+      if (key === "failed")
+        return ds === "failed";
+      if (key === "partial")
+        return ds === "partial";
+      if (key === "ready")
+        return ds === "ready_to_merge";
+      if (key === "uat" || key === "signoff")
+        return ds === "needs_signoff";
+      if (key === "done")
+        return ds === "completed";
+      return true;
+    }
     const st = (s && s.lifecycle_state || "").toLowerCase();
     if (key === "failed") {
       return _histSprintFailed(s) || Array.isArray(s.failed_tickets) && s.failed_tickets.length > 0;
@@ -3662,7 +3674,7 @@ Replace the existing draft (${data.existing_label})?`
       return st === "partial_finished";
     if (key === "ready")
       return st === "ready_to_merge";
-    if (key === "uat")
+    if (key === "uat" || key === "signoff")
       return st === "waiting_uat" || st === "uat";
     if (key === "done")
       return st === "completed" || st === "finished";
@@ -3686,6 +3698,8 @@ Replace the existing draft (${data.existing_label})?`
     );
   }
   function _histChipCount(sprints, key) {
+    if (key === "all")
+      return Math.max(_histTotal, sprints.length);
     return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
   }
   function _histRenderFilters(sprints) {
@@ -3710,7 +3724,7 @@ Replace the existing draft (${data.existing_label})?`
     _histRenderLedger(_histLedgerData);
   }
   function _histTidyHtml(sprints) {
-    const items = sprints.map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
+    const items = sprints.filter((s) => s.display_state !== "deleted").map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
     const total = items.reduce((a, x) => a + x.n, 0);
     if (!total)
       return "";
@@ -3720,9 +3734,116 @@ Replace the existing draft (${data.existing_label})?`
         (c) => !c.ok && c.name === "stale_labels"
       ) ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>` : "";
       const clean = (_histStaleBySprint[s.label] || {}).count ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>` : "";
-      return `<li>${escHtml(sprintLabelDisplay(s.label || ""))} \u2014 ${n} to tidy${clear}${clean}</li>`;
+      return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a> \u2014 ${n} to tidy${clear}${clean}</li>`;
     }).join("")}</ul>` : "";
     return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">\u26A0 ${total} to tidy</button>${list}</div>`;
+  }
+  var _HIST_NEEDS_ORDER = ["running", "ready_to_merge", "needs_signoff", "partial", "failed"];
+  var _HIST_DONE_VISIBLE = 10;
+  var _histShowOlder = false;
+  var _HIST_LIFECYCLE_TO_DISPLAY = {
+    running: "running",
+    draft: "running",
+    planned: "running",
+    ready_to_merge: "ready_to_merge",
+    waiting_uat: "needs_signoff",
+    uat: "needs_signoff",
+    failed: "failed",
+    needs_rework: "failed",
+    cancelled: "failed",
+    partial_finished: "partial",
+    completed: "completed",
+    finished: "completed",
+    deleted: "deleted"
+  };
+  function _histDS(s) {
+    if (!s)
+      return "";
+    return s.display_state || _HIST_LIFECYCLE_TO_DISPLAY[(s.lifecycle_state || "").toLowerCase()] || "";
+  }
+  function _histIsNeedsYou(s) {
+    return _HIST_NEEDS_ORDER.includes(_histDS(s));
+  }
+  function _histBadgeCounts(sprints) {
+    const rows = sprints || _histLedgerData || [];
+    let failed = 0;
+    let signoff = 0;
+    for (const s of rows) {
+      if (s && s.display_state === "failed")
+        failed += 1;
+      else if (s && s.display_state === "needs_signoff")
+        signoff += 1;
+    }
+    return { failed, signoff };
+  }
+  function _histIsLineage(g) {
+    return !!(g.baseSprint && (g.children || []).length);
+  }
+  function _histGroupRank(g) {
+    const ranks = _histGroupMembers(g).filter(_histIsNeedsYou).map((s) => _HIST_NEEDS_ORDER.indexOf(_histDS(s)));
+    return ranks.length ? Math.min(...ranks) : 99;
+  }
+  function _histNeedsYouHtml(groups) {
+    const needs = groups.filter((g) => _histGroupMembers(g).some(_histIsNeedsYou)).sort((a, b) => {
+      const d = _histGroupRank(a) - _histGroupRank(b);
+      return d || _histLabelParts(b.baseLabel).baseNum - _histLabelParts(a.baseLabel).baseNum;
+    });
+    if (!needs.length)
+      return "";
+    const cards = needs.map((g) => {
+      if (_histIsLineage(g) || !g.baseSprint)
+        return _histGroupHtml(g);
+      return _histCardHtml(g.baseSprint, {
+        bulkCompleteBtn: _histBulkCompleteBtnHtml(g)
+      });
+    }).join("");
+    return `<section class="hist-needs" data-ref="history.needs-you">
+    <h3 class="hist-section-title">Needs you <span class="hist-section-count">${needs.length}</span></h3>
+    ${cards}
+  </section>`;
+  }
+  function _histDoneRowHtml(s) {
+    const lbl = escHtml(s.label || "");
+    if (_histExpanded.has(s.label))
+      return _histCardHtml(s);
+    const date = s.merged_at || s.completed_at || s.ended_at || "";
+    const parts = [
+      escHtml(
+        (_histDS(s) === "deleted" ? "deleted" : "merged") + (date ? " " + String(date).slice(0, 10) : "")
+      )
+    ];
+    if (s.duration != null || s.estimate_accuracy != null) {
+      const dur = s.duration != null ? _histFmtSecs(s.duration) : "";
+      const acc = s.estimate_accuracy != null && !isNaN(s.estimate_accuracy) ? Number(s.estimate_accuracy).toFixed(2) + "\xD7 est" : "";
+      parts.push(escHtml([dur, acc].filter(Boolean).join(" \xB7 ")));
+    }
+    const pr = _histPrUrl(s);
+    const prLink = pr ? `<a class="hist-done-pr" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PR #${s.pr_number}</a>` : "";
+    return `<div class="hist-done-row" data-ref="history.sprint-card" data-kind="done-row" data-label="${lbl}" role="button" tabindex="0"
+    aria-expanded="false" onclick="_histToggleCard('${lbl}')"
+    onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_histToggleCard('${lbl}')}">
+    <i class="ti ti-chevron-right hist-chev"></i>
+    <span class="hist-done-title">${escHtml(typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "")}</span>
+    <span class="hist-done-meta">${parts.join(" \xB7 ")}</span>${prLink}
+  </div>`;
+  }
+  function _histDoneHtml(groups) {
+    const done = groups.filter((g) => !_histGroupMembers(g).some(_histIsNeedsYou)).sort(
+      (a, b) => _histLabelParts(b.baseLabel).baseNum - _histLabelParts(a.baseLabel).baseNum
+    );
+    if (!done.length)
+      return "";
+    const shown = _histShowOlder ? done : done.slice(0, _HIST_DONE_VISIBLE);
+    const older = done.length - shown.length;
+    const link = older > 0 ? `<button type="button" class="hist-show-older" data-ref="history.show-older" onclick="_histToggleOlder()">Show ${older} older sprint${older !== 1 ? "s" : ""}</button>` : _histShowOlder && done.length > _HIST_DONE_VISIBLE ? `<button type="button" class="hist-show-older" onclick="_histToggleOlder()">Show fewer</button>` : "";
+    const rows = shown.map(
+      (g) => _histIsLineage(g) || !g.baseSprint ? _histGroupHtml(g) : _histDoneRowHtml(g.baseSprint)
+    ).join("");
+    return `<section class="hist-done" data-ref="history.done">${rows}${link}</section>`;
+  }
+  function _histToggleOlder() {
+    _histShowOlder = !_histShowOlder;
+    _histRenderLedger(_histLedgerData);
   }
   function _histRenderLedger(sprints) {
     const el = document.getElementById("hist-ledger");
@@ -3737,10 +3858,11 @@ Replace the existing draft (${data.existing_label})?`
       return;
     }
     _histRenderFilters(sprints);
-    let groups = _histGroupSprints(sprints);
-    if (!_histShowClosed)
-      groups = groups.filter(_histGroupHasActionable);
-    groups = _histFilterGroups(groups, _histStatusFilter, _histSearchText);
+    const groups = _histFilterGroups(
+      _histGroupSprints(sprints),
+      _histStatusFilter,
+      _histSearchText
+    );
     if (!groups.length) {
       el.innerHTML = _histTidyHtml(sprints) + `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
@@ -3748,18 +3870,8 @@ Replace the existing draft (${data.existing_label})?`
       </div>`;
       return;
     }
-    if (!_histDidAutoExpand && groups.length) {
-      _histAutoExpandRecent(groups);
-      _histDidAutoExpand = true;
-    }
-    let bodyHtml;
-    if (!_histShowClosed) {
-      bodyHtml = groups.map(_histGroupHtml).join("");
-    } else {
-      const { recent, folds } = _histPartitionGroups(groups, _histFoldSize);
-      bodyHtml = recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
-    }
-    el.innerHTML = _histTidyHtml(sprints) + _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+    const bodyHtml = _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
+    el.innerHTML = _histTidyHtml(sprints) + _histToolbarHtml(_histLegendHtml()) + bodyHtml + _histLoadMoreHtml();
   }
   function _histPrefetchLedger(repo) {
     if (!repo)
@@ -3810,7 +3922,7 @@ Replace the existing draft (${data.existing_label})?`
       try {
         const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
         const activeParam = _histShowClosed ? "" : "&active_only=1";
-        const historyUrl = "/api/sprints/history?limit=50" + activeParam + "&project=" + encodeURIComponent(repo || "");
+        const historyUrl = "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=0" + activeParam + "&project=" + encodeURIComponent(repo || "");
         const [sresp, resp] = await Promise.all([
           fetch(settingsUrl).catch(() => null),
           fetch(historyUrl)
@@ -3837,6 +3949,8 @@ Replace the existing draft (${data.existing_label})?`
         const sprints = data.sprints || [];
         _histLedgerData = sprints;
         globalThis._histLedgerData = sprints;
+        _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+        _histLoadMoreFailed = false;
         _histSeedRunStatsFromInline(sprints);
         _histLedgerCacheRepo = repo;
         _histLedgerCacheAt = Date.now();
@@ -3856,6 +3970,57 @@ Replace the existing draft (${data.existing_label})?`
     })();
     _histLedgerInflight = loadPromise;
     await loadPromise;
+  }
+  function _histMergePage(existing, page) {
+    const key = (x) => (x.project || "") + "\0" + (x.label || "");
+    const seen = new Set(existing.map(key));
+    const out = existing.slice();
+    for (const x of page || []) {
+      if (!seen.has(key(x))) {
+        seen.add(key(x));
+        out.push(x);
+      }
+    }
+    return out;
+  }
+  async function _histLoadMore() {
+    const repo = _cachedFullRepo[_slug];
+    if (!repo || _histLoadingMore)
+      return;
+    _histLoadingMore = true;
+    _histLoadMoreFailed = false;
+    _histRenderLedger(_histLedgerData);
+    try {
+      const activeParam = _histShowClosed ? "" : "&active_only=1";
+      const resp = await fetch(
+        "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=" + _histLedgerData.length + activeParam + "&project=" + encodeURIComponent(repo)
+      );
+      if (!resp.ok)
+        throw new Error("http " + resp.status);
+      const data = await resp.json();
+      const page = data.sprints || [];
+      _histSeedRunStatsFromInline(page);
+      _histLedgerData = _histMergePage(_histLedgerData, page);
+      globalThis._histLedgerData = _histLedgerData;
+      if (Number.isFinite(data.total))
+        _histTotal = data.total;
+      if (!page.length)
+        _histTotal = _histLedgerData.length;
+    } catch (_) {
+      _histLoadMoreFailed = true;
+    } finally {
+      _histLoadingMore = false;
+      _histRenderLedger(_histLedgerData);
+    }
+  }
+  function _histLoadMoreHtml() {
+    const remaining = _histTotal - (_histLedgerData || []).length;
+    if (remaining <= 0 && !_histLoadMoreFailed)
+      return "";
+    const err = _histLoadMoreFailed ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>` : "";
+    return `<div class="hist-load-more" data-ref="history.load-more">
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Load more (" + remaining + " left)"}</button>${err}
+  </div>`;
   }
   function _histSyncShowClosedBtn() {
     const btn = document.getElementById("hist-show-closed-btn");
@@ -8154,11 +8319,15 @@ ${listing}`
   globalThis._histResetLedgerCache = _histResetLedgerCache;
   globalThis._histToggleShowClosed = _histToggleShowClosed;
   globalThis._histSetStatusFilter = _histSetStatusFilter;
+  globalThis._histLoadMore = _histLoadMore;
   globalThis._histSearchChange = _histSearchChange;
   globalThis._histToggleTidy = _histToggleTidy;
   globalThis._histForceRefresh = _histForceRefresh;
   globalThis._histSetTtlMin = _histSetTtlMin;
   globalThis._histBulkSignOff = _histBulkSignOff;
+  globalThis._histRetryFailed = _histRetryFailed;
+  globalThis._histToggleOlder = _histToggleOlder;
+  globalThis._histBadgeCounts = _histBadgeCounts;
   globalThis._histClearStaleLabels = _histClearStaleLabels;
   globalThis._histIsLoading = _histIsLoading;
   globalThis._sHealthBuildHtml = _sHealthBuildHtml;
@@ -8199,6 +8368,43 @@ ${listing}`
       return { name, state: o.ok ? "ok" : "failed", duration: o.duration_s };
     });
   }
+  var KNOWN_CATEGORIES = [
+    "coder-no-test-edits",
+    "tests_failed",
+    "design_docs_missing",
+    "baseline_regression",
+    "merge_conflict",
+    "timeout",
+    "lint_failed"
+  ];
+  function parseFailure(reason, log) {
+    const text = `${reason || ""}
+${log || ""}`;
+    const chips = [];
+    const add = (c) => {
+      if (c && !chips.includes(c))
+        chips.push(c);
+    };
+    for (const m of text.matchAll(/\bgate[:= ]+["']?([\w-]+)/gi))
+      add(m[1]);
+    for (const c of KNOWN_CATEGORIES)
+      if (text.includes(c))
+        add(c);
+    const items = [];
+    for (const m of text.matchAll(/(?:FAILED\s+)?((?:[\w./-]+\.py)::[\w:.\[\]-]+)/g)) {
+      if (!items.includes(m[1]))
+        items.push(m[1]);
+    }
+    return { chips, items };
+  }
+  function failedAtStep(steps, chips) {
+    const f = (steps || []).find((s) => s.state === "failed");
+    if (f)
+      return f.name;
+    if ((chips || []).some((c) => /^coder/.test(c)))
+      return "coder";
+    return "tester";
+  }
   async function _errMsg(r) {
     let msg = `HTTP ${r.status}`;
     try {
@@ -8218,12 +8424,18 @@ ${listing}`
   };
   function drawerHtml(st) {
     const sel = st.mode || "tester";
-    const stepsHtml = st.steps ? st.steps.map((s) => {
+    const { chips, items } = parseFailure(st.reason, st.log);
+    const failedAt = failedAtStep(st.steps, chips);
+    const stepsHtml = st.steps ? `<div><div class="fd-h">STEPS</div>${st.steps.map((s) => {
       const icon = s.state === "ok" ? "\u2713" : s.state === "failed" ? "\u2715" : "\xB7";
-      const txt = s.state === "pending" ? "not run" : s.state === "ok" ? "passed" : "failed";
-      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc4(s.name)}</b><span>${_esc4(txt)}${s.duration != null ? " \xB7 " + _esc4(_dur(s.duration)) : ""}</span></div>`;
-    }).join("") : '<div class="fd-empty">No step data available.</div>';
-    const reason = st.reason ? `<div class="fd-reason">${_esc4(st.reason)}</div>` : '<div class="fd-empty">No failure reason recorded.</div>';
+      const txt = s.state === "pending" ? "skipped" : s.state === "ok" ? "done" : "failed";
+      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc4(s.name)}</b><span>${_esc4(txt)}${s.duration != null ? " \xB7 " + _esc4(_dur(s.duration)) : ""}</span><a class="fd-steplog" href="#" data-fd-log="${_esc4(st.issue)}">log</a></div>`;
+    }).join("")}</div>` : '<div class="fd-empty fd-nosteps">No run record was kept for this ticket.</div>';
+    const chipsHtml = chips.length ? `<div class="fd-chips">${chips.map((c) => `<span class="fd-chip">${_esc4(c)}</span>`).join("")}</div>` : "";
+    const itemsHtml = items.length ? `<ul class="fd-items mono">${items.map((i) => `<li>${_esc4(i)}</li>`).join("")}</ul>` : "";
+    const prose = st.reason ? `<details class="fd-agent-output"><summary>Agent output</summary><div class="fd-reason">${_esc4(st.reason)}</div></details>` : "";
+    const reason = chipsHtml || itemsHtml || prose ? `${chipsHtml}${itemsHtml}${prose}` : '<div class="fd-empty">No failure reason recorded.</div>';
+    const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc4(st.issue)}">Open full log</a>`;
     const log = st.log ? `<pre class="fd-log">${_esc4(st.log)}</pre>` : '<div class="fd-empty">No log excerpt available.</div>';
     const target = retryTargetLabel(st.sprint);
     const dis = st.pending ? " disabled" : "";
@@ -8231,14 +8443,14 @@ ${listing}`
     const ok = st.done ? `<div class="fd-ok" role="status">${_esc4(st.done)}</div>` : "";
     const editor = st.editing ? `<div class="fd-spec"><textarea class="fd-spec-text" aria-label="Ticket spec" rows="10"${dis}>${_esc4(st.spec || "")}</textarea><div class="fd-spec-btns"><button type="button" class="btn pri fd-spec-save"${dis}>Save &amp; retry</button><button type="button" class="btn fd-spec-cancel"${dis}>Cancel</button></div></div>` : "";
     return `<aside data-ref="history.failure-drawer" class="fd-drawer" aria-label="Failure details for #${_esc4(st.issue)}">
-  <div class="fd-head"><span class="mono">#${_esc4(st.issue)}</span><span>\xB7 ${_esc4(st.sprint)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
+  <div class="fd-head"><span class="mono">#${_esc4(st.issue)}</span><span>\xB7 ${_esc4(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc4(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
     <h2>${_esc4(st.title || "")}</h2></div>
   <div class="fd-body">
-    <div><div class="fd-h">STEPS</div>${stepsHtml}</div>
-    <div><div class="fd-h">WHY IT FAILED</div>${reason}${log}</div>
+    ${stepsHtml}
+    <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>
     <fieldset data-ref="history.retry-mode" class="fd-mode"><legend class="fd-h">RETRY AS</legend>
-      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b></span></label>
-      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b></span></label>
+      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
+      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
       <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc4(st.note || "")}</textarea>
     </fieldset>
     ${editor}${err}${ok}
@@ -8246,6 +8458,7 @@ ${listing}`
   <div data-ref="history.retry-actions" class="fd-actions">
     <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc4(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
     <div class="fd-row"><button type="button" class="btn fd-edit"${dis}>Edit spec &amp; retry</button><button type="button" class="btn fd-backlog"${dis}>Move to backlog</button></div>
+    <div class="fd-helper">${_esc4(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
   </div>
 </aside>`;
   }
@@ -8286,7 +8499,7 @@ ${listing}`
       throw new Error(await _errMsg(r));
     return r.json();
   }
-  async function openFailureDrawer({ issue, sprint, project, title, reason }, f, doc) {
+  async function openFailureDrawer({ issue, sprint, project, title, reason, showLog }, f, doc) {
     _fetch = f || _fetch || globalThis.fetch.bind(globalThis);
     _doc = doc || _doc || globalThis.document;
     Object.keys(_st).forEach((k) => delete _st[k]);
@@ -8300,14 +8513,15 @@ ${listing}`
       mode: "tester",
       note: "",
       steps: null,
-      log: ""
+      log: "",
+      showLog: !!showLog
     });
     _paint();
     const q = `project=${encodeURIComponent(project)}`;
     const mine = _st.issue;
     const [runs, log] = await Promise.allSettled([
       _json(`/api/sprints/${encodeURIComponent(sprint)}/runs?${q}`),
-      _json(`/api/sprints/${encodeURIComponent(sprint)}/issue/${mine}/log?${q}&tail_lines=40`)
+      _json(`/api/sprints/${encodeURIComponent(sprint)}/issue/${mine}/log?${q}&tail_lines=${showLog ? 500 : 40}`)
     ]);
     if (!_st.open || _st.issue !== mine)
       return;
@@ -8465,6 +8679,29 @@ ${listing}`
       if (t.closest(".fd-spec-cancel")) {
         _st.editing = false;
         return _paint();
+      }
+      const lg = t.closest("[data-fd-log]");
+      if (lg) {
+        if (e.preventDefault)
+          e.preventDefault();
+        if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
+          return void openFailureDrawer({
+            issue: _st.issue,
+            sprint: _st.sprint,
+            project: _st.project,
+            title: _st.title,
+            reason: _st.reason,
+            showLog: true
+          });
+        }
+        return void openFailureDrawer({
+          issue: lg.dataset.fdLog,
+          sprint: lg.dataset.fdSprint,
+          project: lg.dataset.fdProject,
+          title: lg.dataset.fdTitle,
+          reason: lg.dataset.fdReason,
+          showLog: true
+        });
       }
       const row = t.closest("[data-fd-issue]");
       if (row && !t.closest("a")) {
@@ -9653,15 +9890,20 @@ ${listing}`
   __export(needs_attention_exports, {
     KIND_LABEL: () => KIND_LABEL,
     KIND_ORDER: () => KIND_ORDER,
+    TYPE_LABEL: () => TYPE_LABEL,
+    ageText: () => ageText,
     esc: () => esc,
     groupRows: () => groupRows,
     listHtml: () => listHtml,
     loadAttention: () => loadAttention,
     loadUsage: () => loadUsage,
+    metaText: () => metaText,
     mount: () => mount,
     orderRows: () => orderRows,
     rowHref: () => rowHref,
     rowHtml: () => rowHtml2,
+    rowType: () => rowType,
+    summaryText: () => summaryText,
     usageChipsHtml: () => usageChipsHtml
   });
   var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
@@ -9688,22 +9930,60 @@ ${listing}`
   function rowHref(row) {
     return row && row.href || "#";
   }
-  function actionHtml(a, rowId) {
+  var TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
+  var KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
+  var TYPE_COLOR = {
+    failed: "background:#FEE2E2;color:#991B1B",
+    merge: "background:#DCFCE7;color:#166534",
+    uat: "background:#DBEAFE;color:#1E40AF",
+    not_ready: "background:#FEF3C7;color:#92400E"
+  };
+  function rowType(row) {
+    return row.type || KIND_TO_TYPE[row.kind] || "not_ready";
+  }
+  function ageText(ts, now) {
+    const t = Date.parse(ts || "");
+    if (isNaN(t))
+      return "";
+    const s = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 1e3));
+    if (s < 60)
+      return "just now";
+    if (s < 3600)
+      return Math.floor(s / 60) + "m ago";
+    if (s < 86400)
+      return Math.floor(s / 3600) + "h ago";
+    return Math.floor(s / 86400) + "d ago";
+  }
+  function metaText(row, now) {
+    const m = /^sprint-(\d+)/.exec(row.sprint || "");
+    return [row.project, m ? "Sprint " + m[1] : row.sprint, ageText(row.created_at, now)].filter(Boolean).join(", ");
+  }
+  function summaryText(summary) {
+    const s = summary || {};
+    const n = (v) => Number(v) || 0;
+    return n(s.projects) + " projects, " + n(s.running) + " running, " + n(s.attention) + " need attention";
+  }
+  function actionHtml(a, rowId, primary) {
+    const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
     if (a.href) {
-      return '<a class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
+      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
     }
-    return '<button type="button" class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
+    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
   }
-  function rowHtml2(row) {
+  function rowHtml2(row, now) {
+    const type = rowType(row);
     const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-id="' + esc(row.id) + '"><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-proj">' + esc(row.project) + '</span><span class="ov-what">' + esc(what) + '</span></a><span class="ov-actions">' + (row.actions || []).map((a) => actionHtml(a, row.id)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    const title = row.reason ? what + " \u2014 " + row.reason : what;
+    const acts = row.actions || [];
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) + '</span><span class="ov-meta">' + esc(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
-  function listHtml(rows) {
-    const groups = groupRows(rows);
-    if (!groups.length) {
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention.</p>';
+  function listHtml(rows, lastResults, now) {
+    const ordered = orderRows(rows);
+    if (!ordered.length) {
+      const last = (lastResults || []).filter((r) => r && r.project).map((r) => r.project + (r.sprint != null ? " sprint " + r.sprint : "") + (r.status ? " " + r.status : ""));
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">All clear' + (last.length ? " \u2014 last: " + esc(last.join("; ")) : "") + "</p>";
     }
-    return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml2).join("") + "</ul>").join("");
+    return '<ul class="ov-list">' + ordered.map((r) => rowHtml2(r, now)).join("") + "</ul>";
   }
   function fmtTokens(n) {
     if (n >= 1e6)
@@ -9743,7 +10023,8 @@ ${listing}`
       else if (pct != null && pct >= 80)
         style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
       const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
-      const tip = total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
+      const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
+      const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
       return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";
     }).join("");
   }
@@ -9756,7 +10037,13 @@ ${listing}`
   async function loadAttention(root2, fetcher) {
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
     const data = await (fetcher || _json2)("/api/overview/attention");
-    host.innerHTML = listHtml(data.rows);
+    host.innerHTML = listHtml(data.rows, data.last_results);
+    const sum = root2.querySelector('[data-ref="overview.summary"]');
+    if (sum)
+      sum.textContent = summaryText(data.summary);
+    const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
+    if (cnt)
+      cnt.textContent = String((data.rows || []).length);
     return data;
   }
   async function loadUsage(root2, fetcher) {
@@ -9833,12 +10120,15 @@ ${listing}`
   __export(projects_table_exports, {
     COLUMNS: () => COLUMNS,
     EMPTY: () => EMPTY,
+    fmtDuration: () => fmtDuration2,
     fmtLastRun: () => fmtLastRun,
     fmtPct: () => fmtPct,
+    legendText: () => legendText,
     loadProjects: () => loadProjects,
     progressHtml: () => progressHtml,
     progressSegments: () => progressSegments,
     rowHtml: () => rowHtml3,
+    sprintCellHtml: () => sprintCellHtml,
     startedByText: () => startedByText,
     tableHtml: () => tableHtml
   });
@@ -9852,8 +10142,7 @@ ${listing}`
     "Started by",
     "Last run",
     "Backlog",
-    "1st pass",
-    "Rework"
+    "1st pass"
   ];
   var STATUS_LABEL = { running: "Running", idle: "Idle", "uat-pending": "UAT pending" };
   function progressSegments(counts) {
@@ -9907,15 +10196,66 @@ ${listing}`
       return "Claude Code";
     return s === "unknown" ? "unknown" : s;
   }
-  function progressHtml(counts) {
+  function fmtDuration2(sec) {
+    const n = Number(sec);
+    if (!Number.isFinite(n) || n < 0)
+      return "";
+    const m = Math.round(n / 60);
+    return m >= 60 ? Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m" : Math.max(m, 1) + "m";
+  }
+  function legendText(counts) {
+    const s = progressSegments(counts);
+    if (!s.total)
+      return "";
+    const queued = Math.max(0, s.total - s.doneCount - s.failedCount - s.runningCount);
+    return [
+      s.doneCount + " done",
+      s.failedCount && s.failedCount + " failed",
+      s.runningCount && s.runningCount + " running",
+      queued && queued + " queued"
+    ].filter(Boolean).join(", ");
+  }
+  function sprintHref(p, label) {
+    const m = /^sprint-(\d+)/.exec(label || "");
+    return m ? "/project/" + encodeURIComponent(p.slug || String(p.repo || "").split("/").pop()) + "/sprint-mgmt?sprint=" + m[1] : null;
+  }
+  function sprintName(label) {
+    return String(label || "").replace(/^sprint-/, "Sprint ");
+  }
+  function sprintCellHtml(p) {
+    if (p.status === "uat-pending" && (p.uat_sprint || p.sprint)) {
+      const label = p.uat_sprint || p.sprint;
+      const href = sprintHref(p, label);
+      const t = esc(sprintName(label)) + " \xB7 awaiting sign-off";
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc(href) + '">' + t + "</a>" : t;
+    }
+    if (p.status === "idle" && p.last_sprint) {
+      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc(p.last_sprint.status) + '">Last sprint ' + esc(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc(sprintName(p.last_sprint.label)) + "</div>";
+    }
+    return esc(val(p.sprint));
+  }
+  function progressHtml(counts, opts) {
+    const o = opts || {};
+    const legend = legendText(counts);
     const s = progressSegments(counts);
     const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
+  }
+  function shownCounts(p) {
+    const c = p.counts || {};
+    if (p.status === "idle" && !c.total && p.last_sprint && p.last_sprint.counts)
+      return p.last_sprint.counts;
+    return p.counts;
+  }
+  function lastRunText(p) {
+    const base = fmtLastRun(p.last_run);
+    const d = fmtDuration2(p.last_run_duration_sec);
+    return d && base !== EMPTY ? base + ", " + d : base;
   }
   function rowHtml3(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + esc(val(p.sprint)) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(p.counts) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(fmtLastRun(p.last_run)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + '</td><td data-ref="overview.projects-table.rework">' + esc(fmtPct(p.rework_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
@@ -9947,6 +10287,7 @@ ${listing}`
     COLUMNS: () => COLUMNS2,
     EMPTY: () => EMPTY2,
     driftInfo: () => driftInfo,
+    isProblem: () => isProblem,
     loadEnvironments: () => loadEnvironments,
     loadStates: () => loadStates,
     rowHtml: () => rowHtml4,
@@ -9961,7 +10302,7 @@ ${listing}`
   var STATUS = {
     running: { label: "Running", bg: "#DCFCE7", fg: "#166534" },
     stopped: { label: "Stopped", bg: "#FEE2E2", fg: "#991B1B" },
-    unknown: { label: "Unknown", bg: "#F4F4F5", fg: "#52525B" }
+    unknown: { label: "Unknown", title: "Status unknown: this environment is not hosted on this machine, so its run state cannot be checked.", bg: "#F4F4F5", fg: "#52525B" }
   };
   function statusKey(state) {
     return state === "running" ? "running" : state === "stopped" ? "stopped" : "unknown";
@@ -9981,15 +10322,41 @@ ${listing}`
     const s = STATUS[k];
     const d = driftInfo(card.commits_behind);
     const driftCell = d.behind ? '<span class="ov-chip" style="background:#FEF3C7;color:#92400E">' + esc(d.text) + "</span>" : esc(d.text);
-    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '" style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
   }
+  function isProblem(card, state) {
+    const k = statusKey(state);
+    return k === "stopped" || driftInfo(card.commits_behind).behind;
+  }
+  function tbl(rows, states) {
+    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") + "</tbody></table>";
+  }
   function tableHtml2(cards, states) {
     const rows = sortCards(Array.isArray(cards) ? cards : []);
-    const body = rows.length ? rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") : '<tr><td colspan="' + COLUMNS2.length + '" class="ov-empty">No projects.</td></tr>';
-    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>";
+    const st = states || {};
+    if (!rows.length)
+      return '<p class="ov-empty">No projects.</p>';
+    const groups = [];
+    rows.forEach((c) => {
+      let g = groups[groups.length - 1];
+      if (!g || g.project !== c.project) {
+        g = { project: c.project, rows: [] };
+        groups.push(g);
+      }
+      g.rows.push(c);
+    });
+    const out = groups.map((g) => {
+      const bad = g.rows.filter((c) => isProblem(c, st[c.project + "/" + c.env]));
+      const ok = g.rows.filter((c) => !bad.includes(c));
+      return '<div data-ref="overview.environments.group" data-project="' + esc(g.project) + '" style="padding:8px 10px"><div style="font-weight:600;margin-bottom:4px">' + esc(g.project) + "</div>" + (bad.length ? tbl(bad, st) : '<div class="ov-empty" data-ref="overview.environments.all-clear">All environments in sync</div>') + (ok.length ? '<details data-ref="overview.environments.expander"><summary>' + ok.length + " more environment" + (ok.length === 1 ? "" : "s") + "</summary>" + tbl(ok, st) + "</details>" : "") + "</div>";
+    }).join("");
+    return out + manageLink(groups[0].project);
+  }
+  function manageLink(project) {
+    return '<div style="padding:8px 10px"><a data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy">Manage in More, Deploy</a></div>';
   }
   async function defaultFetch(u) {
     const r = await fetch(u);
@@ -10019,10 +10386,13 @@ ${listing}`
     if (!host)
       return null;
     const f = fetcher || defaultFetch;
+    if (host.style)
+      host.style.minHeight = "220px";
     host.innerHTML = '<p class="ov-empty" role="status">Loading environments\u2026</p>';
     try {
       const data = await f("/api/deploy/overview");
-      const cards = (data && data.environments || []).filter((c) => c && c.project && c.env);
+      const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
+      const cards = (data && data.environments || []).filter((c) => c && c.project && c.env && (!reg || reg.has(c.project)));
       host.innerHTML = tableHtml2(cards, {});
       const states = await loadStates(cards, f);
       host.innerHTML = tableHtml2(cards, states);

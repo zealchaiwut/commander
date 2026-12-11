@@ -142,6 +142,23 @@ just the number) and are clickable — they open the GitHub issue in a new tab,
 matching the Board affordance. Rows that can't resolve a title from the ledger
 fall back to the Board's per-sprint ticket cache.
 
+Sprints are ordered newest first by numeric label, deleted sprints are hidden
+(`include_deleted=true` shows them) and the list pages with a **Load more**
+button. Each sprint carries one derived `display_state`, a **Needs you** section
+leads the pane, each sprint has a single primary button, and done sprints are
+collapsed. The failure drawer shows chips, the failing step and agent output,
+with an in-drawer Log link to the sprint logs page (#2834-#2838).
+
+### Overview (Needs attention, Projects, Environments)
+
+Needs attention renders first with rich rows and a badge equal to the list
+length. The Projects table shows idle projects (last sprint done/failed, N/M,
+bar, last run), running projects (segmented bar, legend, now on, started by) and
+a sprint link for UAT-pending projects. Environments lists only registered
+projects (`registered` in `GET /api/deploy/overview`), drift first with the rest
+under an expander, with reserved height. Sidebar rows show a status tag and a
+status-driven dot colour with an aria-label (#2839, #2840).
+
 ### Time tracking
 
 Each ticket row in a sprint block shows elapsed wall-clock time (updated live

@@ -1,5 +1,17 @@
 # Changelog
 
+## Sprint 1036
+
+Dashboard UX pass on History, the failure drawer and Overview. **History API (#2834, #2835):** `GET /api/sprints/history` now sorts by numeric sprint label (newest first), hides deleted sprints unless `include_deleted=true`, and reports the real total; the History pane loads fast and pages with a "Load more" button instead of loading all 50. **History state (#2836, #2837):** each sprint shows one derived `display_state` (no COMPLETED with hidden failures), a "Needs you" section leads the pane, each sprint has one primary button, and done sprints are collapsed. **Failure drawer and logs (#2838):** the drawer shows chips, the failing step and agent output with an in-drawer Log link, backed by a real sprint logs page. **Overview (#2839, #2840):** Needs attention comes first with rich rows and a badge equal to the list length; the Projects table shows idle (last sprint, full or partial bar, last run), running (segmented bar, legend, now on, started by) and UAT-pending (sprint link) states; Environments lists only registered projects, shows drift first with the rest under an expander, reserves its height and makes no requests for unregistered projects (`GET /api/deploy/overview` gains a `registered` list); sidebar rows show a per-project status tag with status-driven dot colour and aria-label. Bundle rebuilt and committed.
+
+- [#2834](https://github.com/zealchaiwut/commander/issues/2834) History API: newest sprint first, hide deleted, report real total — 2026-12-12
+- [#2835](https://github.com/zealchaiwut/commander/issues/2835) History: load fast and page the list — 2026-12-12
+- [#2836](https://github.com/zealchaiwut/commander/issues/2836) History: one honest state per sprint — 2026-12-12
+- [#2837](https://github.com/zealchaiwut/commander/issues/2837) History: Needs you section, one primary button per sprint — 2026-12-12
+- [#2838](https://github.com/zealchaiwut/commander/issues/2838) Failure drawer and Logs link — 2026-12-12
+- [#2839](https://github.com/zealchaiwut/commander/issues/2839) Overview: Needs attention first, rich rows, badge equals list — 2026-12-12
+- [#2840](https://github.com/zealchaiwut/commander/issues/2840) Overview: Projects table idle state, UAT pending link, tidy Environments — 2026-12-12
+
 ## Sprint 1035
 
 Docs-only pass. **Switch docs and skills to the cmdr CLI (#2708):** new `docs/cmdr.md` documents every `cmdr` command with its flags, an example and its exit codes (including `board` and `stop`), and the `commander-*` skills and sprint docs now drive Commander through `cmdr` instead of raw HTTP endpoints, which stay as a labelled fallback when `cmdr` lacks a command (exit code 6). **Running on ICA quickstart (#2391):** `docs/quickstart.md` gains a "Running on ICA" section. Per-ticket affected tests with a full suite once per sprint (#2707) shipped in the same sprint. **Fix `crashed` ReferenceError in History rows (#2833):** `_histIssueRowHtml` in `static/src/sprint-board/history.js` referenced an undefined `crashed` variable, which broke History issue rows and the frontend lint; it is now defined.

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -55,12 +56,37 @@ def _base(slug: str) -> str:
     return f"/project/{quote(slug, safe='')}/sprint-mgmt"
 
 
+# UX-A6 (#2839): the mock's four public types, one per internal kind.
+TYPE_OF_KIND = {"failed": "failed", "ready_to_merge": "merge",
+                "uat_waiting": "uat", "not_ready": "not_ready"}
+
+
 def _row(kind: str, repo: str, slug: str, name: str, sprint: str | None,
-         ticket: int | None, title: str, href: str, actions: list[dict]) -> dict:
+         ticket: int | None, title: str, href: str, actions: list[dict],
+         reason: str = "", created_at: str | None = None) -> dict:
     ident = f"{kind}:{repo}:{ticket if ticket is not None else sprint}"
-    return {"id": ident, "kind": kind, "project": name, "slug": slug, "repo": repo,
-            "sprint": sprint, "ticket": ticket, "title": title, "href": href,
-            "actions": actions}
+    return {"id": ident, "kind": kind, "type": TYPE_OF_KIND[kind], "project": name,
+            "slug": slug, "repo": repo, "sprint": sprint, "ticket": ticket,
+            "title": title, "reason": reason, "created_at": created_at,
+            "href": href, "actions": actions}
+
+
+def _issue_ts(issue: dict) -> str | None:
+    return issue.get("updatedAt") or issue.get("updated_at") or issue.get("createdAt") or None
+
+
+def _oldest_ts(issues: list[dict]) -> str | None:
+    ts = [t for t in (_issue_ts(i) for i in issues) if t]
+    return min(ts) if ts else None
+
+
+def _open_issues(repo: str) -> list[dict]:
+    """Open issues, mirror-backed. Falls back to the body-less mirror rows so a
+    mirror without bodies still surfaces failed/merge/uat rows."""
+    issues = github_client.cached_open_issues_with_body(repo)
+    if issues is None:
+        issues = db.get_mirrored_issues(repo, "open")
+    return [i for i in issues if i.get("state", "open") == "open"]
 
 
 def _project_rows(proj: dict) -> list[dict]:
@@ -68,12 +94,14 @@ def _project_rows(proj: dict) -> list[dict]:
     slug = repo.split("/")[-1]
     name = _project_identity(repo, proj, slug)["name"]
     base = _base(slug)
-    issues = [i for i in (github_client.cached_open_issues_with_body(repo) or [])
-              if i.get("state", "open") == "open"]
+    issues = _open_issues(repo)
     lifecycle = {}
+    created: dict[str, str] = {}
     for r in db.list_sprints_lifecycle():
         if r.get("project") == repo and r.get("label"):
             lifecycle[r["label"]] = db.canonical_lifecycle(r.get("state"))
+            if r.get("created_at"):
+                created[r["label"]] = r["created_at"]
 
     rows: list[dict] = []
     taken: set[str] = set()
@@ -89,7 +117,7 @@ def _project_rows(proj: dict) -> list[dict]:
             {"type": "retry", "label": "Retry", "method": "POST",
              "url": f"/api/sprints/{quote(sprint or '', safe='')}/retry-child",
              "body": {"project": repo, "tickets": [n]}},
-        ]))
+        ], reason="Failed and needs rework", created_at=_issue_ts(i)))
 
     by_sprint: dict[str, list[dict]] = {}
     for i in issues:
@@ -97,41 +125,87 @@ def _project_rows(proj: dict) -> list[dict]:
         if s and not (_labels(i) & _NON_WORK):
             by_sprint.setdefault(s, []).append(i)
 
-    def sprint_row(kind: str, s: str, action_type: str, label: str, href: str):
+    def sprint_row(kind: str, s: str, action_type: str, label: str, href: str,
+                   reason: str = "", secondary: dict | None = None):
         taken.add(s)
-        rows.append(_row(kind, repo, slug, name, s, None, s, href,
-                         [{"type": action_type, "label": label, "href": href}]))
+        acts = ([secondary] if secondary else []) + [
+            {"type": action_type, "label": label, "href": href}]
+        rows.append(_row(kind, repo, slug, name, s, None, s, href, acts, reason=reason,
+                         created_at=created.get(s) or _oldest_ts(by_sprint.get(s, []))))
+
+    # Failed sprint (lifecycle failed / needs_rework) with no failed-ticket row.
+    ticket_failed = {r["sprint"] for r in rows if r["kind"] == "failed"}
+    for s, st in sorted(lifecycle.items()):
+        if st in ("failed", "needs_rework") and s not in ticket_failed and _SPRINT_RE.match(s):
+            log = f"{base}?view=history&filter=failed&sprint={s}"
+            rows.append(_row("failed", repo, slug, name, s, None, s, log, [
+                {"type": "open_log", "label": "Open log", "href": log},
+                {"type": "retry", "label": "Retry", "href": log},
+            ], reason="Sprint failed", created_at=created.get(s)))
 
     sprints = sorted(set(lifecycle) | set(by_sprint), key=lambda s: int(s.split("-")[1]))
     sprints = [s for s in sprints if _SPRINT_RE.match(s)]
     for s in sprints:
         if lifecycle.get(s) == "ready_to_merge":
             sprint_row("ready_to_merge", s, "finish", "Finish",
-                       f"{base}?view=board&sprint={s}&action=finish")
+                       f"{base}?view=board&sprint={s}&action=finish",
+                       reason="Sprint PR ready to merge")
     for s in sprints:
         if s not in taken and lifecycle.get(s) != "deleted" and any(
                 "UAT" in _labels(i) for i in by_sprint.get(s, [])):
+            n_uat = sum(1 for i in by_sprint.get(s, []) if "UAT" in _labels(i))
             sprint_row("uat_waiting", s, "sign_off", "Sign off",
-                       f"{base}?view=history&sprint={s}&action=signoff")
+                       f"{base}?view=history&sprint={s}&action=signoff",
+                       reason=f"{n_uat} ticket{'s' if n_uat != 1 else ''} waiting for sign-off",
+                       secondary={"type": "open_uat", "label": "Open UAT",
+                                  "href": f"{base}?view=history&sprint={s}"})
     for s in sprints:
         if s in taken or lifecycle.get(s) not in (None, "draft", "unknown"):
             continue
-        if any(not _AC_RE.search(i.get("body") or "") for i in by_sprint.get(s, [])):
+        bad = [i for i in by_sprint.get(s, [])
+               if "body" in i and not _AC_RE.search(i.get("body") or "")]
+        if bad:
             sprint_row("not_ready", s, "fix_readiness", "Fix readiness",
-                       f"{base}?view=preflight-fix&sprint={s}")
+                       f"{base}?view=preflight-fix&sprint={s}",
+                       reason="Failing check: acceptance criteria missing on "
+                              + ", ".join(f"#{i['number']}" for i in bad))
     return rows
 
 
-@router.get("/api/overview/attention")
-def get_overview_attention():
+def collect_attention_rows() -> list[dict]:
+    """All attention rows, severity-ordered. Single source for the Overview list
+    and the sidebar badge (#2839)."""
     per_project: list[list[dict]] = []
     for proj in projects_module.load_projects():
         try:
             per_project.append(_project_rows(proj))
         except Exception:  # unknown / deleted / unreadable project
             continue
-    rows = [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
-    return {"count": len(rows), "rows": rows}
+    return [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+
+
+@router.get("/api/overview/attention")
+def get_overview_attention():
+    rows = collect_attention_rows()
+    projs = projects_module.load_projects()
+    try:
+        import server as srv  # noqa: PLC0415
+        running = len(srv._merge_dispatch_running(srv._all_sprints_running()))
+    except Exception:
+        srv, running = None, 0
+    last_results: list[dict] = []
+    if not rows:
+        from home_service import home_project_data  # noqa: PLC0415
+        for proj in projs:
+            try:
+                h = home_project_data(proj, [], getattr(srv, "_sprint_statuses", {}))
+                ls = h.get("last_sprint") or {}
+                last_results.append({"project": h.get("name") or proj["repo"],
+                                     "sprint": ls.get("sprint_num"), "status": ls.get("status")})
+            except Exception:
+                continue
+    return {"count": len(rows), "rows": rows, "last_results": last_results,
+            "summary": {"projects": len(projs), "running": running, "attention": len(rows)}}
 
 
 # ── GET /api/overview/projects — dense projects table (issue #2495) ──────────
@@ -175,6 +249,40 @@ def _quality(srv, repo: str) -> tuple[float | None, float | None]:
             round(m["rework_rate"]["rate"] * 100, 1))
 
 
+def _uat_sprint(issues: list[dict]) -> str | None:
+    """Highest sprint label that has a UAT-labelled open ticket (awaiting sign-off)."""
+    best: tuple[int, str] | None = None
+    for i in issues:
+        if i.get("state", "open") != "open" or "UAT" not in _labels(i):
+            continue
+        for lbl in _labels(i):
+            m = re.match(r"^sprint-(\d+)$", lbl or "")
+            if m and (best is None or int(m.group(1)) > best[0]):
+                best = (int(m.group(1)), lbl)
+    return best[1] if best else None
+
+
+def _run_duration(run: dict | None) -> int | None:
+    if not run or not run.get("started_at") or not run.get("finished_at"):
+        return None
+    try:
+        a = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
+        b = datetime.fromisoformat(str(run["finished_at"]).replace("Z", "+00:00"))
+        return max(0, int((b - a).total_seconds()))
+    except (ValueError, TypeError):
+        return None
+
+
+def _last_sprint_summary(issues: list[dict], run: dict | None) -> dict | None:
+    """Last finished dispatch run: {label, status ('done'|'failed'), counts}."""
+    if not run or run.get("status") in ("queued", "running") or not run.get("sprint_label"):
+        return None
+    label = run["sprint_label"]
+    counts = _sprint_counts(issues, label)
+    failed = run.get("status") not in ("completed", "done", "succeeded", "success") or counts["failed"] > 0
+    return {"label": label, "status": "failed" if failed else "done", "counts": counts}
+
+
 def _table_row(srv, proj: dict, running: list[dict]) -> dict:
     from home_service import home_project_data  # noqa: PLC0415
     repo = proj["repo"]
@@ -190,11 +298,15 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
     except Exception:
         issues = []
     active = bool(run and run.get("status") in ("queued", "running"))
+    uat_sprint = _uat_sprint(issues) if home.get("status") == "uat-pending" else None
+    last_done = _last_sprint_summary(issues, run)
     last_sprint = home.get("last_sprint") or {}
     first_pass, rework = _quality(srv, repo)
     return {
         "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
         "color": home.get("color"), "status": home.get("status"),
+        "uat_sprint": uat_sprint, "last_sprint": last_done,
+        "last_run_duration_sec": _run_duration(run),
         "sprint": sprint, "counts": _sprint_counts(issues, sprint),
         "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
                    if active and run.get("current_step") else None),

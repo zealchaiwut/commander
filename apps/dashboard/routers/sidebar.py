@@ -24,6 +24,7 @@ from home_service import _project_identity  # noqa: E402
 
 router = APIRouter(tags=["sidebar"])
 
+from routers.overview import collect_attention_rows as _collect_attention_rows  # noqa: E402
 from routers.overview import router as _overview_router  # noqa: E402
 
 router.include_router(_overview_router)  # /api/overview/attention (#2494)
@@ -65,6 +66,22 @@ def _progress(repo: str, label: str) -> dict | None:
     return {"done": done, "total": len(work)}
 
 
+def _uat_pending_repos(projs: list[dict]) -> set[str]:
+    """Repos with an open UAT-labelled ticket, read from the local issues mirror (no GH calls)."""
+    import db  # noqa: PLC0415
+    out: set[str] = set()
+    for proj in projs:
+        try:
+            issues = db.get_mirrored_issues(proj["repo"])
+        except Exception:
+            continue
+        if _ATTENTION_LABELS - {"needs-rework"} & {
+                lbl.get("name") if isinstance(lbl, dict) else lbl
+                for i in issues if i.get("state", "open") == "open" for lbl in i.get("labels", [])}:
+            out.add(proj["repo"])
+    return out
+
+
 @router.get("/api/sidebar")
 def get_sidebar():
     srv = _server()
@@ -75,7 +92,11 @@ def get_sidebar():
         running = []
 
     out_projects: list[dict] = []
-    attention = 0
+    try:
+        attention = len(_collect_attention_rows())  # same source as the Overview list
+    except Exception:
+        attention = 0
+    uat_repos = _uat_pending_repos(projs)
     for proj in projs:
         repo = proj["repo"]
         slug = repo.split("/")[-1]
@@ -83,15 +104,15 @@ def get_sidebar():
         entry: dict = {
             "name": ident["name"], "slug": slug, "repo": repo,
             "color": ident["color"], "sprint_running": None,
+            "status": "idle", "uat_sprint": None,
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
         if r0:
             label = r0["sprint_label"]
             entry["sprint_running"] = {"label": label, "progress": _progress(repo, label)}
-        try:
-            attention += _attention_count(github_client.list_all_open_issues(repo_name=repo))
-        except Exception:
-            pass
+            entry["status"] = "running"
+        elif repo in uat_repos:
+            entry["status"] = "uat-pending"
         out_projects.append(entry)
 
     return {"attention_count": attention, "projects": out_projects}

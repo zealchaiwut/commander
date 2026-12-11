@@ -28,8 +28,8 @@ import {
   _histNeedsActionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
   _histToggleCard, _histToggleGroup, _histToggleFold, _histFocusLabel, _histStateChip,
   _histRenderLedger, _histToggleAgentTime, _histToggleMetrics, _histClearStaleLabels,
-  _histResetLedgerCache, _histToggleShowClosed, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
-  _histBulkSignOff, _histIsLoading,
+  _histResetLedgerCache, _histToggleShowClosed, _histLoadMore, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
+  _histBulkSignOff, _histIsLoading, _histRetryFailed, _histToggleOlder, _histBadgeCounts,
 } from './history.js';
 
 import {
@@ -225,11 +225,15 @@ globalThis._histToggleMetrics = _histToggleMetrics;
 globalThis._histResetLedgerCache = _histResetLedgerCache;
 globalThis._histToggleShowClosed = _histToggleShowClosed;
 globalThis._histSetStatusFilter = _histSetStatusFilter;
+globalThis._histLoadMore = _histLoadMore;
 globalThis._histSearchChange = _histSearchChange;
 globalThis._histToggleTidy = _histToggleTidy;
 globalThis._histForceRefresh = _histForceRefresh;
 globalThis._histSetTtlMin = _histSetTtlMin;
 globalThis._histBulkSignOff = _histBulkSignOff;
+globalThis._histRetryFailed = _histRetryFailed;
+globalThis._histToggleOlder = _histToggleOlder;
+globalThis._histBadgeCounts = _histBadgeCounts;
 globalThis._histClearStaleLabels = _histClearStaleLabels;
 globalThis._histIsLoading = _histIsLoading;
 

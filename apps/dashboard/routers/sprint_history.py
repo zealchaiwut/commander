@@ -91,6 +91,7 @@ def get_sprint_history(
     limit: int = 20,
     project: str | None = None,
     active_only: bool = False,
+    include_deleted: bool = False,
 ):
     """Return paginated, enriched sprint-history rows. Makes no GitHub calls.
 
@@ -102,6 +103,7 @@ def get_sprint_history(
         limit=limit,
         project=project,
         active_only=active_only,
+        include_deleted=include_deleted,
     )
     if project:
 

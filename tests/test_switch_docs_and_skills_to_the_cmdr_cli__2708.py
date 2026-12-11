@@ -33,7 +33,7 @@ def test_every_command_documented_with_flags_example_exit_codes():
         sec = _section(name)
         assert sec, f"{name} undocumented"
         assert "$ cmdr" in sec, f"{name} lacks example"
-        assert "Exit codes" in sec or name == "overnight" or "exit" in sec.lower(), name
+        assert "exit code" in sec.lower(), f"{name} lacks exit codes"
         for act in sp._actions:
             for opt in act.option_strings:
                 if opt in ("-h", "--help", "--json", "--verbose"):

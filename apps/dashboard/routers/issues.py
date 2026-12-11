@@ -201,3 +201,28 @@ async def add_sprint_label(issue_id: int, body: SprintLabelBody):
         )
     invalidate_board(github_client.get_repo_for_operation(body.project))
     return {"ok": True}
+
+
+class IssueBodyUpdate(BaseModel):
+    body: str
+    project: Optional[str] = None
+
+
+@router.get("/api/issues/{issue_id}/body")
+def get_issue_body(issue_id: int, project: Optional[str] = None):
+    """Return an issue's spec (body) for the History failure drawer editor (#2505)."""
+    try:
+        iss = github_client.get_issue(issue_id, repo_name=project or None)
+    except subprocess.CalledProcessError as e:
+        raise _gh_error(e)
+    return {"number": issue_id, "title": iss.get("title", ""), "body": iss.get("body") or ""}
+
+
+@router.put("/api/issues/{issue_id}/body")
+def put_issue_body(issue_id: int, payload: IssueBodyUpdate):
+    """Replace an issue's spec (body) — used by "Edit spec & retry" (#2505)."""
+    try:
+        github_client.update_issue_body(issue_id, payload.body, repo_name=payload.project or None)
+    except subprocess.CalledProcessError as e:
+        raise _gh_error(e)
+    return {"ok": True}

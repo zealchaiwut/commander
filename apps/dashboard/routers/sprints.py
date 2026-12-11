@@ -17,6 +17,7 @@ from pydantic import BaseModel
 import config
 
 from . import brief
+from . import overnight_queue
 from . import sprints_service
 from .board_cache import invalidate_board
 
@@ -27,6 +28,7 @@ router = APIRouter(tags=["sprints"])
 # router declares full paths and carries no prefix, so include_router mounts
 # them unchanged.
 router.include_router(brief.router)
+router.include_router(overnight_queue.router)  # overnight queue API (#2706)
 
 class SprintOrderBody(BaseModel):
     order: list[str]
@@ -154,6 +156,8 @@ class SprintDispatchBody(BaseModel):
     order: str | None = None  # "dag" | None (default: ascending issue number)
     repo: str | None = None
     cwd: str | None = None
+    # Pipeline coder N+1 with tester N (#2510); None defers to sprint.yaml dispatch.pipeline.
+    pipeline: bool | None = None
     baseline_note: str | None = None
     # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
     # session; absent -> "api" (#2495).
@@ -354,6 +358,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         config=config,
         sprint_branch=sprint_branch,
         started_by=(body.started_by or "").strip() or "api",
+        pipeline=body.pipeline,
         **kwargs,
     )
     return run.to_dict()

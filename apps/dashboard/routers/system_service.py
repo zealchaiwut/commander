@@ -157,6 +157,15 @@ def get_diagnostics_page():
 
 # ── Issue #1247: health, environment, repo/config, github/labels ──────────────
 
+def _baseline_regens() -> list:
+    """Baseline regens currently running (issue #2514)."""
+    try:
+        from services.sprint_manager.merge_baseline import active_baseline_regens
+        return active_baseline_regens()
+    except Exception:
+        return []
+
+
 async def check_health() -> "JSONResponse":
     """Run the full health check and return a cached JSONResponse.
 
@@ -215,6 +224,7 @@ async def check_health() -> "JSONResponse":
         "orphan_pids": orphan_pids,
         "orphans_removed": srv._orphans_removed_total,
         "recent_dispatches": recent_dispatches,
+        "baseline_regens": _baseline_regens(),
         "checked_at": checked_at,
     }
     srv._health_cache = (now, response)

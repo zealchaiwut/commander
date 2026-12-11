@@ -380,8 +380,11 @@ function _histIssueRowHtml(iss, isChild, s) {
   // Clickable like the board: open the GitHub issue in a new tab. Guard
   // stopPropagation so it doesn't toggle the history card's expand state.
   const repo = typeof _histRepo === "function" ? _histRepo(s) : "";
-  const clickable =
-    num != null && repo
+  const crashed = chip.cls === "crashed";
+  const drawerAttrs = crashed && num != null && repo ? _histFdAttrs(num, s, titleText, iss.failure_reason) : "";
+  const clickable = drawerAttrs
+    ? ` role="button" tabindex="0" ${drawerAttrs}`
+    : num != null && repo
       ? ` role="link" tabindex="0" title="Open #${escHtml(String(num))} on GitHub"` +
         ` onclick="event.stopPropagation();window.open('https://github.com/${escHtml(repo)}/issues/${escHtml(String(num))}','_blank','noopener')"`
       : "";
@@ -443,6 +446,11 @@ function _histFailedBlockHtml(s) {
   </div>`;
 }
 
+// data-* hooks read by failure-drawer.js (issue #2505).
+function _histFdAttrs(num, s, title, reason) {
+  return `data-fd-issue="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title || ""))}" data-fd-reason="${escHtml(String(reason || ""))}"`;
+}
+
 // Inline failed-ticket list shown on the card itself (issue #2504). Empty
 // string — no placeholder — when the sprint has no failed tickets.
 export function _histFailedInlineHtml(s) {
@@ -452,7 +460,8 @@ export function _histFailedInlineHtml(s) {
     .map((ft) => {
       const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
       const title = _histFailedIssueMeta(ft, s).title;
-      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
+      const fd = ft.ticket_id != null && _histRepo(s) ? " " + _histFdAttrs(ft.ticket_id, s, title, ft.failure_reason) + ' role="button" tabindex="0"' : "";
+      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"${fd}><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
     })
     .join("");
   return `<ul class="hist-failed-inline">${rows}</ul>`;

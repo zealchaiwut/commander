@@ -75,6 +75,7 @@ class StepOutcome:
     detail: str = ""
     finished_at: str = field(default_factory=_now)
     duration_s: Optional[float] = None  # wall time of the step (#2501)
+    selected_tests: Optional[list] = None  # tests the tester selected (#2707)
 
     def to_dict(self) -> dict:
         return {
@@ -84,6 +85,7 @@ class StepOutcome:
             "detail": self.detail,
             "finished_at": self.finished_at,
             "duration_s": self.duration_s,
+            "selected_tests": self.selected_tests,
         }
 
 
@@ -118,6 +120,18 @@ class DispatchRun:
     step_started_at: Optional[str] = None
     # Why the run ended (#2696); written once the run is terminal.
     stop_reason: Optional[str] = None
+    # Pipelined mode (#2510): coder on N+1 while the tester verifies N.
+    pipeline: bool = False
+    # In-flight steps of a pipelined run, oldest first: [{issue, step, started_at}].
+    inflight: list = field(default_factory=list)
+
+    def active_steps(self) -> list[dict]:
+        """Every in-flight step: both agents when pipelined, else the one current step."""
+        if self.inflight:
+            return [{"issue": i["issue"], "step": i["step"]} for i in list(self.inflight)]
+        if self.current_issue is not None and self.current_step:
+            return [{"issue": self.current_issue, "step": self.current_step}]
+        return []
 
     def to_dict(self) -> dict:
         return {
@@ -128,6 +142,8 @@ class DispatchRun:
             "status": self.status,
             "current_issue": self.current_issue,
             "current_step": self.current_step,
+            "current_steps": self.active_steps(),
+            "pipeline": self.pipeline,
             "failed_issue": self.failed_issue,
             "failed_step": self.failed_step,
             "reviewer_findings": self.reviewer_findings,
@@ -201,7 +217,15 @@ def derive_stop_reason(data: dict) -> Optional[str]:
     return None
 
 
+_SAVE_LOCK = threading.Lock()  # pipelined runs save from two worker threads
+
+
 def save_run(run: DispatchRun, repo_root: Path) -> Path:
+    with _SAVE_LOCK:
+        return _save_run_locked(run, repo_root)
+
+
+def _save_run_locked(run: DispatchRun, repo_root: Path) -> Path:
     if run.stop_reason is None and run.status in ("done", "failed", "stopped", "interrupted"):
         run.stop_reason = derive_stop_reason(run.to_dict())
     path = run_path(run.run_id, repo_root)
@@ -305,6 +329,8 @@ def dispatch_live_fields(run: dict) -> dict:
         "status": run.get("status"),
         "current_issue": run.get("current_issue"),
         "current_step": run.get("current_step"),
+        "current_steps": list(run.get("current_steps") or []),
+        "pipeline": bool(run.get("pipeline")),
         "step_status": run.get("step_status"),
         "failed_issue": run.get("failed_issue"),
         "tickets": list(run.get("tickets") or []),
@@ -316,8 +342,26 @@ def dispatch_live_fields(run: dict) -> dict:
     }
 
 
-def pid_path(run_id: str, repo_root: Path) -> Path:
-    return runtime_dir(repo_root) / f"dispatch-{run_id}.pid"
+def pid_path(run_id: str, repo_root: Path, step: Optional[str] = None) -> Path:
+    """Agent pid file. Pipelined runs keep one per step (two agents at once)."""
+    suffix = f"-{step}" if step else ""
+    return runtime_dir(repo_root) / f"dispatch-{run_id}{suffix}.pid"
+
+
+def _run_pids(run_id: str, repo_root: Path) -> list[int]:
+    """Pids of every live agent of a run: registered procs first, else pid files."""
+    pids = [p.pid for k, p in list(_ACTIVE_PROCS.items())
+            if k == run_id or k.startswith(run_id + ":")]
+    if pids:
+        return pids
+    files = [pid_path(run_id, repo_root)] + [
+        pid_path(run_id, repo_root, s) for s in STEPS]
+    for f in files:
+        try:
+            pids.append(int(f.read_text().strip()))
+        except (OSError, ValueError):
+            pass
+    return pids
 
 
 # Live agent processes by run id (this server process only) and the run the
@@ -350,14 +394,7 @@ def request_stop(run_id: str, repo_root: Path) -> bool:
     path = stop_flag_path(run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_now(), encoding="utf-8")
-    proc = _ACTIVE_PROCS.get(run_id)
-    pid = proc.pid if proc is not None else None
-    if pid is None:
-        try:
-            pid = int(pid_path(run_id, repo_root).read_text().strip())
-        except (OSError, ValueError):
-            pid = None
-    if pid:
+    for pid in _run_pids(run_id, repo_root):
         _kill_group(pid)
     return True
 
@@ -406,14 +443,7 @@ def request_skip(run_id: str, repo_root: Path) -> bool:
     path = skip_flag_path(run_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_now(), encoding="utf-8")
-    proc = _ACTIVE_PROCS.get(run_id)
-    pid = proc.pid if proc is not None else None
-    if pid is None:
-        try:
-            pid = int(pid_path(run_id, repo_root).read_text().strip())
-        except (OSError, ValueError):
-            pid = None
-    if pid:
+    for pid in _run_pids(run_id, repo_root):
         _kill_group(pid)
     return True
 
@@ -437,7 +467,8 @@ def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
             st = "done"
         elif t == data.get("failed_issue"):
             st = "failed"
-        elif t == data.get("current_issue") and not terminal:
+        elif not terminal and (t == data.get("current_issue")
+                               or t in {c.get("issue") for c in data.get("current_steps") or []}):
             st = "running"
         else:
             st = "queued"
@@ -584,6 +615,8 @@ class ProjectDispatchConfig:
     # The sprint-PR gate must not run a target project's tests with commander's
     # venv — the project's dependencies are not installed there.
     test_python: Optional[str] = None
+    # sprint.yaml ``dispatch.pipeline`` — coder on N+1 while the tester verifies N (#2510).
+    pipeline: bool = False
 
     def prompt_for(self, step: str, issue_url: str) -> str:
         template = self.coder_prompt if step == "coder" else self.tester_prompt
@@ -659,6 +692,7 @@ def load_project_config(project_root: Path) -> ProjectDispatchConfig:
         reviewer_model=agent_config.get("reviewer_model"),
         documentor_model=agent_config.get("documentor_model"),
         test_python=((data.get("tests") or {}).get("python") or None),
+        pipeline=bool((data.get("dispatch") or {}).get("pipeline")),
     )
 
 
@@ -870,6 +904,16 @@ def usage_from_envelope(stdout: str) -> Optional[dict]:
     return None
 
 
+def _selected_tests(step: str, issue: int, repo_root: Path) -> Optional[list]:
+    """Tests the per-ticket tester selected, from finish_feature's sidecar (#2707)."""
+    if step != "tester":
+        return None
+    from services.sprint_manager.affected_tests import load_selection
+
+    data = load_selection(repo_root, issue)
+    return list(data["selected"]) if data else None
+
+
 def _record_step_telemetry(run: "DispatchRun", step: str, issue: int,
                            started_iso: str, elapsed: float, ok: bool) -> None:
     """Persist one step's real duration and token usage. Best-effort."""
@@ -991,8 +1035,14 @@ def default_spawn(
         return _spawn_agent(step, issue, repo, **kwargs)
 
 
+def _hb_id(run_id: str, step: str) -> str:
+    """Heartbeat key: per step when pipelined so two agents never share a file."""
+    return f"{run_id}-{step}" if getattr(_CURRENT, "pipelined", False) else run_id
+
+
 def _watch_agent(proc, *, timeout: int, run_id: Optional[str],
-                 repo_root: Optional[Path], clock=time.time, poll_s: float = 5.0):
+                 repo_root: Optional[Path], clock=time.time, poll_s: float = 5.0,
+                 step: str = ""):
     """Wait for ``proc`` while watching for stalls (#2702).
 
     Returns ``(verdict, stdout, stderr)``; verdict is ``None`` (exited
@@ -1001,7 +1051,8 @@ def _watch_agent(proc, *, timeout: int, run_id: Optional[str],
     --output-format json`` prints only on exit, so stdout is no live signal.
     """
     started = clock()
-    hb = _stall.heartbeat_path(run_id or str(proc.pid), repo_root) if repo_root else None
+    hb = (_stall.heartbeat_path(_hb_id(run_id, step) if run_id else str(proc.pid), repo_root)
+          if repo_root else None)
     stall_minutes = _stall.get_stall_minutes()
     verdict = None
     while True:
@@ -1069,7 +1120,7 @@ def _spawn_agent(
     if _rid:
         env["COMMANDER_RUN_ID"] = _rid  # hook token rows carry the run (#2695)
         if _rroot is not None:  # hooks touch this file as a heartbeat (#2702)
-            env["COMMANDER_HEARTBEAT_FILE"] = str(_stall.heartbeat_path(_rid, _rroot))
+            env["COMMANDER_HEARTBEAT_FILE"] = str(_stall.heartbeat_path(_hb_id(_rid, step), _rroot))
 
     # A bad cwd and a missing CLI both raise FileNotFoundError from the spawn;
     # tell them apart (#2415).
@@ -1093,11 +1144,15 @@ def _spawn_agent(
     except FileNotFoundError:
         return False, f"{claude_bin()} CLI not found on PATH"
 
+    pipelined = bool(getattr(_CURRENT, "pipelined", False))
+    proc_key = f"{run_id}:{step}" if (run_id and pipelined) else run_id
+    pidfile_step = step if pipelined else None
     if run_id:
-        _ACTIVE_PROCS[run_id] = proc
+        _ACTIVE_PROCS[proc_key] = proc
         if repo_root is not None:
             try:
-                pid_path(run_id, repo_root).write_text(str(proc.pid), encoding="utf-8")
+                pid_path(run_id, repo_root, pidfile_step).write_text(
+                    str(proc.pid), encoding="utf-8")
             except OSError:
                 pass
         # Stop may have been requested between the step-boundary check and now.
@@ -1105,7 +1160,7 @@ def _spawn_agent(
             _kill_group(proc.pid)
     try:
         verdict, stdout, stderr = _watch_agent(
-            proc, timeout=timeout, run_id=run_id, repo_root=repo_root)
+            proc, timeout=timeout, run_id=run_id, repo_root=repo_root, step=step)
         if verdict == "timeout":
             return False, f"{step} agent exceeded {timeout}s"
         if verdict in (_stall.STALLED, _stall.CRASHED):
@@ -1116,10 +1171,10 @@ def _spawn_agent(
             return False, f"{step} agent process no longer exists; ended as crashed"
     finally:
         if run_id:
-            _ACTIVE_PROCS.pop(run_id, None)
+            _ACTIVE_PROCS.pop(proc_key, None)
             if repo_root is not None:
                 try:
-                    pid_path(run_id, repo_root).unlink()
+                    pid_path(run_id, repo_root, pidfile_step).unlink()
                 except OSError:
                     pass
 
@@ -1505,19 +1560,21 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             data["finished_at"] = _now()
             # An agent the dead server spawned may still be running: terminate
             # it when it verifiably is ours, otherwise just record the pid.
-            pidf = f.with_suffix(".pid")
-            try:
-                pid = int(pidf.read_text().strip())
-            except (OSError, ValueError):
-                pid = None
-            if pid:
-                if _is_agent_process(pid):
-                    _kill_group(pid)
-                    data["orphan_agent_pid"] = pid
-                    data["orphan_agent_action"] = "terminated"
-                else:
-                    data["orphan_agent_pid"] = pid
-                    data["orphan_agent_action"] = "not_running"
+            pid = None
+            rid0 = f.name[len("dispatch-"):-len(".json")]
+            for pidf in [f.with_suffix(".pid")] + [pid_path(rid0, repo_root, st) for st in STEPS]:
+                try:
+                    pid = int(pidf.read_text().strip())
+                except (OSError, ValueError):
+                    continue
+                if not _is_agent_process(pid):
+                    continue
+                _kill_group(pid)
+                data["orphan_agent_pid"] = pid
+                data["orphan_agent_action"] = "terminated"
+            if pid and "orphan_agent_action" not in data:
+                data["orphan_agent_pid"] = pid
+                data["orphan_agent_action"] = "not_running"
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, f)
@@ -1542,6 +1599,9 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
     for pat in ("dispatch-*.pid", "dispatch-*.stop"):
         for f in d.glob(pat):
             rid = f.name[len("dispatch-"):-len(f.suffix)]
+            for st in STEPS:  # pipelined per-step pid files (#2510)
+                if rid.endswith("-" + st):
+                    rid = rid[:-len(st) - 1]
             rj = d / f"dispatch-{rid}.json"
             try:
                 status = json.loads(rj.read_text(encoding="utf-8")).get("status")
@@ -1597,6 +1657,252 @@ def _stopped(run: "DispatchRun", repo_root: Path, issue=None, step=None) -> "Dis
     return run
 
 
+_ISSUE_DEP_RE = re.compile(r"depends\s+on\s*:?\s*([^\n]*)", re.IGNORECASE)
+
+
+def parse_dependencies(body: str) -> list[int]:
+    """Issue numbers named on ``Depends on: #M[, #K]`` lines of a ticket body."""
+    out: list[int] = []
+    for m in _ISSUE_DEP_RE.finditer(body or ""):
+        for n in re.findall(r"#(\d+)", m.group(1)):
+            if int(n) not in out:
+                out.append(int(n))
+    return out
+
+
+def _default_deps(run: "DispatchRun") -> Callable[[int], list[int]]:
+    def _fn(issue: int) -> list[int]:
+        try:
+            import github_client  # noqa: PLC0415
+            iss = github_client.get_issue_live(issue, repo_name=run.repo)
+            return parse_dependencies(iss.get("body") or "")
+        except Exception:  # noqa: BLE001 — unknown deps must not block dispatch
+            return []
+    return _fn
+
+
+def _max_agents() -> int:
+    """Interim concurrency cap for a pipelined run (``COMMANDER_MAX_AGENTS``)."""
+    try:
+        return max(1, int(os.environ.get("COMMANDER_MAX_AGENTS", "").strip()))
+    except ValueError:
+        return 2
+
+
+_PIPELINE_TESTER_NOTE = (
+    "PIPELINED RUN: the sprint branch may have advanced since this feature branch was "
+    "cut (another ticket was merged while the coder worked). Before merging, merge the "
+    "latest origin sprint branch into the feature branch, resolve any conflicts, rerun "
+    "the tests, and state in your report whether a conflict occurred and how it was "
+    "resolved. Never swallow a conflict silently."
+)
+
+
+def _run_pipelined(
+    run: "DispatchRun", *, repo_root: Path, cwd: Path, baseline_note: str,
+    spawn, config, verify, deps_fn,
+) -> Optional["DispatchRun"]:
+    """Per-ticket loop with one coder and one tester in flight (#2510).
+
+    Returns the run when it ended early (failed / stopped / paused), or None
+    when every ticket passed and the wrap-up should continue.
+    """
+    cond = threading.Condition()
+    deps_fn = deps_fn or (_default_deps(run) if verify is not None else (lambda _i: []))
+    todo = [t for t in run.tickets if t not in run.skipped]
+    order = {t: i for i, t in enumerate(run.tickets)}
+    sem = threading.BoundedSemaphore(_max_agents())
+    st = {
+        "queue": [],          # tickets awaiting the tester, in dispatch order
+        "coder_done": False,  # coder thread will enqueue nothing more
+        "passed": set(),      # tickets whose tester passed
+        "fail": None,         # (issue, step) of the first failure
+        "halt": False,        # no new coder steps
+        "stopped": None,      # (issue, step) when a stop ended a step
+        "paused": False,
+        "crash": None,
+    }
+
+    def _sync_current() -> None:
+        first = run.inflight[0] if run.inflight else None
+        run.current_issue = first["issue"] if first else None
+        run.current_step = first["step"] if first else None
+        run.step_started_at = first.get("started_at") if first else None
+
+    def _do_step(issue: int, step: str) -> tuple[bool, str]:
+        entry = {"issue": issue, "step": step, "started_at": _now()}
+        t0 = time.monotonic()
+        with cond:
+            run.inflight.append(entry)
+            _sync_current()
+        save_run(run, repo_root)
+        _emit(run, "step_started", ticket=issue, step=step)
+
+        step_cwd = config.worktree_for(step) if config else cwd
+        prompt = (config.prompt_for(step, f"https://github.com/{run.repo}/issues/{issue}")
+                  if config else None)
+        if prompt and run.sprint_branch:
+            extra = sprint_branch_instructions(step, run.sprint_branch)
+            if extra:
+                prompt = prompt.rstrip() + "\n\n" + extra
+        if prompt and step == "tester" and run.sprint_branch:
+            prompt = prompt.rstrip() + "\n\n" + _PIPELINE_TESTER_NOTE
+        model = config.model_for(step) if config else None
+
+        _CURRENT.last_usage = None
+        _CURRENT.stop_reason = None
+        started = _now()
+        s0 = time.monotonic()
+        try:
+            with sem:  # queue rather than exceed the concurrency budget
+                ok, detail = spawn(step, issue, run.repo, cwd=step_cwd,
+                                   baseline_note=baseline_note, prompt=prompt, model=model)
+            _record_step_telemetry(run, step, issue, started, time.monotonic() - s0, ok)
+            if ok and verify is not None:
+                advanced, why = verify(step=step, issue=issue, repo=run.repo, report=detail)
+                if not advanced:
+                    ok = False
+                    detail = f"agent completed but ticket did not advance: {why}\n\n{detail}"
+        finally:
+            with cond:
+                run.inflight[:] = [e for e in run.inflight if e is not entry]
+                _sync_current()
+        with cond:
+            run.outcomes.append(StepOutcome(
+                issue=issue, step=step, ok=ok, detail=detail,
+                duration_s=round(time.monotonic() - t0, 1),
+                selected_tests=_selected_tests(step, issue, repo_root)))
+            if not ok:
+                _apply_stall_reason(run)
+        _emit(run, "step_finished", ticket=issue, step=step, ok=ok,
+              duration_s=run.outcomes[-1].duration_s)
+        save_run(run, repo_root)
+        return ok, detail
+
+    def _worker(name: str, fn) -> None:
+        _CURRENT.run_id, _CURRENT.repo_root, _CURRENT.run = run.run_id, repo_root, run
+        _CURRENT.pipelined = True
+        try:
+            fn()
+        except BaseException as exc:  # noqa: BLE001
+            with cond:
+                st["crash"] = exc
+                st["halt"] = True
+                cond.notify_all()
+        finally:
+            with cond:
+                if name == "coder":
+                    st["coder_done"] = True
+                cond.notify_all()
+            _CURRENT.run_id = _CURRENT.repo_root = _CURRENT.run = None
+            _CURRENT.pipelined = False
+
+    def _record_failure(issue: int, step: str, ok: bool) -> bool:
+        """True when this step ended the run (failure or stop)."""
+        if ok:
+            return False
+        with cond:
+            if stop_requested(run.run_id, repo_root):
+                st["stopped"] = st["stopped"] or (issue, step)
+            elif st["fail"] is None:
+                st["fail"] = (issue, step)
+                _emit(run, "ticket_failed", ticket=issue, step=step,
+                      detail=str(run.outcomes[-1].detail)[:500])
+            st["halt"] = True
+            cond.notify_all()
+        return True
+
+    def _coder() -> None:
+        for issue in todo:
+            with cond:
+                # Dependencies: wait for the dependency's *tester* to pass and merge.
+                deps = [d for d in deps_fn(issue)
+                        if d in order and order[d] < order[issue] and d not in run.skipped]
+                while (not st["halt"]
+                       and any(d not in st["passed"] for d in deps)):
+                    cond.wait(timeout=1.0)
+                if st["halt"]:
+                    return
+            if stop_requested(run.run_id, repo_root):
+                with cond:
+                    st["stopped"] = st["stopped"] or (issue, "coder")
+                    st["halt"] = True
+                return
+            if pause_requested(run.run_id, repo_root):
+                with cond:
+                    st["paused"] = True
+                    st["halt"] = True
+                return
+            if _skip_coder_for_step_retry(run, issue, verify):
+                ok = True
+            else:
+                ok, _ = _do_step(issue, "coder")
+            if _record_failure(issue, "coder", ok):
+                return
+            with cond:
+                st["queue"].append(issue)
+                cond.notify_all()
+
+    def _tester() -> None:
+        while True:
+            with cond:
+                while not st["queue"] and not st["coder_done"]:
+                    cond.wait(timeout=1.0)
+                if st["fail"] is not None or st["stopped"] is not None or st["crash"]:
+                    return  # leave later tickets at SIT (resumable)
+                if not st["queue"]:
+                    return
+                issue = st["queue"].pop(0)
+            if stop_requested(run.run_id, repo_root):
+                with cond:
+                    st["stopped"] = st["stopped"] or (issue, "tester")
+                    st["halt"] = True
+                    cond.notify_all()
+                return
+            ok, _ = _do_step(issue, "tester")
+            if _record_failure(issue, "tester", ok):
+                return
+            with cond:
+                st["passed"].add(issue)
+                cond.notify_all()
+            _emit(run, "queue_advanced", ticket=issue, remaining=run.remaining())
+            save_run(run, repo_root)
+
+    _clear_flag(skip_flag_path(run.run_id, repo_root))  # skip is not supported when pipelined
+    threads = [threading.Thread(target=_worker, args=(n, f), daemon=True,
+                                name=f"dispatch-{run.run_id}-{n}")
+               for n, f in (("coder", _coder), ("tester", _tester))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    run.inflight.clear()
+    _sync_current()
+    if st["crash"] is not None:
+        raise st["crash"]
+    if st["stopped"] is not None or (st["fail"] is None and stop_requested(run.run_id, repo_root)):
+        issue, step = st["stopped"] or (None, None)
+        return _stopped(run, repo_root, issue, step)
+    if st["fail"] is not None:
+        issue, step = st["fail"]
+        run.status = "failed"
+        run.failed_issue = issue
+        run.failed_step = step
+        run.finished_at = _now()
+        save_run(run, repo_root)
+        _emit_stalled(run, issue, step)
+        _emit(run, "run_finished", status="failed")
+        return run
+    if st["paused"]:
+        run.status = "paused"
+        save_run(run, repo_root)
+        _clear_flag(pause_flag_path(run.run_id, repo_root))
+        return run
+    save_run(run, repo_root)
+    return None
+
+
 def _execute_run_inner(
     run: DispatchRun,
     *,
@@ -1606,6 +1912,7 @@ def _execute_run_inner(
     spawn: Optional[Callable[..., tuple[bool, str]]] = None,
     config: Optional[ProjectDispatchConfig] = None,
     verify: Optional[Callable[..., tuple[bool, str]]] = _default_verify,
+    deps_fn: Optional[Callable[[int], list[int]]] = None,
 ) -> DispatchRun:
     """Run every ticket through coder then tester, in the order given.
 
@@ -1623,7 +1930,14 @@ def _execute_run_inner(
     save_run(run, repo_root)
     _emit(run, "run_started", sprint=run.sprint_label, tickets=list(run.tickets))
 
-    for issue in run.tickets:
+    if run.pipeline:
+        early = _run_pipelined(
+            run, repo_root=repo_root, cwd=cwd, baseline_note=baseline_note,
+            spawn=spawn, config=config, verify=verify, deps_fn=deps_fn)
+        if early is not None:
+            return early
+
+    for issue in ([] if run.pipeline else run.tickets):
         if issue in run.skipped:
             continue
         # Pause only between tickets: the previous one ran to completion (#2500).
@@ -1696,7 +2010,8 @@ def _execute_run_inner(
 
             run.outcomes.append(StepOutcome(
                 issue=issue, step=step, ok=ok, detail=detail,
-                duration_s=round(time.monotonic() - _step_t0, 1)))
+                duration_s=round(time.monotonic() - _step_t0, 1),
+                selected_tests=_selected_tests(step, issue, repo_root)))
             _emit(run, "step_finished", ticket=issue, step=step, ok=ok,
                   duration_s=run.outcomes[-1].duration_s)
 
@@ -1795,9 +2110,15 @@ def _execute_run_inner(
         pr_kwargs = {"python": test_python} if test_python else {}
         pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)
         run.sprint_pr_number = pr_num
+        # The once-per-sprint full suite + baseline gate refusing blocks sprint
+        # completion and names the failing tests (#2707).
+        if pr_num is None and (run.sprint_pr_error or "").startswith("baseline gate refused"):
+            run.status = "failed"
+            run.failed_step = "full_suite"
+            run.error = run.sprint_pr_error
 
     save_run(run, repo_root)
-    _emit(run, "run_finished", status="done")
+    _emit(run, "run_finished", status=run.status)
     return run
 
 
@@ -1815,6 +2136,8 @@ def start_run(
     background: bool = True,
     sprint_branch: Optional[str] = None,
     started_by: Optional[str] = None,
+    pipeline: Optional[bool] = None,
+    deps_fn: Optional[Callable[[int], list[int]]] = None,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -1833,13 +2156,15 @@ def start_run(
         started_at=_now(),
         sprint_branch=sprint_branch,
         started_by=started_by,
+        # Request override wins; else sprint.yaml ``dispatch.pipeline``; default sequential.
+        pipeline=bool(pipeline) if pipeline is not None else bool(config and config.pipeline),
     )
     save_run(run, repo_root)
 
     if not background:
         return execute_run(
             run, repo_root=repo_root, cwd=cwd, baseline_note=baseline_note,
-            spawn=spawn, config=config, verify=verify,
+            spawn=spawn, config=config, verify=verify, deps_fn=deps_fn,
         )
 
     thread = threading.Thread(
@@ -1852,6 +2177,7 @@ def start_run(
             "spawn": spawn,
             "config": config,
             "verify": verify,
+            "deps_fn": deps_fn,
         },
         daemon=True,
         name=f"dispatch-{run.run_id}",

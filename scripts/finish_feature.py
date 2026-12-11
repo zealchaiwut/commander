@@ -193,6 +193,97 @@ def _run_suite_on_branch(
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def _run_scoped_tests_on_branch(
+    branch: str, changed: list[str], timeout_seconds: int,
+):
+    """Run only the ticket's AC tests + affected tests on origin/<branch> (#2707).
+
+    Returns (output, timed_out, selection, seconds). Selection is computed inside
+    the worktree so tests the branch adds are visible; the code graph is read from
+    this clone. No test is selected -> pytest is not run at all.
+    """
+    import tempfile
+    import time
+
+    from services.sprint_manager.affected_tests import select_tests
+    from services.sprint_manager.pytest_runner import run_pytest
+
+    tmpdir = tempfile.mkdtemp(prefix="commander-scoped-")
+    wt = str(Path(tmpdir) / "wt")
+    t0 = time.monotonic()
+    try:
+        ok, out = _try("git", "worktree", "add", "--detach", wt, f"origin/{branch}")
+        if not ok:
+            return (f"could not create worktree for origin/{branch}: {out}", False, None, 0.0)
+        sel = select_tests(
+            changed, Path(wt), graph_db=_REPO_ROOT / ".code-review-graph" / "graph.db",
+        )
+        for line in sel.log_lines():
+            sys.stdout.write(line + "\n")
+        if not sel.selected:
+            return ("", False, sel, time.monotonic() - t0)
+        args = ["-q", "-m", "not live_http", *sel.selected]
+        try:
+            proc = run_pytest(args, cwd=wt, timeout=timeout_seconds)
+            return ((proc.stdout or "") + (proc.stderr or ""), False, sel, time.monotonic() - t0)
+        except subprocess.TimeoutExpired as exc:
+            partial = exc.stdout or b""
+            if isinstance(partial, bytes):
+                partial = partial.decode("utf-8", "replace")
+            return (partial, True, sel, time.monotonic() - t0)
+    finally:
+        _try("git", "worktree", "remove", "--force", wt)
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _scoped_check_or_exit(
+    issue_num: int, branch: str, changed: list[str], baseline, timeout_seconds: int,
+    repo, override: bool,
+) -> None:
+    """Per-ticket gate: selected tests must not fail unless the baseline already fails them."""
+    from services.sprint_manager.affected_tests import selection_path, write_selection
+    from services.sprint_manager.merge_baseline import (
+        parse_errored_test_ids,
+        parse_failed_test_ids,
+    )
+
+    sys.stdout.write(
+        f"Running affected tests on origin/{branch} (full suite runs once at sprint wrap-up)…\n"
+    )
+    output, timed_out, sel, secs = _run_scoped_tests_on_branch(branch, changed, timeout_seconds)
+    if sel is not None:
+        try:
+            write_selection(selection_path(_REPO_ROOT, issue_num), issue_num, sel, round(secs, 1))
+        except OSError:
+            pass
+    sys.stdout.write(f"Tester selection ran in {secs:.1f}s\n")
+    if sel is None:
+        sys.stderr.write(output + "\n")
+        sys.exit(1)
+
+    known = set((baseline.failed_test_ids if baseline else []) or []) | set(
+        (baseline.errored_test_ids if baseline and baseline.errored_test_ids else []) or []
+    )
+    bad = sorted(
+        (set(parse_failed_test_ids(output)) | set(parse_errored_test_ids(output))) - known
+    )
+    if timed_out:
+        bad_msg = f"the selected tests exceeded {timeout_seconds}s"
+    elif bad:
+        bad_msg = "selected tests failing that are not in the baseline:\n" + "".join(
+            f"  - {t}\n" for t in bad
+        )
+    else:
+        sys.stdout.write("Affected-test check passed.\n")
+        return
+    body = f"⛔ **Merge refused by the affected-test check**\n\n```\n{bad_msg}\n```"
+    sys.stderr.write(bad_msg + "\n")
+    _post_comment(issue_num, body, repo)
+    if not override:
+        sys.exit(1)
+    _record_override(issue_num, "affected tests failed", repo)
+
+
 def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, override: bool) -> None:
     """Refuse the merge when the branch adds failures beyond the recorded baseline.
 
@@ -233,6 +324,13 @@ def _baseline_check_or_exit(issue_num: int, branch: str, target: str, repo, over
     from services.sprint_manager.merge_baseline import is_docs_only
     if changed and is_docs_only(changed):
         sys.stdout.write("Baseline-delta check skipped: diff touches documentation only.\n")
+        return
+
+    # Per-ticket scope (#2707): set by main(); direct callers keep the full run.
+    if os.environ.get("COMMANDER_TICKET_SCOPED") == "1":
+        _scoped_check_or_exit(
+            issue_num, branch, changed, baseline, timeout_seconds, repo, override,
+        )
         return
 
     # The two sides of the comparison must measure the same thing. A baseline
@@ -471,6 +569,11 @@ def main():
     # Gate the merge on the baseline-delta check (issue #2316). Runs on the
     # feature branch, before any merge commit exists, and exits non-zero on
     # refusal so nothing reaches the target branch.
+    # Per-ticket: only the AC + affected tests (#2707). The full suite and
+    # baseline-delta gate run once at sprint wrap-up (dispatch_runner._gate_sprint_pr).
+    # COMMANDER_PER_TICKET_FULL_SUITE=1 restores the old per-ticket full run.
+    if os.environ.get("COMMANDER_PER_TICKET_FULL_SUITE", "0").strip() not in ("1", "true", "yes"):
+        os.environ["COMMANDER_TICKET_SCOPED"] = "1"
     _baseline_check_or_exit(args.issue, branch, target, args.repo, args.override_baseline)
 
     sys.stdout.write(str(f"Merging {branch} → {target}…") + "\n")

@@ -147,9 +147,52 @@ async def project_slug_metrics(slug: str):
 
 
 @router.get("/project/{slug}/logs")
-async def project_slug_logs(slug: str):
-    """Logs tab removed (#2025) — redirect to Failures inbox."""
-    return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
+async def project_slug_logs(slug: str, sprint: str = "", issue: int | None = None):
+    """Sprint agent log page (#2838). Shows the sprint's per-ticket agent logs.
+
+    Without ``sprint`` it falls back to the History tab, as before.
+    """
+    if not sprint:
+        return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
+    import html as _html  # noqa: PLC0415
+    from project_resolver import resolve_project_path  # noqa: PLC0415
+    from log_source import read_log  # noqa: PLC0415
+    if not re.match(r"^sprint-\d+(\.\d+)*$", sprint):
+        raise HTTPException(status_code=400, detail=f"Invalid sprint label: {sprint!r}")
+    root = resolve_project_path(slug)
+    nums: list[int] = []
+    if issue is not None:
+        nums = [issue]
+    else:
+        try:
+            import json  # noqa: PLC0415
+            plan = root / ".commander" / "sprints" / f"{sprint}-plan.json"
+            raw = json.loads(plan.read_text(encoding="utf-8")) if plan.exists() else {}
+            tickets = raw if isinstance(raw, list) else (raw.get("tickets") or [])
+            for t in tickets:
+                n = t.get("number", t.get("ticket_id")) if isinstance(t, dict) else t
+                if isinstance(n, int):
+                    nums.append(n)
+        except Exception:
+            nums = []
+    sections = []
+    for n in nums:
+        r = read_log("issue", root, label=sprint, issue_num=n, tail_lines=500)
+        body = r.get("tail") if r.get("found") else "No log was kept for this ticket."
+        sections.append(
+            f'<section><h2>#{n}</h2><pre>{_html.escape(str(body))}</pre></section>')
+    if not sections:
+        sections.append("<p>No agent logs were found for this sprint.</p>")
+    page = (
+        "<!doctype html><html><head><meta charset=\"utf-8\">"
+        f"<title>{_html.escape(sprint)} logs</title>"
+        "<style>body{font:14px system-ui;margin:24px;max-width:1100px}"
+        "pre{background:#f6f6f6;padding:12px;overflow:auto;white-space:pre-wrap}</style>"
+        f"</head><body><h1>{_html.escape(sprint)} agent logs</h1>"
+        f'<p><a href="{_HISTORY_FAILED.format(slug=_html.escape(slug))}">Back to History</a></p>'
+        + "".join(sections) + "</body></html>"
+    )
+    return HTMLResponse(content=page, headers=_HTML_NO_CACHE_HEADERS)
 
 
 @router.get("/project/{slug}/status")

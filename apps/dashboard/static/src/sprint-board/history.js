@@ -264,6 +264,10 @@ function _histIssueLogUrl(s, issueNum) {
   );
 }
 
+function _histLogDrawerAttrs(s, num, title, reason) {
+  return `data-fd-log="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title))}" data-fd-reason="${escHtml(String(reason))}"`;
+}
+
 function _histFailedIssueMeta(ft, s) {
   const issues = Array.isArray(s.issues) ? s.issues : [];
   const hit = issues.find((i) => String(i.ticket_id) === String(ft.ticket_id));
@@ -1485,7 +1489,7 @@ function _histDoneIssueRowHtml(iss, s, stats, titleMap) {
       : "";
   const logHtml =
     crashed && num != null
-      ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" onclick="event.stopPropagation()" title="View issue log">Log →</a>`
+      ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" ${_histLogDrawerAttrs(s, num, titleText, iss.failure_reason || "")} onclick="event.stopPropagation()" title="View issue log">Log →</a>`
       : "";
   return `<div class="hist-irow${crashed ? " hist-irow--failed" : ""}${clickable ? " hist-irow-link" : ""}"${clickable}>
     ${icon}
@@ -1694,7 +1698,7 @@ function _histWhatListHtml(s, group) {
           ${titleHtml}${accentHtml}
         </span>
         ${timeHtml}
-        <a class="wl-log" href="${logHref}" onclick="event.stopPropagation()" title="View issue log">Log →</a>
+        <a class="wl-log" href="${logHref}" ${_histLogDrawerAttrs(s, ft.ticket_id, "", "")} onclick="event.stopPropagation()" title="View issue log">Log →</a>
       </div>`;
       })
       .join("");

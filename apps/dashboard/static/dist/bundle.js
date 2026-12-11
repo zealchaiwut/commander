@@ -9890,15 +9890,20 @@ ${log || ""}`;
   __export(needs_attention_exports, {
     KIND_LABEL: () => KIND_LABEL,
     KIND_ORDER: () => KIND_ORDER,
+    TYPE_LABEL: () => TYPE_LABEL,
+    ageText: () => ageText,
     esc: () => esc,
     groupRows: () => groupRows,
     listHtml: () => listHtml,
     loadAttention: () => loadAttention,
     loadUsage: () => loadUsage,
+    metaText: () => metaText,
     mount: () => mount,
     orderRows: () => orderRows,
     rowHref: () => rowHref,
     rowHtml: () => rowHtml2,
+    rowType: () => rowType,
+    summaryText: () => summaryText,
     usageChipsHtml: () => usageChipsHtml
   });
   var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
@@ -9925,22 +9930,60 @@ ${log || ""}`;
   function rowHref(row) {
     return row && row.href || "#";
   }
-  function actionHtml(a, rowId) {
+  var TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
+  var KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
+  var TYPE_COLOR = {
+    failed: "background:#FEE2E2;color:#991B1B",
+    merge: "background:#DCFCE7;color:#166534",
+    uat: "background:#DBEAFE;color:#1E40AF",
+    not_ready: "background:#FEF3C7;color:#92400E"
+  };
+  function rowType(row) {
+    return row.type || KIND_TO_TYPE[row.kind] || "not_ready";
+  }
+  function ageText(ts, now) {
+    const t = Date.parse(ts || "");
+    if (isNaN(t))
+      return "";
+    const s = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 1e3));
+    if (s < 60)
+      return "just now";
+    if (s < 3600)
+      return Math.floor(s / 60) + "m ago";
+    if (s < 86400)
+      return Math.floor(s / 3600) + "h ago";
+    return Math.floor(s / 86400) + "d ago";
+  }
+  function metaText(row, now) {
+    const m = /^sprint-(\d+)/.exec(row.sprint || "");
+    return [row.project, m ? "Sprint " + m[1] : row.sprint, ageText(row.created_at, now)].filter(Boolean).join(", ");
+  }
+  function summaryText(summary) {
+    const s = summary || {};
+    const n = (v) => Number(v) || 0;
+    return n(s.projects) + " projects, " + n(s.running) + " running, " + n(s.attention) + " need attention";
+  }
+  function actionHtml(a, rowId, primary) {
+    const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
     if (a.href) {
-      return '<a class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
+      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
     }
-    return '<button type="button" class="ov-act" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
+    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
   }
-  function rowHtml2(row) {
+  function rowHtml2(row, now) {
+    const type = rowType(row);
     const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-id="' + esc(row.id) + '"><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-proj">' + esc(row.project) + '</span><span class="ov-what">' + esc(what) + '</span></a><span class="ov-actions">' + (row.actions || []).map((a) => actionHtml(a, row.id)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    const title = row.reason ? what + " \u2014 " + row.reason : what;
+    const acts = row.actions || [];
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) + '</span><span class="ov-meta">' + esc(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
-  function listHtml(rows) {
-    const groups = groupRows(rows);
-    if (!groups.length) {
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention.</p>';
+  function listHtml(rows, lastResults, now) {
+    const ordered = orderRows(rows);
+    if (!ordered.length) {
+      const last = (lastResults || []).filter((r) => r && r.project).map((r) => r.project + (r.sprint != null ? " sprint " + r.sprint : "") + (r.status ? " " + r.status : ""));
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">All clear' + (last.length ? " \u2014 last: " + esc(last.join("; ")) : "") + "</p>";
     }
-    return groups.map((g) => '<h3 class="ov-group">' + esc(g.label) + '</h3><ul class="ov-list">' + g.rows.map(rowHtml2).join("") + "</ul>").join("");
+    return '<ul class="ov-list">' + ordered.map((r) => rowHtml2(r, now)).join("") + "</ul>";
   }
   function fmtTokens(n) {
     if (n >= 1e6)
@@ -9993,7 +10036,13 @@ ${log || ""}`;
   async function loadAttention(root2, fetcher) {
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
     const data = await (fetcher || _json2)("/api/overview/attention");
-    host.innerHTML = listHtml(data.rows);
+    host.innerHTML = listHtml(data.rows, data.last_results);
+    const sum = root2.querySelector('[data-ref="overview.summary"]');
+    if (sum)
+      sum.textContent = summaryText(data.summary);
+    const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
+    if (cnt)
+      cnt.textContent = String((data.rows || []).length);
     return data;
   }
   async function loadUsage(root2, fetcher) {

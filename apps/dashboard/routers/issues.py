@@ -122,6 +122,19 @@ def close_issue_endpoint(request: Request, issue_id: int, repo: Optional[str] = 
         raise _gh_error(e)
 
 
+@router.post("/api/issues/{issue_id}/reopen")
+def reopen_issue_endpoint(request: Request, issue_id: int, repo: Optional[str] = None):
+    """Undo for the Issues-page row-menu Close (UX-B7, #2847)."""
+    _slog.event("route.entry", project="dashboard", request_id=request.state.request_id, route="/api/issues/{issue_id}/reopen", method="POST", issue_id=issue_id)
+    try:
+        github_client.reopen_issue(issue_id, repo_name=repo)
+        invalidate_board(github_client.get_repo_for_operation(repo))
+        return {"ok": True}
+    except subprocess.CalledProcessError as e:
+        _slog.event("route.error", project="dashboard", request_id=request.state.request_id, route="/api/issues/{issue_id}/reopen", level="error", issue_id=issue_id, error=str(e))
+        raise _gh_error(e)
+
+
 @router.get("/api/issues/{issue_id}/test-report")
 def get_test_report(issue_id: int, repo: Optional[str] = None):
     try:

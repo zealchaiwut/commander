@@ -376,7 +376,7 @@ export function brainInit() {
   if (!panelsEl) return;
 
   panelsEl.innerHTML =
-    '<div class="brain-state"><i class="ti ti-loader brain-spinner"></i>Loading panels…</div>';
+    '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading panels"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div></div>';
 
   fetchBrainPanels(_getProject())
     .then(function (data) {

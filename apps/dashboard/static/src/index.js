@@ -218,7 +218,10 @@ globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 // Inline onclick handlers in the markup resolve these on window.
 import { showToast } from "./toast/toast.js";
 import * as folderBrowser from "./settings/folder-browser.js";
+import * as issueRowActions from "./issues/row-actions.js";
 root.showToast = showToast;
+root.toggleRowMenu = issueRowActions.toggleRowMenu;
+root.closeIssueWithUndo = issueRowActions.closeIssueWithUndo;
 for (const k of [
   "openBrowser",
   "closeBrowser",

@@ -81,7 +81,7 @@ function _recRender(preview) {
 
   const checksBlock = checks.length
     ? `<div style="border-top:1px solid var(--border,#d0d7de);padding-top:8px;margin-top:6px">
-         <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
+         <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
          ${checks.map(_recCheckRow).join('')}
        </div>`
     : '';

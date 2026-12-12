@@ -160,7 +160,7 @@
       /* ── report sections ── */
       .report-meta {
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
         margin-bottom: 28px;
         display: flex;
@@ -174,7 +174,7 @@
         margin-bottom: 28px;
       }
       .section-title {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         font-family: var(--mono);
         letter-spacing: 0.06em;
@@ -190,7 +190,7 @@
         border: 1px solid var(--border);
         border-radius: var(--radius-full);
         padding: 1px 7px;
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--text-muted);
         font-family: var(--mono);
@@ -249,7 +249,7 @@
       .proj-sub-item:first-child { border-top: none; }
       .proj-sub-label {
         font-family: var(--mono);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.05em;
@@ -260,7 +260,7 @@
 
       .cost-footer {
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
         margin-top: 32px;
         padding-top: 16px;
@@ -462,11 +462,11 @@
         if (generatedAt) {
           try {
             var gt = new Date(generatedAt);
-            meta += '<span><i class="ti ti-clock" style="font-size:10px"></i>Generated ' +
+            meta += '<span><i class="ti ti-clock" style="font-size:12px"></i>Generated ' +
               gt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "</span>";
           } catch (_) {}
         }
-        if (cost) meta += '<span><i class="ti ti-coin" style="font-size:10px"></i>' + esc(cost) + "</span>";
+        if (cost) meta += '<span><i class="ti ti-coin" style="font-size:12px"></i>' + esc(cost) + "</span>";
         if (data.window_start && data.window_end) {
           try {
             var ws = new Date(data.window_start);

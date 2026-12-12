@@ -117,7 +117,7 @@ export async function loadEnvironments(root, fetcher) {
   if (!host) return null;
   const f = fetcher || defaultFetch;
   if (host.style) host.style.minHeight = "220px"; // reserve space so the page does not jump while loading
-  host.innerHTML = '<p class="ov-empty" role="status">Loading environments…</p>';
+  host.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading environments"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div></div>';
   try {
     const data = await f("/api/deploy/overview");
     const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;

@@ -300,6 +300,8 @@ export function _smgmtDorNotReadyTickets(tickets) {
   return result;
 }
 
+import { skeletonHtml } from "../shell/skeleton.js";
+
 export async function loadSprintMgmt(silent, optimisticRunningLabel) {
   const listEl = document.getElementById("smgmt-sprint-list");
   if (!listEl) return;
@@ -311,7 +313,7 @@ export async function loadSprintMgmt(silent, optimisticRunningLabel) {
   }
 
   if (!silent) {
-    listEl.innerHTML = '<div class="loading-msg">Loading sprints…</div>';
+    listEl.innerHTML = skeletonHtml(4, "Loading sprints");
     // Reset finish-card cache on a full (non-silent) load so stale cross-sprint cards don't linger
     for (const k of Object.keys(_smgmtFinishCards)) delete _smgmtFinishCards[k];
   }

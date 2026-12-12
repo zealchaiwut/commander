@@ -24,7 +24,8 @@ function removeToast(toast) {
   }, { once: true });
 }
 
-export function showToast(message, kind, action) {
+export function showToast(message, kind, action, opts) {
+  var dismissMs = (opts && opts.duration) || AUTO_DISMISS_MS;
   if (VALID_KINDS.indexOf(kind) === -1) kind = 'info';
 
   var container = document.getElementById('toast-container');
@@ -74,13 +75,13 @@ export function showToast(message, kind, action) {
   toast.appendChild(bodyEl);
   toast.appendChild(dismissBtn);
 
-  var timerId = setTimeout(function () { removeToast(toast); }, AUTO_DISMISS_MS);
+  var timerId = setTimeout(function () { removeToast(toast); }, dismissMs);
 
   toast.addEventListener('mouseenter', function () {
     clearTimeout(timerId);
   });
   toast.addEventListener('mouseleave', function () {
-    timerId = setTimeout(function () { removeToast(toast); }, AUTO_DISMISS_MS);
+    timerId = setTimeout(function () { removeToast(toast); }, dismissMs);
   });
 
   container.appendChild(toast);

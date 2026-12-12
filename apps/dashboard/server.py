@@ -177,6 +177,8 @@ async def lifespan(app: FastAPI):
         environment=ENVIRONMENT, git_sha=_GIT_SHA, git_branch=_GIT_BRANCH,
     )
     db.init_db()
+    from threadpool import setup_threadpool  # noqa: PLC0415
+    setup_threadpool()
     try:
         from routers.board_cache import set_main_loop as _set_board_cache_loop  # noqa: PLC0415
         _set_board_cache_loop(asyncio.get_event_loop())

@@ -20,6 +20,7 @@
 
 import { renderProgressActivity } from "../progress-activity.js";
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
+import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
 import { planGetReadiness, planReadinessSentence } from "./plan-readiness.js";
 import { planBacklogRender, planBacklogInit } from "./plan-backlog.js";
@@ -814,6 +815,10 @@ export function _smgmtRender(data) {
 
   // #2844: patch in place so focus, scroll and open menus survive auto-refresh.
   planPatchHtml(listEl, cards || '<div class="loading-msg">No sprints found.</div>');
+
+  // #2851: one batch preflight request per page load, shared by every card (60 s cache).
+  const _pfLabels = orderedLabels.filter((l) => !_smgmtRunningLabels.has(l) && !_smgmtFinishedLabels.has(l));
+  if (_pfLabels.length && _smgmtRepo()) preflightPrime(_pfLabels, _smgmtRepo()).catch(() => {});
 
   // #2498: draft sprints that fail preflight upgrade to the expanded not-ready block.
   for (const l of orderedLabels) {

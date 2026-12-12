@@ -203,6 +203,23 @@ async def preflight_fix(sprint_label: str, project: str):
     )
 
 
+@router.get("/api/preflight-batch")
+def get_preflight_batch(project: str, labels: str):
+    """Preflight for several sprints in one request (#2851).
+
+    ``labels`` is a comma-separated list. Returns ``{label: payload}``; a label
+    whose preflight fails maps to ``{"error": <status>}`` so one bad sprint
+    does not sink the page.
+    """
+    out: dict = {}
+    for label in [l for l in labels.split(",") if l]:
+        try:
+            out[label] = get_sprint_preflight(label, project)
+        except HTTPException as exc:
+            out[label] = {"error": exc.status_code}
+    return out
+
+
 @router.get("/api/sprints/{sprint_label}/preflight")
 def get_sprint_preflight(sprint_label: str, project: str):
     """Preflight check returned before running a sprint.

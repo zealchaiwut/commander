@@ -140,7 +140,11 @@ export function planNotReadyHtml(label, opts) {
   </div>`;
 }
 
-async function _getPreflight(label, repo, fetchFn) {
+import { preflightFor, preflightCacheClear } from "./preflight-cache.js";
+
+async function _getPreflight(label, repo, fetchFn, fresh = false) {
+  if (!fresh) return preflightFor(label, repo, fetchFn);
+  preflightCacheClear();
   const r = await fetchFn(
     `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`);
   if (!r.ok) throw new Error(`preflight ${r.status}`);
@@ -165,7 +169,7 @@ export async function planFixReadiness(view) {
       { method: "POST" });
     if (!res.ok) throw new Error(`Fix readiness failed (${res.status})`);
     if (res.text) await res.text(); // drain the SSE stream to its end
-    state.pf = await _getPreflight(label, repo, f);
+    state.pf = await _getPreflight(label, repo, f, true);
   } catch (e) {
     state.error = e && e.message ? e.message : "Fix readiness failed";
   } finally {

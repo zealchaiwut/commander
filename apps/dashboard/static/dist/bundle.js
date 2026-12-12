@@ -1746,6 +1746,49 @@
   globalThis._smgmtMoveLock ??= false;
   globalThis._smgmtGhostNextNum ??= null;
 
+  // apps/dashboard/static/src/sprint-board/preflight-cache.js
+  var PREFLIGHT_TTL_MS = 6e4;
+  var _entry = null;
+  function preflightCacheClear() {
+    _entry = null;
+  }
+  function preflightPrime(labels, repo, fetchFn = globalThis.fetch, now = Date.now()) {
+    const key = [...labels].sort().join(",");
+    if (_entry && _entry.repo === repo && now - _entry.at < PREFLIGHT_TTL_MS && labels.every((l) => _entry.labels.has(l)))
+      return _entry.promise;
+    const promise = fetchFn(
+      `/api/preflight-batch?project=${encodeURIComponent(repo)}&labels=${encodeURIComponent(labels.join(","))}`
+    ).then((r) => {
+      if (!r.ok)
+        throw new Error(`preflight ${r.status}`);
+      return r.json();
+    });
+    _entry = { repo, key, at: now, labels: new Set(labels), promise };
+    promise.catch(() => {
+      if (_entry && _entry.promise === promise)
+        _entry = null;
+    });
+    return promise;
+  }
+  async function preflightFor(label, repo, fetchFn = globalThis.fetch) {
+    if (_entry && _entry.repo === repo && Date.now() - _entry.at < PREFLIGHT_TTL_MS && _entry.labels.has(label)) {
+      return _entry.promise.then((m) => _unwrap(m, label));
+    }
+    return fetchFn(
+      `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
+    ).then((r) => {
+      if (!r.ok)
+        throw new Error(`preflight ${r.status}`);
+      return r.json();
+    });
+  }
+  function _unwrap(map, label) {
+    const v = map && map[label];
+    if (!v || v.error)
+      throw new Error(`preflight ${v ? v.error : "missing"}`);
+    return v;
+  }
+
   // apps/dashboard/static/src/sprint-board/planning-insights.js
   function _smgmtStaleEstimateHtml(stale) {
     if (!stale || stale.length === 0)
@@ -1781,13 +1824,8 @@
       if (!slot || slot.dataset.loaded)
         return;
       try {
-        const resp = await fetch(
-          `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
-        );
         slot.dataset.loaded = "1";
-        if (!resp.ok)
-          return;
-        const data = await resp.json();
+        const data = await preflightFor(label, repo);
         const w = data.warnings || {};
         const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "unestimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
         if (!html)
@@ -5917,7 +5955,10 @@ ${listing}`
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
   }
-  async function _getPreflight(label, repo, fetchFn) {
+  async function _getPreflight(label, repo, fetchFn, fresh = false) {
+    if (!fresh)
+      return preflightFor(label, repo, fetchFn);
+    preflightCacheClear();
     const r = await fetchFn(
       `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
     );
@@ -5942,7 +5983,7 @@ ${listing}`
         throw new Error(`Fix readiness failed (${res.status})`);
       if (res.text)
         await res.text();
-      state.pf = await _getPreflight(label, repo, f);
+      state.pf = await _getPreflight(label, repo, f, true);
     } catch (e) {
       state.error = e && e.message ? e.message : "Fix readiness failed";
     } finally {
@@ -6860,6 +6901,10 @@ ${listing}`
       cards += `</div>`;
     }
     planPatchHtml(listEl, cards || '<div class="loading-msg">No sprints found.</div>');
+    const _pfLabels = orderedLabels.filter((l) => !_smgmtRunningLabels.has(l) && !_smgmtFinishedLabels.has(l));
+    if (_pfLabels.length && _smgmtRepo())
+      preflightPrime(_pfLabels, _smgmtRepo()).catch(() => {
+      });
     for (const l of orderedLabels) {
       if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
         planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo(), void 0, () => {

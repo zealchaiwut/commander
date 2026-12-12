@@ -21,6 +21,7 @@
 import { renderProgressActivity } from "../progress-activity.js";
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
+import { planGetReadiness, planReadinessSentence } from "./plan-readiness.js";
 import { planBacklogRender, planBacklogInit } from "./plan-backlog.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
@@ -635,6 +636,7 @@ export function _smgmtRender(data) {
   // ── Planning board layout (issue #1044): inject Focus Guide ─────────────────
   const focusGuideEl = document.getElementById("smgmt-focus-guide");
   if (focusGuideEl) {
+    _lastGuideArgs = [data, orderedLabels, bySprint];
     focusGuideEl.innerHTML = _smgmtFocusGuideHtml(
       data,
       orderedLabels,
@@ -813,7 +815,11 @@ export function _smgmtRender(data) {
   // #2498: draft sprints that fail preflight upgrade to the expanded not-ready block.
   for (const l of orderedLabels) {
     if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
-      planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo());
+      planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo(), undefined, () => {
+        // Readiness arrived: refresh the focus guide from the same object.
+        const g = document.getElementById("smgmt-focus-guide");
+        if (g && _lastGuideArgs) g.innerHTML = _smgmtFocusGuideHtml(..._lastGuideArgs);
+      });
     }
   }
 
@@ -2845,6 +2851,8 @@ export function smgmtToggleAncestor(label) {
  * Synthesize a short ordered focus guide from current board state.
  * Returns an HTML string for the #smgmt-focus-guide container.
  */
+let _lastGuideArgs = null;
+
 export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
   const steps = [];
   const planStates = data.sprint_plan_states || {};
@@ -2873,7 +2881,10 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
     if (_smgmtResolvedAncestors.has(l) || _smgmtRunningLabels.has(l))
       return false;
     const ps = (planStates[l] || "").toLowerCase();
-    return ["draft", "planned", "planning"].includes(ps);
+    return (
+      ["draft", "planned", "planning"].includes(ps) ||
+      _smgmtCardBucket(l, planStates) === "draft"
+    );
   });
 
   const upNextCandidates = (orderedLabels || []).filter((l) => {
@@ -2885,15 +2896,20 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
   });
 
   if (upNextCandidates.length > 0) {
-    const nextDisplay = sprintLabelDisplay(upNextCandidates[0]);
+    const nextLabel = upNextCandidates[0];
+    const nextDisplay = sprintLabelDisplay(nextLabel);
+    const nextRd = planGetReadiness(nextLabel);
     const blocker =
       _smgmtAnySprintRunning && typeof _smgmtRunningBlockerShort === "function"
         ? _smgmtRunningBlockerShort()
         : "";
+    // #2843: wording comes from the server readiness object, never assumed.
+    const sentence = planReadinessSentence(nextDisplay, nextRd);
     steps.push({
-      text: blocker
-        ? `${escHtml(nextDisplay)} ready to run — blocked: ${escHtml(blocker)} running`
-        : `${escHtml(nextDisplay)} ready to run`,
+      text:
+        blocker && nextRd && nextRd.ready
+          ? `${escHtml(sentence)} — blocked: ${escHtml(blocker)} running`
+          : escHtml(sentence),
       priority: "med",
     });
   }
@@ -2907,8 +2923,12 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
     }
     const headroomH = Math.max(0, Math.round((180 - usedMin) / 60));
     const goalNote = "needs a goal";
+    const draftRd = planGetReadiness(draftLabel);
     steps.push({
-      text: `Finish planning ${escHtml(draftDisplay)} — ${goalNote} · ${headroomH}h headroom left`,
+      text:
+        draftRd && !draftRd.ready
+          ? escHtml(planReadinessSentence(draftDisplay, draftRd))
+          : `Finish planning ${escHtml(draftDisplay)} — ${goalNote} · ${headroomH}h headroom left`,
       priority: "low",
     });
   } else {

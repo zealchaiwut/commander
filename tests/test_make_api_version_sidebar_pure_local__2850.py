@@ -34,9 +34,17 @@ RUN = {"run_id": "r1", "status": "running", "repo": PROJECT, "sprint_label": "sp
 
 
 @pytest.fixture
-def client():
+def client(tmp_path):
+    # Self-contained local state so the tests pass in a bare worktree: a
+    # projects.json fixture and a mirror sync_state row for the project.
+    import json
+    import projects
+    pj = tmp_path / "projects.json"
+    pj.write_text(json.dumps([{"repo": PROJECT, "name": "Commander", "icon": "ti-folder",
+                               "color": "blue", "active_sprints": {}}]))
+    db.set_sync_etag(f"issues:{PROJECT}", "e")
     # A dispatch is running: fixture runtime JSON record (no gh needed).
-    with patch("routers.running_service._active_dispatch_for_project", return_value=dict(RUN)), \
+    with patch.object(projects, "PROJECTS_FILE", pj), patch("routers.running_service._active_dispatch_for_project", return_value=dict(RUN)), \
          patch.object(srv, "_any_sprint_running", return_value=None):
         yield TestClient(srv.app)
 

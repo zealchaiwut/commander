@@ -56,8 +56,7 @@ def client(tmp_path, monkeypatch) -> Generator:
         lambda repo_name=None: [{"name": "enhancement"}, {"name": "backlog"}],
     )
 
-    with TestClient(server.app, raise_server_exceptions=False) as c:
-        yield c
+    yield TestClient(server.app, raise_server_exceptions=False)
 
 
 def _post_bulk(client, prompts, *, files=None, concurrency=3):

@@ -130,7 +130,7 @@ def test_pure_local__all_project_repos_reads_only_local_state_no_git():
 def test_pure_local__no_projects_file_no_git_fallback_any_endpoint(client, tmp_path):
     """Bare worktree: no projects.json must not trigger git/gh or write the file."""
     import projects
-    missing = tmp_path / "projects.json"
+    missing = tmp_path / "absent-projects.json"
     with patch.object(projects, "PROJECTS_FILE", missing), \
          patch.dict("os.environ", {"TRACKED_REPOS": "", "GITHUB_REPO": ""}), \
          patch.object(github_client, "_detected_repo", None), \

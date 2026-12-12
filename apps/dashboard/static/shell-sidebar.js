@@ -40,8 +40,44 @@
     return { status: st, tag: tag, color: STATUS_DOT[st], label: p.name + ": " + STATUS_TAG[st] };
   }
 
+  /* Environment chip text from instance config + build id (#2845), e.g. "UAT · :8001 · develop 37ce439a". */
+  function envChipText(info) {
+    info = info || {};
+    var env = String(info.env || info.environment || "").toLowerCase();
+    var label = env === "prd" ? "PRD" : env ? env.toUpperCase() : "";
+    var parts = [];
+    if (label) parts.push(label);
+    if (info.port) parts.push(":" + info.port);
+    var sha = String(info.sha || "").slice(0, 8);
+    var build = (info.branch && info.branch !== "unknown" ? info.branch + " " : "") + (sha && sha !== "unknown" ? sha : "");
+    if (build.trim()) parts.push(build.trim());
+    return parts.join(" · ");
+  }
+
+  function buildIdText(info) {
+    info = info || {};
+    var sha = String(info.sha || "").slice(0, 7);
+    if (!sha || sha === "unknown") return "";
+    return (info.branch && info.branch !== "unknown" ? info.branch : "build") + "@" + sha;
+  }
+
+  /* Accessible name for a sidebar project link: project name plus status. */
+  function projectAriaLabel(p) {
+    var si = statusInfo(p);
+    return p.name + " — " + STATUS_TAG[si.status];
+  }
+
+  function skeletonHtml() {
+    var h = '<div class="ss-brand"><b>Commander</b></div><div class="ss-hdr">PROJECTS</div>' +
+      '<div class="ss-projects" data-ref="shell.sidebar.skeleton" aria-busy="true">';
+    for (var i = 0; i < 3; i++) h += '<div class="ss-skel" aria-hidden="true"></div>';
+    return h + "</div>";
+  }
+
   /* Pure renderer — exported for tests. */
   function renderSidebar(data, pathname) {
+    if (data && data.loading) return skeletonHtml();
+    var envInfo = (data && data.env_info) || null;
     var projects = (data && data.projects) || [];
     var count = (data && data.attention_count) || 0;
     var failedN = (data && data.sprints_failed) || 0;
@@ -51,7 +87,11 @@
     var onOverview = pathname === "/" || pathname === "/home";
     var h = "";
 
-    h += '<div class="ss-brand" data-ref="shell.sidebar.brand"><b>Commander</b></div>';
+    h += '<div class="ss-brand" data-ref="shell.sidebar.brand"><b>Commander</b>' +
+      (envInfo && envChipText(envInfo)
+        ? ' <span class="ss-env ss-env-' + esc(String(envInfo.env || "").toLowerCase()) + '" data-ref="shell.sidebar.env-chip">' + esc(envChipText(envInfo)) + "</span>"
+        : "") +
+      '<button type="button" class="ss-toggle" data-ref="shell.sidebar.toggle" aria-label="Toggle sidebar" aria-expanded="true">&#9776;</button></div>';
     h += '<a class="ss-item' + (onOverview ? " ss-on" : "") + '" href="/" data-ref="shell.sidebar.overview"' +
       (onOverview ? ' aria-current="page"' : "") + ">Overview" +
       (failedN > 0 || signoffN > 0
@@ -68,6 +108,7 @@
       var si = statusInfo(p);
       h += '<a class="ss-item' + (active ? " ss-on" : "") + '" href="/project/' + encodeURIComponent(p.slug) +
         '/sprint-mgmt" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
+        ' aria-label="' + esc(projectAriaLabel(p)) + '"' +
         (active ? ' aria-current="page"' : "") + '><span class="ss-dot ss-dot-' + si.status + '" data-status="' + si.status + '" role="img" aria-label="' +
         esc(si.label) + '" style="background:' + si.color + '"></span>' +
         '<span class="ss-name">' + esc(p.name) + "</span>" +
@@ -89,6 +130,8 @@
     h += '<a class="ss-item ss-settings' + (onSettings ? " ss-on" : "") + '" data-ref="shell.sidebar.global-settings" href="' +
       (settingsSlug ? "/project/" + encodeURIComponent(settingsSlug) + "/global-settings" : "/") + '"' +
       (onSettings ? ' aria-current="page"' : "") + ">Global settings</a>";
+    if (envInfo && buildIdText(envInfo))
+      h += '<div class="ss-build" data-ref="shell.sidebar.build-id">' + esc(buildIdText(envInfo)) + "</div>";
     return h;
   }
 
@@ -107,6 +150,17 @@
     ".ss-pill{margin-left:auto;font-size:11px;color:#1D4ED8;background:#DBEAFE;border-radius:9px;padding:0 7px;white-space:nowrap}" +
     ".ss-tools{flex:none;margin-top:8px;display:flex;flex-direction:column;gap:2px}" +
     ".ss-settings{flex:none;margin-top:8px;border-top:1px solid #E4E4E7;border-radius:0 0 6px 6px;padding-top:12px}" +
+    ".ss-env{font-size:10px;font-weight:600;padding:1px 6px;border-radius:9px;background:#E4E4E7;color:#3F3F46;white-space:nowrap}" +
+    ".ss-env-uat{background:#FEF3C7;color:#92400E}.ss-env-dev{background:#DBEAFE;color:#1D4ED8}" +
+    ".ss-toggle{display:none;margin-left:auto;background:none;border:0;cursor:pointer;font-size:16px;color:#3F3F46}" +
+    ".ss-build{margin-top:8px;padding:0 10px;font:11px ui-monospace,monospace;color:#71717A;overflow:hidden;text-overflow:ellipsis}" +
+    ".ss-skel{height:28px;border-radius:6px;background:linear-gradient(90deg,#F4F4F5,#E4E4E7,#F4F4F5)}" +
+    ".ss-item:focus-visible,.ss-toggle:focus-visible{outline:2px solid #3b82f6;outline-offset:1px}" +
+    "@media (max-width:899px){body{padding-left:56px}nav[data-ref=\"shell.sidebar\"]{width:56px;padding:16px 6px}" +
+    "nav[data-ref=\"shell.sidebar\"] .ss-name,nav[data-ref=\"shell.sidebar\"] .ss-pill,nav[data-ref=\"shell.sidebar\"] .ss-badge,nav[data-ref=\"shell.sidebar\"] .ss-hdr,nav[data-ref=\"shell.sidebar\"] .ss-tools,nav[data-ref=\"shell.sidebar\"] .ss-settings,nav[data-ref=\"shell.sidebar\"] .ss-build,nav[data-ref=\"shell.sidebar\"] .ss-env,nav[data-ref=\"shell.sidebar\"] .ss-brand b{display:none}" +
+    ".ss-toggle{display:block;margin:0 auto}" +
+    "body.ss-open{padding-left:56px}body.ss-open nav[data-ref=\"shell.sidebar\"]{width:240px;padding:16px 12px;box-shadow:2px 0 12px rgba(0,0,0,.15)}" +
+    "body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-name,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-pill,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-badge,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-hdr,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-tools,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-settings,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-build,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-env,body.ss-open nav[data-ref=\"shell.sidebar\"] .ss-brand b{display:revert}}" +
     "@media (max-width:699px){body{padding-left:0}nav[data-ref=\"shell.sidebar\"]{display:none}}";
 
   function mount(doc, data, pathname) {
@@ -121,20 +175,37 @@
       doc.body.insertBefore(nav, doc.body.firstChild);
     }
     nav.innerHTML = renderSidebar(data, pathname);
+    var tg = nav.querySelector(".ss-toggle");
+    if (tg && tg.addEventListener) tg.addEventListener("click", function () {
+      var open = doc.body.classList.toggle("ss-open");
+      tg.setAttribute("aria-expanded", open ? "true" : "false");
+    });
     return nav;
   }
 
   function load() {
     var loc = window.location;
-    mount(document, { projects: [], attention_count: 0 }, loc.pathname);
+    if (!document.querySelector('[data-ref="shell.sidebar"] .ss-item')) mount(document, { loading: true }, loc.pathname);
+    var envP = fetch("/api/version", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    var portP = fetch("/api/environment", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
     fetch("/api/sidebar", { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d) mount(document, d, loc.pathname); })
+      .then(function (d) {
+        if (!d) return;
+        return Promise.all([envP, portP]).then(function (v) {
+          if (v[0]) { d.env_info = v[0]; d.env_info.port = loc.port || (loc.protocol === "https:" ? "443" : "80"); }
+          mount(document, d, loc.pathname);
+          if (v[0]) window.commanderEnvInfo = d.env_info;
+          if (v[0]) document.dispatchEvent(new CustomEvent("commander:env", { detail: d.env_info }));
+        });
+      })
       .catch(function () { /* keep the skeleton */ });
   }
 
-  if (typeof window !== "undefined") window.commanderSidebar = { renderSidebar: renderSidebar, sprintPillText: sprintPillText };
-  if (typeof module !== "undefined" && module.exports) module.exports = { renderSidebar: renderSidebar, sprintPillText: sprintPillText, CSS: CSS };
+  if (typeof window !== "undefined") window.commanderSidebar = { renderSidebar: renderSidebar, envChipText: envChipText, sprintPillText: sprintPillText };
+  if (typeof module !== "undefined" && module.exports) module.exports = { renderSidebar: renderSidebar, envChipText: envChipText, buildIdText: buildIdText, sprintPillText: sprintPillText, CSS: CSS };
   if (typeof document !== "undefined" && document.body !== undefined) {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load);
     else load();

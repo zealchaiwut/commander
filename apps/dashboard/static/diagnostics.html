@@ -4,13 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>System diagnostics — Commander</title>
-  <script>
-    try {
-      document.documentElement.setAttribute(
-        'data-theme', localStorage.getItem('theme') || 'dark');
-    } catch (_) { document.documentElement.setAttribute('data-theme', 'dark'); }
-  </script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.30.0/dist/tabler-icons.min.css">
+  <script src="/static/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
   <style>
     /* ── local tokens ── */
@@ -236,7 +231,7 @@
     .status-label.down     { color: var(--red); }
     .status-label.unknown  { color: var(--text-muted); }
     .status-ts {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-sub);
       font-family: var(--mono);
       margin-left: auto;
@@ -260,7 +255,7 @@
     .sec-hdr .ti { color: var(--text-muted); font-size: 15px; }
     .sec-hdr .count {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-sub);
       font-weight: 400;
       margin-left: 2px;
@@ -316,7 +311,7 @@
     }
     .check-badge {
       font-family: var(--mono);
-      font-size: 9px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.03em;
       padding: 1px 6px;
@@ -457,7 +452,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 11px;
+      font-size: 12px;
       flex-shrink: 0;
       margin-top: 1px;
     }
@@ -549,7 +544,7 @@
       align-items: center;
       gap: 5px;
       padding: 4px 10px;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
@@ -569,7 +564,7 @@
       background: var(--surface-2);
       border-top: 1px solid var(--border);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12px;
       line-height: 1.7;
       white-space: pre-wrap;
       word-break: break-all;
@@ -707,6 +702,7 @@
 
 </main>
 
+<script src="/static/diagnostics-banner.js"></script>
 <script src="/static/visibility.js"></script>
 <script>
   'use strict';
@@ -720,9 +716,7 @@
 
   // ── theme ──────────────────────────────────────────────────────────────────
   (function initTheme() {
-    const saved = localStorage.getItem('theme');
-    const isDark = (saved || 'dark') === 'dark';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
     const icon = document.getElementById('theme-icon');
     if (icon) icon.className = isDark ? 'ti ti-sun' : 'ti ti-moon';
   })();
@@ -840,14 +834,16 @@
 
       case 'stuck_sprints': {
         const stuck = checkData.stuck || [];
-        lines.push(stuck.length === 0
+        lines.push(status === 'unknown'
+          ? 'Not checked yet — use Run checks'
+          : stuck.length === 0
           ? 'No stuck sprints detected'
           : stuck.length + ' sprint(s) appear stuck');
         break;
       }
     }
 
-    if (lines.length === 0) lines.push('Status: ' + status);
+    if (lines.length === 0) lines.push(status === 'unknown' ? 'Not checked yet — use Run checks' : 'Status: ' + status);
     return lines;
   }
 
@@ -979,7 +975,7 @@
         label.textContent = 'System down — immediate attention needed';
         break;
       default:
-        label.textContent = 'Status unknown';
+        label.textContent = 'Checking — some checks have not run yet. Use Run checks.';
     }
   }
 
@@ -1065,7 +1061,7 @@
       _lastPolledAt   = new Date();
 
       ub.classList.add('hidden');
-      renderStatus(data.status);
+      renderStatus(deriveBanner(data.checks || {}, CHECK_ORDER).status);
       renderCards(data);
       updateDebugSection(data);
       updateTimestamp();
@@ -1075,7 +1071,7 @@
       ub.classList.remove('hidden');
 
       if (_lastHealthData) {
-        renderStatus(_lastHealthData.status);
+        renderStatus(deriveBanner(_lastHealthData.checks || {}, CHECK_ORDER).status);
         renderCards(_lastHealthData);
       } else {
         renderStatus('unknown');

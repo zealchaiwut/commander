@@ -253,3 +253,9 @@ globalThis._smgmtLoadPlanningInsights = _smgmtLoadPlanningInsights;
 globalThis._smgmtEstVsActualSectionHtml = _smgmtEstVsActualSectionHtml;
 globalThis._smgmtToggleEstVsActual = _smgmtToggleEstVsActual;
 globalThis._smgmtLoadEstVsActual = _smgmtLoadEstVsActual;
+
+// #2844: Plan auto-refresh guard used by the inline _smgmtArDoRefresh.
+import { planRefreshShouldSkip, planLastScrollAt, planRefreshInit } from "./plan-refresh.js";
+globalThis.planRefreshShouldSkip = planRefreshShouldSkip;
+globalThis.planLastScrollAt = planLastScrollAt;
+planRefreshInit();

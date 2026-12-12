@@ -34,6 +34,7 @@ import github_client  # noqa: E402
 import projects as projects_module  # noqa: E402
 from sprint_label_re import SPRINT_BASE_LABEL_RE  # noqa: E402
 from home_service import _project_identity  # noqa: E402
+from services.sprint_manager.readiness import compute_readiness, size_letter  # noqa: E402
 from project_resolver import resolve_project_path as _project_root_path  # noqa: E402
 
 router = APIRouter(tags=["overview"])
@@ -126,12 +127,16 @@ def _project_rows(proj: dict) -> list[dict]:
             by_sprint.setdefault(s, []).append(i)
 
     def sprint_row(kind: str, s: str, action_type: str, label: str, href: str,
-                   reason: str = "", secondary: dict | None = None):
+                   reason: str = "", secondary: dict | None = None,
+                   readiness: dict | None = None):
         taken.add(s)
         acts = ([secondary] if secondary else []) + [
             {"type": action_type, "label": label, "href": href}]
-        rows.append(_row(kind, repo, slug, name, s, None, s, href, acts, reason=reason,
-                         created_at=created.get(s) or _oldest_ts(by_sprint.get(s, []))))
+        row = _row(kind, repo, slug, name, s, None, s, href, acts, reason=reason,
+                   created_at=created.get(s) or _oldest_ts(by_sprint.get(s, [])))
+        if readiness is not None:
+            row["readiness"] = readiness
+        rows.append(row)
 
     # Failed sprint (lifecycle failed / needs_rework) with no failed-ticket row.
     ticket_failed = {r["sprint"] for r in rows if r["kind"] == "failed"}
@@ -162,13 +167,20 @@ def _project_rows(proj: dict) -> list[dict]:
     for s in sprints:
         if s in taken or lifecycle.get(s) not in (None, "draft", "unknown"):
             continue
-        bad = [i for i in by_sprint.get(s, [])
-               if "body" in i and not _AC_RE.search(i.get("body") or "")]
-        if bad:
+        tickets = [{"number": i["number"],
+                    "has_ac": not ("body" in i and not _AC_RE.search(i.get("body") or "")),
+                    "size": next((n for n in _labels(i) if size_letter(n)), None)}
+                   for i in by_sprint.get(s, [])]
+        if not tickets:
+            continue
+        # Overview sees only GitHub labels, not estimate files, so it cannot judge
+        # "unestimated"; AC + budget use the same code as the Plan checklist.
+        rd = compute_readiness(tickets, check_unestimated=False)
+        if not rd["ready"]:
             sprint_row("not_ready", s, "fix_readiness", "Fix readiness",
                        f"{base}?view=preflight-fix&sprint={s}",
-                       reason="Failing check: acceptance criteria missing on "
-                              + ", ".join(f"#{i['number']}" for i in bad))
+                       reason="Not ready: " + ", ".join(rd["failing"]),
+                       readiness=rd)
     return rows
 
 

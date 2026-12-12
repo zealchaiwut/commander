@@ -42,6 +42,23 @@ export function planProgress(live, fallbackTotal) {
   return { done, total: live.total_count || fallbackTotal || 0 };
 }
 
+/** ⋯ trigger + five-item actions menu (mock board 2). Shared by every draft/running row. */
+export function planMenuHtml(label, display, canDelete) {
+  const l = _esc(label);
+  const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
+  const item = (act, text, extra = "", cls = "") =>
+    `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
+  return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
+      aria-label="${_esc(display)} actions" data-menu-trigger="${l}">⋯</button>
+    <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
+      ${item("preflight", "Preflight")}
+      ${item("reconcile", "Reconcile")}
+      ${item("copy-dispatch", "Copy dispatch command")}
+      ${item("copy-overnight", "Copy overnight command")}
+      ${item("delete", "Delete draft", delDisabled, " plan-row-menu-item--danger")}
+    </div>`;
+}
+
 /**
  * Row HTML. opts: { state: 'running'|'ready', display, ticketCount, live,
  * canDelete }. `label` is the raw sprint label.
@@ -65,23 +82,12 @@ export function planSprintRowHtml(label, opts) {
     primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
       onclick="event.stopPropagation();smgmtRunSprint('${l}')">▶ Run</button>`;
   }
-  const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
-  const item = (act, text, extra = "") =>
-    `<button type="button" role="menuitem" class="plan-row-menu-item" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
   return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
     ${chip}<b class="plan-row-name">${_esc(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
-    <button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
-      aria-label="${_esc(display)} actions" data-menu-trigger="${l}">⋯</button>
-    <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
-      ${item("preflight", "Preflight")}
-      ${item("reconcile", "Reconcile")}
-      ${item("copy-dispatch", "Copy dispatch command")}
-      ${item("copy-overnight", "Copy overnight command")}
-      ${item("delete", "Delete draft", delDisabled)}
-    </div>
+    ${planMenuHtml(label, display, canDelete)}
   </div>`;
 }
 

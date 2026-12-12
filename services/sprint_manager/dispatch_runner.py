@@ -518,6 +518,16 @@ def _overnight_retries(run_id: str, repo_root: Path) -> int:
     return best
 
 
+def _failure_event_type(detail) -> str:
+    """Classify a failure message: heartbeat expiry / timeout / generic failure."""
+    text = str(detail or "")
+    if "no output or heartbeat" in text:
+        return "heartbeat_expired"
+    if "exceeded" in text and text.rstrip().endswith("s"):
+        return "timeout"
+    return "failure"
+
+
 def run_events(run_id: str, repo_root: Path) -> Optional[list[dict]]:
     """Chronological event list for the Run view timeline (#2502).
 
@@ -564,13 +574,13 @@ def run_events(run_id: str, repo_root: Path) -> Optional[list[dict]]:
     for o in data.get("outcomes") or []:
         if not o.get("ok"):
             events.append({
-                "type": "failure", "at": o.get("finished_at") or "",
+                "type": _failure_event_type(o.get("detail")), "at": o.get("finished_at") or "",
                 "dispatcher": "",
                 "message": f"#{o.get('issue')} {o.get('step')}: {(o.get('detail') or '').strip()}".strip(),
             })
     if data.get("error"):
         events.append({
-            "type": "failure", "at": data.get("finished_at") or "",
+            "type": _failure_event_type(data["error"]), "at": data.get("finished_at") or "",
             "dispatcher": "", "message": str(data["error"]).strip(),
         })
     # Stable sort: chronological; equal/blank timestamps keep insertion order

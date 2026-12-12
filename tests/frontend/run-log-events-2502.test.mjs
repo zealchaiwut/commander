@@ -49,7 +49,7 @@ test('idle html: last run + next sprint, and empties', () => {
   const h = idleHtml({ last_run: { status: 'done', sprint_label: 'sprint-3', finished_at: 'T' }, next_sprint: { label: 'sprint-4', ticket_count: 2 } });
   assert.match(h, /sprint-3/); assert.match(h, /data-label="sprint-4"/); assert.match(h, /run-idle-run/);
   const e = idleHtml({ last_run: null, next_sprint: null });
-  assert.match(e, /No previous run/); assert.match(e, /No sprint is ready/);
+  assert.match(e, /No sprint is running/); assert.doesNotMatch(e, /No previous run|No sprint is ready/); // #2841 AC3: one empty message
 });
 test('no run: no fetch, no polling', async () => {
   const urls = [];

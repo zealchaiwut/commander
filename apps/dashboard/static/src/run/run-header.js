@@ -5,6 +5,8 @@
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
 
+import { fmtDuration, childSprintLabel } from "./run-tickets.js";
+
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -53,6 +55,73 @@ export function deriveCounters(run) {
   return c;
 }
 
+/** Group widths in percent per state (done, failed, running, skipped, queued). */
+export function segmentWidths(run) {
+  const c = deriveCounters(run);
+  const out = {};
+  for (const k of ["done", "failed", "running", "skipped", "queued"]) {
+    out[k] = c.total ? (c[k] / c.total) * 100 : 0;
+  }
+  return out;
+}
+
+/** "7 done · 2 failed · 1 running · 7 queued" (skipped only when non-zero). */
+export function countsLine(run) {
+  const c = deriveCounters(run);
+  const parts = [`${c.done} done`, `${c.failed} failed`, `${c.running} running`];
+  if (c.skipped) parts.push(`${c.skipped} skipped`);
+  parts.push(`${c.queued} queued`);
+  return parts.join(" · ");
+}
+
+const _ms = (iso) => { const t = Date.parse(iso || ""); return Number.isFinite(t) ? t : null; };
+
+/** Elapsed seconds since started_at (to finished_at when the run ended); null if unknown. */
+export function elapsedSeconds(run, now = Date.now()) {
+  const t0 = _ms(run && run.started_at);
+  if (t0 === null) return null;
+  const t1 = _ms(run && run.finished_at) ?? now;
+  return Math.max(0, (t1 - t0) / 1000);
+}
+
+/** Estimated remaining seconds: mean per-ticket duration so far x unfinished tickets; null if no history. */
+export function remainingSeconds(run) {
+  const per = {};
+  for (const o of (run && run.outcomes) || []) {
+    if (o && o.ok && Number.isFinite(Number(o.duration_s))) per[o.issue] = (per[o.issue] || 0) + Number(o.duration_s);
+  }
+  const vals = Object.values(per);
+  if (!vals.length) return null;
+  const c = deriveCounters(run);
+  return (vals.reduce((a, b) => a + b, 0) / vals.length) * (c.running + c.queued);
+}
+
+/** "09:41" (UTC, matching the other run timestamps); "" when unparseable. */
+export function clockTime(iso) {
+  const t = _ms(iso);
+  if (t === null) return "";
+  const d = new Date(t);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/** Skip button text; names the running ticket. */
+export function skipLabel(run) {
+  return run && run.current_issue != null ? `Skip #${run.current_issue}` : "Skip current ticket";
+}
+
+/** "Sprint 1031" from "sprint-1031[.k]"; falls back to the raw label. */
+export function sprintTitle(label) {
+  const m = /^sprint-(\d+(?:\.\d+)?)$/.exec(label || "");
+  return m ? `Sprint ${m[1]}` : String(label || "");
+}
+
+/** True only when the running-all payload reports at least one running sprint. */
+export function runDotVisible(runningAll) {
+  if (Array.isArray(runningAll)) return runningAll.length > 0;
+  const list = runningAll && (runningAll.sprints || runningAll.running);
+  return Array.isArray(list) && list.length > 0;
+}
+
 /** Enabled/pressed state of the three controls. */
 export function controlStates(run, busy = {}) {
   const active = !!run && ACTIVE.has(run.status);
@@ -78,9 +147,21 @@ export function runHeaderHtml(run, opts = {}) {
   const queueText = overnightQueueLabel(queue);
   const c = deriveCounters(run);
   const st = controlStates(run, busy);
-  const segs = deriveSegments(run).map((s) =>
-    `<span class="run-hdr-seg" data-state="${_esc(s.state)}" data-issue="${_esc(s.issue)}" ` +
-    `style="flex:1;background:${SEG_COLOR[s.state] || SEG_COLOR.queued}"></span>`).join("");
+  const all = deriveSegments(run);
+  const segs = ["done", "failed", "running", "skipped", "queued"].map((state) => {
+    const items = all.filter((s) => (s.state in SEG_COLOR ? s.state : "queued") === state);
+    if (!items.length) return "";
+    const w = (items.length / all.length) * 100;
+    return `<span class="run-hdr-group" data-state="${state}" data-width="${w.toFixed(2)}" ` +
+      `style="display:flex;width:${w.toFixed(4)}%">` +
+      items.map((s) => `<span class="run-hdr-seg" data-state="${_esc(s.state)}" data-issue="${_esc(s.issue)}" ` +
+        `style="flex:1;background:${SEG_COLOR[state]}"></span>`).join("") + `</span>`;
+  }).join("");
+  const now = opts.now ?? Date.now();
+  const el = run ? elapsedSeconds(run, now) : null;
+  const rem = run && ACTIVE.has(run.status) ? remainingSeconds(run) : null;
+  const started = run ? clockTime(run.started_at) : "";
+  const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
   const label = run ? _esc(run.sprint_label || "") : "";
   const btn = (ref, text, s, extra = "") =>
     `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"` +
@@ -88,20 +169,25 @@ export function runHeaderHtml(run, opts = {}) {
   return `<section class="card run-hdr" data-ref="run.header">` +
     `<div class="run-hdr-top">` +
     `<span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc(run ? run.status : "none")}">${_esc(runStatusLabel(run, stopping))}</span>` +
-    `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${label}</h2>` +
+    `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc(run ? sprintTitle(run.sprint_label) : "")}</h2>` +
     (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
-    (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}</span>` +
+    (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? ` at ${_esc(started)}` : ""}</span>` +
       `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") +
     `<div class="run-hdr-controls">` +
     btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) +
-    btn("run.header.skip", "Skip current ticket", st.skip) +
+    btn("run.header.skip", _esc(skipLabel(run)), st.skip) +
     btn("run.header.stop", "Stop", st.stop) +
     `</div></div>` +
     `<div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div>` +
     `<span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div>` +
-    `<div class="run-hdr-counters" data-ref="run.header.counters">` +
-    `<span><b data-k="done">${c.done}</b> done</span><span><b data-k="failed">${c.failed}</b> failed</span>` +
-    `<span><b data-k="skipped">${c.skipped}</b> skipped</span><span><b data-k="total">${c.total}</b> total</span></div>` +
+    `<div class="run-hdr-counters" data-ref="run.header.counters">${_esc(countsLine(run))}</div>` +
+    (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` +
+      (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") +
+      (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") +
+      (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc(run.sprint_branch)}</span>` : "") +
+      (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc(run.run_id)}</span>` : "") +
+      `</div>` : "") +
+    (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") +
     `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc(error)}</div>` +
     `</section>`;
 }

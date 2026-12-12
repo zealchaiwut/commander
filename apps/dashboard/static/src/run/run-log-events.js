@@ -41,10 +41,12 @@ const _seg = (v) => encodeURIComponent(String(v));
 export function tailUrl(t) { return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log/tail`; }
 export function fullLogUrl(t) { return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log`; }
 
-const EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", failure: "Failure" };
+const EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", heartbeat_expired: "Heartbeat expired", timeout: "Timed out", failure: "Failure" };
 const EVENT_STYLE = {
   dispatched: "background:#DBEAFE;color:#1E40AF",
   babysitter_reset: "background:#FEF3C7;color:#92400E",
+  heartbeat_expired: "background:#FEF3C7;color:#92400E",
+  timeout: "background:#FEE2E2;color:#991B1B",
   failure: "background:#FEE2E2;color:#991B1B",
 };
 
@@ -76,9 +78,9 @@ export function eventsHtml(events) {
 /** Shell for the log panel. Log text is set via textContent, never innerHTML. */
 export function logTailShellHtml(target) {
   return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">` +
-    `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Log tail</b>` +
+    `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b>` +
     `<span class="mono" style="color:#71717A;font-size:12px">#${_esc(target.issue)} · ${_esc(target.agent)}</span>` +
-    `<a class="btn sm run-log-full" style="margin-left:auto" target="_blank" rel="noopener" href="${_esc(fullLogUrl(target))}">Full log</a></div>` +
+    `<a class="btn sm run-log-full" style="margin-left:auto" href="${_esc(fullLogUrl(target))}" data-fd-log="${_esc(target.issue)}" data-fd-sprint="${_esc(target.sprint)}" data-fd-project="${_esc(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div>` +
     `<pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:#18181B;color:#E4E4E7;` +
     `font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
 }
@@ -195,6 +197,7 @@ export async function runLogEventsUpdate(live, f = globalThis.fetch) {
   }
   if (key !== _s.key || !(logM && logM.firstChild)) {
     _s.target = target; _s.key = key;
+    target.project = (_s.run && _s.run.repo) || "";
     if (logM) logM.innerHTML = logTailShellHtml(target);
     pollTail(f);
   }

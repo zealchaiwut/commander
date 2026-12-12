@@ -92,8 +92,19 @@ function _chip(step, startedAt, nowMs) {
     `style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
 }
 
+/** Proportional per-step bar; "" when no step has a duration (never render 0s). */
+export function timelineHtml(steps) {
+  const segs = (steps || []).filter((s) => Number(s.duration) > 0);
+  if (!segs.length) return "";
+  const total = segs.reduce((a, s) => a + Number(s.duration), 0);
+  const parts = segs.map((s) =>
+    `<span class="run-tk-seg" data-step="${_esc(s.name)}" style="width:${(Number(s.duration) / total * 100).toFixed(1)}%;` +
+    `background:${s.state === "failed" ? "#DC2626" : "#2563EB"}"></span>`).join("");
+  return `<div class="run-tk-timeline" data-ref="run.timeline" style="display:flex;height:4px;border-radius:2px;overflow:hidden;gap:1px;margin-top:4px">${parts}</div>`;
+}
+
 export function rowHtml(r, opts = {}) {
-  const { logUrl = "#", retry = {}, nowMs = Date.now() } = opts;
+  const { logAttrs = "", retry = {}, nowMs = Date.now() } = opts;
   const icon = r.failed ? "✕" : r.status === "done" ? "✓" : r.status === "skipped" ? "–"
     : r.current ? "●" : "○";
   const iconColor = r.failed ? "#B91C1C" : r.status === "done" ? "#16A34A" : r.current ? "#2563EB" : "#A1A1AA";
@@ -101,46 +112,95 @@ export function rowHtml(r, opts = {}) {
     ` data-issue="${_esc(r.issue)}" data-status="${_esc(r.status)}"`;
   const style = r.failed ? "background:#FEF2F2" : r.current ? "background:#EFF6FF;box-shadow:inset 3px 0 0 #2563EB" : "";
   const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
+  const tl = timelineHtml(r.steps);
   const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>`;
   let body;
   if (r.failed) {
-    body = `<div style="flex:1;min-width:0">${title}` +
+    body = `<div style="flex:1;min-width:0">${title}${tl}` +
       `<div class="run-tk-reason" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc(r.reason)}</div>` +
       (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc(retry.error)}</div>` : "") +
       `</div>${chips}` +
-      `<a class="btn sm run-tk-log" href="${_esc(logUrl)}">Log</a>` +
+      `<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a>` +
       `<button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"` +
       `${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying…" : "Retry"}</button>`;
   } else {
-    body = `<div style="flex:1;min-width:0">${title}</div>${chips}`;
+    body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
   }
-  return `<div class="row run-tk-row"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}">` +
+  const cls = "row run-tk-row" + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
+  return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}">` +
     `<span style="color:${iconColor};font-weight:700">${icon}</span>` +
     `<span class="mono" style="color:#71717A">#${_esc(r.issue)}</span>${body}</div>`;
+}
+
+const FILTERS = ["all", "failed", "queued"];
+const COLLAPSE_MIN = 2;
+
+/** Counts + group split used by filters and collapsed groups. */
+export function groupRows(rows) {
+  return {
+    failed: rows.filter((r) => r.failed),
+    done: rows.filter((r) => r.status === "done"),
+    queued: rows.filter((r) => r.status === "queued"),
+  };
+}
+
+function _range(rows) {
+  const ns = rows.map((r) => r.issue);
+  return ns.length > 1 ? `#${Math.min(...ns)} to #${Math.max(...ns)}` : `#${ns[0]}`;
 }
 
 export function runTicketsHtml(run, opts = {}) {
   const rows = deriveRows(run);
   const child = childSprintLabel(run && run.sprint_label);
   const retryState = opts.retry || {};
-  const list = rows.length
-    ? rows.map((r) => rowHtml(r, {
-        retry: retryState[r.issue] || {}, nowMs: opts.nowMs,
-        logUrl: opts.logUrl ? opts.logUrl(r.issue) : "#",
-      })).join("")
-    : `<div class="row" style="padding:12px 16px;color:#71717A">No tickets</div>`;
+  const filter = FILTERS.includes(opts.filter) ? opts.filter : "all";
+  const expanded = opts.expanded || {};
+  const g = groupRows(rows);
+  const one = (r) => rowHtml(r, {
+    retry: retryState[r.issue] || {}, nowMs: opts.nowMs,
+    logAttrs: opts.logAttrs ? opts.logAttrs(r) : "",
+  });
+  let list = "";
+  if (!rows.length) {
+    list = `<div class="row" style="padding:12px 16px;color:#71717A">No tickets</div>`;
+  } else if (filter === "failed") {
+    list = g.failed.map(one).join("") || `<div class="row" style="padding:12px 16px;color:#71717A">No failed tickets</div>`;
+  } else if (filter === "queued") {
+    list = g.queued.map(one).join("") || `<div class="row" style="padding:12px 16px;color:#71717A">No queued tickets</div>`;
+  } else {
+    const groupRow = (key, label, grp) =>
+      `<div class="row run-tk-group" data-group="${key}" style="display:flex;gap:10px;padding:8px 16px;color:#52525B">` +
+      `<span class="mono">${_range(grp)}</span><span>${label}</span>` +
+      `<button class="btn sm run-tk-expand" type="button" data-group="${key}" style="margin-left:auto">Expand</button></div>`;
+    let upNextDone = false;
+    list = rows.map((r) => {
+      if (r.status === "done" && g.done.length >= COLLAPSE_MIN && !expanded.done) {
+        return r === g.done[0] ? groupRow("done", `${g.done.length} done`, g.done) : "";
+      }
+      if (r.status === "queued" && g.queued.length >= COLLAPSE_MIN && !expanded.queued) {
+        if (r !== g.queued[0]) return "";
+        return groupRow("queued", `${g.queued.length} queued`, g.queued) +
+          `<div class="row run-tk-upnext" data-ref="run.up-next" style="padding:4px 16px;color:#71717A;font-size:12px">Up next: #${_esc(r.issue)}${r.title ? ` ${_esc(r.title)}` : ""}</div>`;
+      }
+      return one(r);
+    }).join("");
+    void upNextDone;
+  }
+  const pill = (key, label, n) =>
+    `<button class="btn sm run-tk-filter${filter === key ? " pri" : ""}" type="button" data-filter="${key}" aria-pressed="${filter === key}">` +
+    `${label}${n === null ? "" : ` <span class="run-tk-count">${n}</span>`}</button>`;
   const note = child
     ? `Retry collects failed tickets into <b style="color:#18181B">${_esc(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.`
     : "Retry collects failed tickets into a child sprint.";
   return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">` +
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b>` +
-    `<span style="color:#71717A;font-size:12px">in run order</span></div>${list}` +
+    `<span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}` +
     `<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid #F0F0F2;background:#FAFAFA;border-radius:0 0 10px 10px;color:#52525B;font-size:12px">${note}</div>` +
     `</section>`;
 }
 
 // ── DOM driver ───────────────────────────────────────────────────────────────
-const _s = { run: null, retry: {}, timer: null };
+const _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {} };
 
 function _mount() {
   return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
@@ -149,8 +209,12 @@ function _mount() {
 function _paint() {
   const m = _mount();
   if (m) m.innerHTML = runTicketsHtml(_s.run, {
-    retry: _s.retry,
-    logUrl: (n) => `/run_browser.html?issue=${encodeURIComponent(n)}`,
+    retry: _s.retry, filter: _s.filter, expanded: _s.expanded,
+    logAttrs: (r) => {
+      const run = _s.run || {};
+      return `data-fd-log="${_esc(r.issue)}" data-fd-sprint="${_esc(run.sprint_label || "")}" ` +
+        `data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
+    },
   });
   _syncTimer();
 }
@@ -208,10 +272,24 @@ export async function retryTicket(issue, f = globalThis.fetch) {
   _paint();
 }
 
+export function setFilter(key) {
+  _s.filter = FILTERS.includes(key) ? key : "all";
+  _paint();
+}
+
+export function toggleGroup(key) {
+  _s.expanded[key] = !_s.expanded[key];
+  _paint();
+}
+
 export function runTicketsInit(doc = globalThis.document) {
   if (!doc || doc.__runTicketsInit) return;
   doc.__runTicketsInit = true;
   doc.addEventListener("click", (e) => {
+    const fl = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-filter');
+    if (fl) return setFilter(fl.dataset.filter);
+    const ex = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-expand');
+    if (ex) return toggleGroup(ex.dataset.group);
     const b = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-retry');
     if (b && !b.disabled) retryTicket(b.dataset.issue);
   });

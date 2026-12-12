@@ -20,6 +20,8 @@ if str(_DASHBOARD_ROOT) not in sys.path:
 
 from routers.running_service import build_running_snapshot  # noqa: E402
 
+from routers.mirror_staleness import add_stale  # noqa: E402
+
 router = APIRouter(tags=["running"])
 
 
@@ -44,4 +46,6 @@ def get_running_snapshot(
             status_code=404,
             detail=f"No running sprint found for project {project!r}",
         )
+    if isinstance(snapshot, dict):
+        add_stale(snapshot, [project])
     return snapshot

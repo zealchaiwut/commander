@@ -85,14 +85,15 @@ def get_version(app=None) -> JSONResponse:
     import os  # noqa: PLC0415
     srv = _server()
     app = app if app is not None else srv.app
+    from .mirror_staleness import add_stale, all_project_repos  # noqa: PLC0415
     return JSONResponse(
-        content={
+        content=add_stale({
             "sha": srv._GIT_SHA or "unknown",
             "branch": srv._GIT_BRANCH or "unknown",
             "env": resolve_env(os.environ.get("ENVIRONMENT")),
             "started_at": srv._STARTED_AT,
             "capabilities": registered_capabilities(app),
-        },
+        }, all_project_repos()),
         headers={"Cache-Control": "no-cache, must-revalidate"},
     )
 

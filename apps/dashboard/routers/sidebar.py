@@ -22,6 +22,8 @@ import github_client  # noqa: E402
 import projects as projects_module  # noqa: E402
 from home_service import _project_identity  # noqa: E402
 
+from routers.mirror_staleness import add_stale  # noqa: E402
+
 router = APIRouter(tags=["sidebar"])
 
 from routers.overview import collect_attention_rows as _collect_attention_rows  # noqa: E402
@@ -53,10 +55,17 @@ def _progress(repo: str, label: str) -> dict | None:
     m = _BASE_SPRINT_RE.match(label or "")
     if not m:
         return None
+    # Mirror only (issue #2850): github_client.list_issues falls back to a live
+    # `gh issue list` when the mirror is empty, which stalls this polled endpoint.
     try:
-        issues = github_client.list_issues(int(m.group(1)), repo)
+        import db  # noqa: PLC0415
+        rows = db.get_mirrored_issues(repo)
     except Exception:
         return None
+    issues = [
+        {"column": github_client.classify_issue(i), **i} for i in rows
+        if label in {(lbl.get("name") if isinstance(lbl, dict) else lbl) for lbl in i.get("labels", [])}
+    ]
     work = [
         i for i in issues
         if not {"sprint-summary", "docs", "documentation"}
@@ -115,4 +124,5 @@ def get_sidebar():
             entry["status"] = "uat-pending"
         out_projects.append(entry)
 
-    return {"attention_count": attention, "projects": out_projects}
+    return add_stale({"attention_count": attention, "projects": out_projects},
+                     [p["repo"] for p in projs])

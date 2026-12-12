@@ -412,13 +412,14 @@ def get_run_idle(project: str):
             if r.get("started_at")]
     last = max(runs, key=lambda r: r["started_at"]) if runs else None
     up = _build_up_next(db, repo, repo.split("/")[-1])
-    return {
+    from .mirror_staleness import add_stale  # noqa: PLC0415
+    return add_stale({
         "last_run": ({"run_id": last.get("run_id"), "status": last.get("status"),
                       "sprint_label": last.get("sprint_label"),
                       "finished_at": last.get("finished_at") or None} if last else None),
         "next_sprint": up if up and up.get("ready") and up.get("ticket_count") else None,
         "repo": repo,
-    }
+    }, [repo])
 
 
 def _active_run_state(run_id: str, *, allow_paused: bool = False) -> dict:

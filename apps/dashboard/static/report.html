@@ -4,16 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dev Report — Commander</title>
-    <script>
-      try {
-        document.documentElement.setAttribute(
-          "data-theme",
-          localStorage.getItem("theme") || "dark",
-        );
-      } catch (_) {
-        document.documentElement.setAttribute("data-theme", "dark");
-      }
-    </script>
+    <script src="/static/theme-init.js"></script>
     <link
       rel="stylesheet"
       href="/static/vendor/tabler/tabler-icons.min.css"
@@ -161,6 +152,8 @@
         color: var(--text-muted);
       }
       .empty-state .ti { font-size: 36px; color: var(--text-sub); }
+      .generate-now { margin-top: 8px; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px; cursor: pointer; }
+      .generate-now:disabled { opacity: .5; cursor: not-allowed; }
       .empty-state h2 { font-size: 16px; font-weight: 600; color: var(--text); margin-top: 4px; }
       .empty-state p { font-size: 13px; max-width: 380px; line-height: 1.5; }
 
@@ -440,8 +433,21 @@
           '<i class="ti ti-file-off"></i>' +
           "<h2>No report available</h2>" +
           "<p>" + msg + "</p>" +
+          '<button type="button" id="generate-now" class="generate-now" onclick="_generateNow()">Generate now</button>' +
           "</div>"
         );
+      }
+
+      async function _generateNow() {
+        var btn = document.getElementById("generate-now");
+        if (btn) { btn.disabled = true; btn.textContent = "Generating…"; }
+        try {
+          var resp = await fetch("/api/dev-report?force=1&date=" + encodeURIComponent(_currentDate));
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          document.getElementById("report-root").innerHTML = _renderReport(await resp.json());
+        } catch (_) {
+          if (btn) { btn.disabled = false; btn.textContent = "Generate now"; }
+        }
       }
 
       function _renderReport(data) {

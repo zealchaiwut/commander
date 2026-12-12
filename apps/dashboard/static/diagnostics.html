@@ -4,12 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>System diagnostics — Commander</title>
-  <script>
-    try {
-      document.documentElement.setAttribute(
-        'data-theme', localStorage.getItem('theme') || 'dark');
-    } catch (_) { document.documentElement.setAttribute('data-theme', 'dark'); }
-  </script>
+  <script src="/static/theme-init.js"></script>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
   <style>
@@ -707,6 +702,7 @@
 
 </main>
 
+<script src="/static/diagnostics-banner.js"></script>
 <script src="/static/visibility.js"></script>
 <script>
   'use strict';
@@ -720,9 +716,7 @@
 
   // ── theme ──────────────────────────────────────────────────────────────────
   (function initTheme() {
-    const saved = localStorage.getItem('theme');
-    const isDark = (saved || 'dark') === 'dark';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
     const icon = document.getElementById('theme-icon');
     if (icon) icon.className = isDark ? 'ti ti-sun' : 'ti ti-moon';
   })();
@@ -840,14 +834,16 @@
 
       case 'stuck_sprints': {
         const stuck = checkData.stuck || [];
-        lines.push(stuck.length === 0
+        lines.push(status === 'unknown'
+          ? 'Not checked yet — use Run checks'
+          : stuck.length === 0
           ? 'No stuck sprints detected'
           : stuck.length + ' sprint(s) appear stuck');
         break;
       }
     }
 
-    if (lines.length === 0) lines.push('Status: ' + status);
+    if (lines.length === 0) lines.push(status === 'unknown' ? 'Not checked yet — use Run checks' : 'Status: ' + status);
     return lines;
   }
 
@@ -979,7 +975,7 @@
         label.textContent = 'System down — immediate attention needed';
         break;
       default:
-        label.textContent = 'Status unknown';
+        label.textContent = 'Checking — some checks have not run yet. Use Run checks.';
     }
   }
 
@@ -1065,7 +1061,7 @@
       _lastPolledAt   = new Date();
 
       ub.classList.add('hidden');
-      renderStatus(data.status);
+      renderStatus(deriveBanner(data.checks || {}, CHECK_ORDER).status);
       renderCards(data);
       updateDebugSection(data);
       updateTimestamp();
@@ -1075,7 +1071,7 @@
       ub.classList.remove('hidden');
 
       if (_lastHealthData) {
-        renderStatus(_lastHealthData.status);
+        renderStatus(deriveBanner(_lastHealthData.checks || {}, CHECK_ORDER).status);
         renderCards(_lastHealthData);
       } else {
         renderStatus('unknown');

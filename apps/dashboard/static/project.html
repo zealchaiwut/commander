@@ -10835,6 +10835,7 @@ function settingsUpdateArBtns(value) {
 
 function settingsSetTheme(value) {
   localStorage.setItem(_settingsKey('theme'), value);
+  localStorage.setItem('theme', value); // global key read by Diagnostics / Dev report (#2846)
   _applyTheme(value);
   settingsUpdateThemeBtns(value);
 }
@@ -24801,8 +24802,8 @@ function _gssRender(data) {
     }).join('');
 
   const SECRETS = [
-    { key: 'github_token_set',  label: 'GITHUB_TOKEN'  },
-    { key: 'database_url_set',  label: 'DATABASE_URL'  },
+    { key: 'github_token_set',  label: 'GITHUB_TOKEN', note: 'Optional — the GitHub CLI (gh auth) is used when unset' },
+    { key: 'database_url_set',  label: 'DATABASE_URL', note: 'Optional — SQLite is the live store; Postgres is export-only' },
   ];
   const secretRows = SECRETS.map(s => {
     const isSet = !!data[s.key];
@@ -24812,6 +24813,7 @@ function _gssRender(data) {
     return `<div class="gss-secret-row">
       <span class="gss-secret-name">${s.label}</span>
       <span class="gss-secret-badge ${badgeCls}">${icon} ${text}</span>
+      ${isSet ? '' : `<span class="gss-secret-note" style="font-size:11px;color:var(--text-muted)">${s.note}</span>`}
     </div>`;
   }).join('');
 
@@ -26988,9 +26990,10 @@ function _psRenderEstSuggestions(bySize) {
     const count = row.count || 0;
     const avg = row.avg_minutes;
     const cfg = row.configured_minutes;
-    const v = count > 0 ? _estVerdict(avg, cfg) : 'on-target';
-    let html = '<span class="ps-suggest">' + (count > 0 ? _estFmtMinutes(avg) : '—');
-    if (count > 0 && avg !== null && avg !== undefined && v !== 'on-target') {
+    const guard = sizeSuggestion(bySize, sz);
+    const v = count > 0 && !guard.insufficient ? _estVerdict(avg, cfg) : 'on-target';
+    let html = '<span class="ps-suggest">' + (guard.insufficient ? 'insufficient data' : count > 0 ? _estFmtMinutes(avg) : '—');
+    if (count > 0 && !guard.insufficient && avg !== null && avg !== undefined && v !== 'on-target') {
       html += ' <button type="button" class="btn-apply ps-est-apply" data-size="' + sz + '" data-avg="' + avg + '">apply ' + Math.round(avg) + 'm</button>';
     }
     html += '</span>';

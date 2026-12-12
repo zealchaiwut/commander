@@ -106,3 +106,13 @@ def test_pure_local__handlers_never_call_gh_helper(client):
         for p in patches:
             p.stop()
     assert calls == []
+
+
+def test_pure_local__all_project_repos_reads_only_local_state_no_git():
+    from routers import mirror_staleness as ms
+    import projects
+    db.set_sync_etag("issues:acme/widgets", "e1")
+    with patch.object(projects, "load_projects", _boom), \
+         patch.object(github_client, "repo", _boom), \
+         patch.object(github_client.subprocess, "run", _boom):
+        assert "acme/widgets" in ms.all_project_repos()

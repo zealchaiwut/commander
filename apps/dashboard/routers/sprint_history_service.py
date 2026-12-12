@@ -1504,6 +1504,26 @@ def _label_rest_key(rec: dict) -> tuple[int, ...]:
     return _label_nums(rec.get("label") or "")[1:]
 
 
+def _apply_live_running(records: list[dict], project: str | None) -> None:
+    """Mark records with a live run as ``running`` via the shared resolver."""
+    try:
+        from services.sprint_manager.sprint_state import (  # noqa: PLC0415
+            resolve_sprint_state, running_sprints)
+        live = running_sprints(project)
+    except Exception:
+        return
+    if not live:
+        return
+    for rec in records:
+        proj = (rec.get("project") or project or "").strip()
+        if not proj or not rec.get("label"):
+            continue
+        res = resolve_sprint_state(rec["label"], proj, open_issues=[], live=live,
+                                   lifecycle=rec.get("lifecycle_state"))
+        if res["running"]:
+            rec["lifecycle_state"] = "running"
+
+
 def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
                        project: str | None = None, active_only: bool = False,
                        include_deleted: bool = False) -> dict:
@@ -1581,6 +1601,10 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
     # window must still suppress tickets on earlier lineage runs (sprint-97.1 vs
     # sprint-97.4).
     ran_by_label = _build_ran_by_label(records)
+
+    # A live dispatch/overnight/queue run is running, whatever a stale DB row
+    # says — same resolver as board/status/sidebar (#2852).
+    _apply_live_running(records, project)
 
     if active_only:
         records = _filter_active_records(records)

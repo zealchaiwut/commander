@@ -92,8 +92,10 @@ def _today_start_utc_str() -> str:
 def _running_by_repo(srv) -> dict[str, dict]:
     out: dict[str, dict] = {}
     try:
-        for r in srv._all_sprints_running():
-            out[r.get("project")] = r
+        # Same live-run source as board/sidebar (#2852): plan.json/PID sprints
+        # plus dispatch/overnight/queue runtime runs.
+        for r in srv._merge_dispatch_running(srv._all_sprints_running()):
+            out.setdefault(r.get("project"), r)
     except Exception:
         pass
     return out
@@ -187,7 +189,7 @@ def _active_project() -> Optional[str]:
     """The project with a running sprint (first), else None."""
     srv = _server()
     try:
-        running = srv._all_sprints_running()
+        running = srv._merge_dispatch_running(srv._all_sprints_running())
         if running:
             return _project_display(running[0].get("project"))
     except Exception:

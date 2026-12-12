@@ -97,7 +97,7 @@ def get_sidebar():
     srv = _server()
     projs = projects_module.load_projects()
     try:
-        running = srv._merge_dispatch_running(srv._all_sprints_running())
+        running = srv._merge_dispatch_running(srv._all_sprints_running())  # same live source as the resolver (#2852)
     except Exception:
         running = []
 

@@ -118,14 +118,14 @@ def test_pure_local__all_project_repos_reads_only_local_state_no_git():
         assert "acme/widgets" in ms.all_project_repos()
 
 
-def test_pure_local__sidebar_no_projects_file_no_git_fallback(client, tmp_path):
+def test_pure_local__no_projects_file_no_git_fallback_any_endpoint(client, tmp_path):
     """Bare worktree: no projects.json must not trigger git/gh or write the file."""
     import projects
     missing = tmp_path / "projects.json"
     with patch.object(projects, "PROJECTS_FILE", missing), \
-         patch.dict("os.environ", {"TRACKED_REPOS": ""}), \
-         patch.object(github_client, "repo", _boom), \
+         patch.dict("os.environ", {"TRACKED_REPOS": "", "GITHUB_REPO": ""}), \
+         patch.object(github_client, "_detected_repo", None), \
          patch.object(github_client.subprocess, "run", _boom):
-        r = client.get("/api/sidebar")
-    assert r.status_code == 200
+        for u in URLS:
+            assert client.get(u).status_code == 200, u
     assert not missing.exists()

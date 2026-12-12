@@ -12,7 +12,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import Depends, APIRouter, HTTPException, Query
+from github_client import require_local_only as _require_local_only
 
 _DASHBOARD_ROOT = Path(__file__).resolve().parent.parent
 if str(_DASHBOARD_ROOT) not in sys.path:
@@ -25,7 +26,7 @@ from routers.mirror_staleness import add_stale  # noqa: E402
 router = APIRouter(tags=["running"])
 
 
-@router.get("/api/running")
+@router.get("/api/running", dependencies=[Depends(_require_local_only)])
 def get_running_snapshot(
     project: str = Query(..., description="Project identifier (owner/repo)"),
 ):

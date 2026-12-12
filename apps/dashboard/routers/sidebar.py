@@ -12,7 +12,8 @@ import re
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import Depends, APIRouter
+from github_client import require_local_only as _require_local_only
 
 _DASHBOARD_ROOT = Path(__file__).resolve().parent.parent
 if str(_DASHBOARD_ROOT) not in sys.path:
@@ -91,30 +92,10 @@ def _uat_pending_repos(projs: list[dict]) -> set[str]:
     return out
 
 
-def _local_projects() -> list[dict]:
-    """Project list from local state only: no git/gh, no file writes (#2850).
-
-    projects.json if present, else TRACKED_REPOS, else repos the mirror has synced.
-    """
-    import json, os  # noqa: PLC0415
-    try:
-        if projects_module.PROJECTS_FILE.exists():
-            return json.loads(projects_module.PROJECTS_FILE.read_text())
-    except Exception:
-        pass
-    repos = [r.strip() for r in os.environ.get("TRACKED_REPOS", "").split(",") if r.strip()]
-    if not repos:
-        from .mirror_staleness import all_project_repos  # noqa: PLC0415
-        repos = all_project_repos()
-    return [{"repo": r, "name": r.split("/")[-1].replace("-", " ").title(),
-             "icon": "ti-folder", "color": projects_module._CYCLE[i % len(projects_module._CYCLE)],
-             "active_sprints": {}} for i, r in enumerate(repos)]
-
-
-@router.get("/api/sidebar")
+@router.get("/api/sidebar", dependencies=[Depends(_require_local_only)])
 def get_sidebar():
     srv = _server()
-    projs = _local_projects()
+    projs = projects_module.load_projects()
     try:
         running = srv._merge_dispatch_running(srv._all_sprints_running())
     except Exception:

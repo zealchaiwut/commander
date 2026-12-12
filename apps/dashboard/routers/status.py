@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Request
+from fastapi import Depends, APIRouter, Request
+from github_client import require_local_only as _require_local_only
 
 from .mirror_staleness import add_stale, all_project_repos
 from . import status_projects, status_service
@@ -22,7 +23,7 @@ from . import status_projects, status_service
 router = APIRouter(tags=["status"])
 
 
-@router.get("/api/status")
+@router.get("/api/status", dependencies=[Depends(_require_local_only)])
 def get_status(request: Request, project: Optional[str] = None) -> dict:
     """Full domain-grouped status snapshot. Local sources only.
 

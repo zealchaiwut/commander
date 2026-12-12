@@ -345,7 +345,7 @@
       /* status pill */
       .pbstatus {
         font-family: var(--mono);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         padding: 2px 8px;
         border-radius: var(--radius-full);
@@ -389,7 +389,7 @@
         align-items: center;
         gap: 10px;
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
       }
       .pb-counts .cnt-item {
@@ -406,7 +406,7 @@
       }
       .pbd-dot {
         font-family: var(--mono);
-        font-size: 9px;
+        font-size: 12px;
         font-weight: 700;
         text-transform: uppercase;
         padding: 2px 6px;
@@ -479,7 +479,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         color: var(--text-sub);
         text-transform: uppercase;
@@ -553,7 +553,7 @@
       /* outcome badges */
       .outcome-badge {
         font-family: var(--mono);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         padding: 2px 7px;
         border-radius: var(--radius-full);
@@ -578,7 +578,7 @@
       /* action links */
       .planner-link {
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--text-muted);
         border: 1px solid var(--border);
@@ -675,7 +675,7 @@
 
       /* ── live-refresh indicator (issue #2023) ── */
       .dr-live-ts {
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-muted);
         font-family: var(--mono);
         white-space: nowrap;
@@ -758,7 +758,7 @@
       .pb-meta {
         margin-left: auto;
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
         display: flex;
         align-items: center;
@@ -809,7 +809,7 @@
           gap: 6px;
         }
         .hstat-item {
-          font-size: 11px;
+          font-size: 12px;
           padding: 3px 9px;
         }
       }
@@ -995,11 +995,11 @@
         if (running)
           parts.push(`<span class="hstat-item run"><span class="hstat-d"></span>${running} running</span>`);
         if (awaitingUat)
-          parts.push(`<span class="hstat-item uat"><i class="ti ti-clock-pause" style="font-size:11px"></i>${awaitingUat} awaiting sign-off</span>`);
+          parts.push(`<span class="hstat-item uat"><i class="ti ti-clock-pause" style="font-size:12px"></i>${awaitingUat} awaiting sign-off</span>`);
         if (backlog)
-          parts.push(`<span class="hstat-item"><i class="ti ti-inbox" style="font-size:11px"></i>${backlog} backlog</span>`);
+          parts.push(`<span class="hstat-item"><i class="ti ti-inbox" style="font-size:12px"></i>${backlog} backlog</span>`);
         if (planned)
-          parts.push(`<span class="hstat-item"><i class="ti ti-calendar-time" style="font-size:11px"></i>${planned} planned</span>`);
+          parts.push(`<span class="hstat-item"><i class="ti ti-calendar-time" style="font-size:12px"></i>${planned} planned</span>`);
         return `<div class="home-stats-strip">${parts.join("")}</div>`;
       }
 
@@ -1096,7 +1096,7 @@
           return `<span class="pbstatus run"><span class="d"></span> ${esc(lbl)}</span>`;
         }
         if (s === "uat-pending")
-          return '<span class="pbstatus uat"><i class="ti ti-clock-pause" style="font-size:9px"></i> sign-off</span>';
+          return '<span class="pbstatus uat"><i class="ti ti-clock-pause" style="font-size:12px"></i> sign-off</span>';
         return '<span class="pbstatus idle">idle</span>';
       }
 
@@ -1106,21 +1106,21 @@
         if (!uat && !backlog) return "";
         const parts = [];
         if (uat)
-          parts.push(`<span class="cnt-item hi"><i class="ti ti-clock-pause" style="font-size:10px"></i>${uat} UAT</span>`);
+          parts.push(`<span class="cnt-item hi"><i class="ti ti-clock-pause" style="font-size:12px"></i>${uat} UAT</span>`);
         if (backlog)
-          parts.push(`<span class="cnt-item"><i class="ti ti-inbox" style="font-size:10px"></i>${backlog} backlog</span>`);
+          parts.push(`<span class="cnt-item"><i class="ti ti-inbox" style="font-size:12px"></i>${backlog} backlog</span>`);
         return `<div class="pb-counts">${parts.join("")}</div>`;
       }
 
       function _projectMetaHtml(p) {
         const parts = [];
         if (p.last_sprint && p.last_sprint.sprint_num != null) {
-          parts.push(`<span><i class="ti ti-history" style="font-size:10px"></i>${esc("S" + p.last_sprint.sprint_num)}</span>`);
+          parts.push(`<span><i class="ti ti-history" style="font-size:12px"></i>${esc("S" + p.last_sprint.sprint_num)}</span>`);
         }
         if (p.last_activity_at) {
           try {
             const rel = _relativeDate(new Date(p.last_activity_at));
-            if (rel) parts.push(`<span><i class="ti ti-clock" style="font-size:10px"></i>${esc(rel)}</span>`);
+            if (rel) parts.push(`<span><i class="ti ti-clock" style="font-size:12px"></i>${esc(rel)}</span>`);
           } catch (_) {}
         }
         if (!parts.length) return "";

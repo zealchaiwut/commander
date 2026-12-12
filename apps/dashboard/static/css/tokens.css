@@ -25,34 +25,34 @@
 
   /* Text */
   --color-text:      #111827;
-  --color-text-muted:#6b7280;
-  --color-text-sub:  #9ca3af;
+  --color-text-muted:#4b5563;
+  --color-text-sub:  #5b6472;
   --text:      #111827;
-  --text-muted:#6b7280;
-  --text-sub:  #9ca3af;
+  --text-muted:#4b5563;
+  --text-sub:  #5b6472;
 
   /* Accent green */
-  --color-green:    #16a34a;
+  --color-green:    #15803d;
   --color-green-bg: #dcfce7;
-  --green:    #16a34a;
+  --green:    #15803d;
   --green-bg: #dcfce7;
 
   /* Palette — amber */
-  --color-amber:    #d97706;
+  --color-amber:    #b45309;
   --color-amber-bg: #fef3c7;
-  --amber:    #d97706;
+  --amber:    #b45309;
   --amber-bg: #fef3c7;
 
   /* Palette — red */
-  --color-red:    #dc2626;
+  --color-red:    #b91c1c;
   --color-red-bg: #fee2e2;
-  --red:    #dc2626;
+  --red:    #b91c1c;
   --red-bg: #fee2e2;
 
   /* Palette — blue */
-  --color-blue:    #2563eb;
+  --color-blue:    #1d4ed8;
   --color-blue-bg: #dbeafe;
-  --blue:    #2563eb;
+  --blue:    #1d4ed8;
   --blue-bg: #dbeafe;
 
   /* Palette — purple */
@@ -78,17 +78,17 @@
 
   /* Semantic — success / warn / fail */
   --color-success:    #dcfce7;
-  --color-success-fg: #16a34a;
+  --color-success-fg: #15803d;
   --color-warn:       #fef3c7;
-  --color-warn-fg:    #d97706;
+  --color-warn-fg:    #b45309;
   --color-warning:    #fef3c7;
-  --color-warning-fg: #d97706;
+  --color-warning-fg: #b45309;
   --color-fail:       #fee2e2;
-  --color-fail-fg:    #dc2626;
+  --color-fail-fg:    #b91c1c;
   --color-error:      #fee2e2;
-  --color-error-fg:   #dc2626;
+  --color-error-fg:   #b91c1c;
   --color-info:       #dbeafe;
-  --color-info-fg:    #2563eb;
+  --color-info-fg:    #1d4ed8;
 
   /* Role colors: ba=pink, coder=purple, tester=amber, dispatch=blue, system=steel */
   --role-ba:          #be185d;
@@ -116,9 +116,9 @@
   --space-12: 48px;
 
   /* Type scale — font sizes */
-  --font-size-2xs: 9px;
-  --font-size-xs:  10px;
-  --font-size-sm:  11px;
+  --font-size-2xs: 12px;
+  --font-size-xs:  12px;
+  --font-size-sm:  12px;
   --font-size-md:  12px;
   --font-size-base:13px;
   --font-size-lg:  14px;
@@ -172,10 +172,10 @@
 
   --color-text:      #e5e7eb;
   --color-text-muted:#9ca3af;
-  --color-text-sub:  #6b7280;
+  --color-text-sub:  #8b93a1;
   --text:      #e5e7eb;
   --text-muted:#9ca3af;
-  --text-sub:  #6b7280;
+  --text-sub:  #8b93a1;
 
   --color-green:    #22c55e;
   --color-green-bg: rgba(34,197,94,.13);
@@ -396,3 +396,10 @@
   text-transform: uppercase;
   color: var(--text-sub);
 }
+
+/* ── Skeleton placeholders (UX-B7, #2847) ─────────────────────────────────── */
+.skel-block { padding: 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.skel { background: var(--surface-2); border-radius: 4px; animation: skel-pulse 1.4s ease-in-out infinite; }
+.skel-row { height: 18px; }
+@keyframes skel-pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }

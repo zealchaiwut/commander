@@ -298,7 +298,7 @@
 }
 .pa-est-rem {
   color: var(--text-sub);
-  font-size: 11px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
@@ -323,7 +323,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .pa-step--pending  .pa-step-icon { color: var(--text-sub); }
@@ -343,7 +343,7 @@
   color: var(--text);
 }
 .pa-step-note {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-sub);
 }
 
@@ -434,7 +434,7 @@
   gap: 8px;
   padding: 8px 16px;
   font-family: 'SF Mono', ui-monospace, 'Cascadia Code', monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
@@ -456,7 +456,7 @@
   background: none;
   border: none;
   padding: 0 2px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-sub);
   cursor: pointer;
   font-family: inherit;
@@ -465,7 +465,7 @@
   max-height: 200px;
   overflow-y: auto;
   font-family: 'SF Mono', ui-monospace, 'Cascadia Code', monospace;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.7;
   padding: 0 16px 8px;
 }
@@ -4787,7 +4787,7 @@ ${listing}`
         listEl.innerHTML = '<div style="padding:10px;color:var(--text-muted);font-size:13px">No open tickets in this sprint lineage.</div>';
       } else {
         listEl.innerHTML = groups.map(
-          (g) => `<div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px">${escHtml(sprintLabelDisplay(g.label))} \xB7 ${g.tickets.length}</div>` + g.tickets.map(_ticketRow).join("")
+          (g) => `<div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px">${escHtml(sprintLabelDisplay(g.label))} \xB7 ${g.tickets.length}</div>` + g.tickets.map(_ticketRow).join("")
         ).join("");
       }
       const members = preview.members || [];
@@ -4808,7 +4808,7 @@ ${listing}`
           color = "var(--text-sub)";
           note = "pending";
         }
-        return `<div class="fs-action-row"><i class="ti ${icon}" style="color:${color}"></i> ${escHtml(sprintLabelDisplay(m.label))} \u2192 ${escHtml(target)} <span style="color:var(--text-muted);font-size:11px">\xB7 ${note}</span></div>`;
+        return `<div class="fs-action-row"><i class="ti ${icon}" style="color:${color}"></i> ${escHtml(sprintLabelDisplay(m.label))} \u2192 ${escHtml(target)} <span style="color:var(--text-muted);font-size:12px">\xB7 ${note}</span></div>`;
       });
       const memberCount = members.length || (preview.member_labels || []).length;
       actionRows.push(
@@ -5010,7 +5010,7 @@ ${listing}`
          Lifecycle already matches GitHub (<b>${_recEsc(dbState)}</b>). ${allClear === false ? "Some post-sprint checks below are unresolved." : "Nothing to change."}
        </div>`;
     const checksBlock = checks.length ? `<div style="border-top:1px solid var(--border,#d0d7de);padding-top:8px;margin-top:6px">
-         <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
+         <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
          ${checks.map(_recCheckRow).join("")}
        </div>` : "";
     body.innerHTML = stateBlock + checksBlock;
@@ -6346,6 +6346,12 @@ ${listing}`
     });
   }
 
+  // apps/dashboard/static/src/shell/skeleton.js
+  function skeletonHtml(rows = 3, label = "Loading") {
+    const bars = Array.from({ length: rows }, (_, i) => `<div class="skel skel-row" style="width:${92 - i * 12}%"></div>`).join("");
+    return `<div class="skel-block" role="status" aria-busy="true" aria-label="${label}">${bars}</div>`;
+  }
+
   // apps/dashboard/static/src/sprint-board/board-render.js
   var _smgmtResolvedAncestors = /* @__PURE__ */ new Set();
   var _smgmtAggregateCards = null;
@@ -6499,7 +6505,7 @@ ${listing}`
       return;
     }
     if (!silent) {
-      listEl.innerHTML = '<div class="loading-msg">Loading sprints\u2026</div>';
+      listEl.innerHTML = skeletonHtml(4, "Loading sprints");
       for (const k of Object.keys(_smgmtFinishCards))
         delete _smgmtFinishCards[k];
     }
@@ -9921,7 +9927,8 @@ ${log || ""}`;
         toast.parentNode.removeChild(toast);
     }, { once: true });
   }
-  function showToast(message, kind, action) {
+  function showToast(message, kind, action, opts) {
+    var dismissMs = opts && opts.duration || AUTO_DISMISS_MS;
     if (VALID_KINDS.indexOf(kind) === -1)
       kind = "info";
     var container = document.getElementById("toast-container");
@@ -9965,14 +9972,14 @@ ${log || ""}`;
     toast.appendChild(dismissBtn);
     var timerId = setTimeout(function() {
       removeToast(toast);
-    }, AUTO_DISMISS_MS);
+    }, dismissMs);
     toast.addEventListener("mouseenter", function() {
       clearTimeout(timerId);
     });
     toast.addEventListener("mouseleave", function() {
       timerId = setTimeout(function() {
         removeToast(toast);
-      }, AUTO_DISMISS_MS);
+      }, dismissMs);
     });
     container.appendChild(toast);
   }
@@ -10054,6 +10061,51 @@ ${log || ""}`;
       html += `<div class="ps-fs-row folder" onclick="_envEnterFolder('` + escapedPath + `')"><i class="ti ti-folder"></i><span class="ps-fs-name">` + e.name + '</span><span class="enter">\u203A</span></div>';
     });
     list.innerHTML = html;
+  }
+
+  // apps/dashboard/static/src/issues/row-actions.js
+  var UNDO_TOAST_MS = 8e3;
+  function toggleRowMenu(btn) {
+    const menu = btn.nextElementSibling;
+    if (!menu)
+      return;
+    const open = menu.hidden;
+    document.querySelectorAll(".ticket-row-menu").forEach((m) => {
+      m.hidden = true;
+    });
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  }
+  async function _post3(fetchFn, action, num, repo) {
+    const res = await fetchFn(
+      `/api/issues/${num}/${action}?repo=${encodeURIComponent(repo)}`,
+      { method: "POST" }
+    );
+    if (!res.ok)
+      throw new Error(`HTTP ${res.status}`);
+  }
+  async function closeIssueWithUndo({ num, repo, fetchFn, showToast: showToast2, onClosed, onRestored }) {
+    try {
+      await _post3(fetchFn, "close", num, repo);
+    } catch (e) {
+      showToast2(`Failed to close #${num}: ${e.message}`, "error");
+      return false;
+    }
+    if (onClosed)
+      onClosed(num);
+    showToast2(`Closed #${num}`, "success", {
+      label: "Undo",
+      handler: async () => {
+        try {
+          await _post3(fetchFn, "reopen", num, repo);
+          if (onRestored)
+            onRestored(num);
+        } catch (e) {
+          showToast2(`Failed to restore #${num}: ${e.message}`, "error");
+        }
+      }
+    }, { duration: UNDO_TOAST_MS });
+    return true;
   }
 
   // apps/dashboard/static/src/bulk-create/sse-watchdog.js
@@ -10360,7 +10412,7 @@ ${log || ""}`;
     const panelsEl = document.getElementById("brain-panels");
     if (!panelsEl)
       return;
-    panelsEl.innerHTML = '<div class="brain-state"><i class="ti ti-loader brain-spinner"></i>Loading panels\u2026</div>';
+    panelsEl.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading panels"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div></div>';
     fetchBrainPanels(_getProject2()).then(function(data) {
       panelsEl.innerHTML = '<div class="brain-panel-grid"><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-book"></i> Recent Decisions</h3><div class="brain-panel-body">' + _renderRecentDecisions(data.recent_decisions) + '</div></section><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-arrow-right"></i> Open \u27F6 DECISION Items</h3><div class="brain-panel-body">' + _renderOpenDecisions(data.open_decisions) + '</div></section><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-bulb"></i> Last Sprint Learnings</h3><div class="brain-panel-body">' + _renderLastLearnings(data.last_learnings) + '</div></section><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-list-check"></i> Backlog with Rationale</h3><div class="brain-panel-body">' + _renderBacklogRationale(data.backlog_rationale) + "</div></section></div>";
     }).catch(function() {
@@ -10871,7 +10923,7 @@ ${log || ""}`;
     const f = fetcher || defaultFetch;
     if (host.style)
       host.style.minHeight = "220px";
-    host.innerHTML = '<p class="ov-empty" role="status">Loading environments\u2026</p>';
+    host.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading environments"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div></div>';
     try {
       const data = await f("/api/deploy/overview");
       const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
@@ -10989,6 +11041,8 @@ ${log || ""}`;
   globalThis.startDevReportAutoRefresh = startDevReportAutoRefresh;
   globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
   root.showToast = showToast;
+  root.toggleRowMenu = toggleRowMenu;
+  root.closeIssueWithUndo = closeIssueWithUndo;
   for (const k of [
     "openBrowser",
     "closeBrowser",

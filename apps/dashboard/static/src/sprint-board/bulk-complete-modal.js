@@ -111,7 +111,7 @@ export async function smgmtBulkCompleteSprint(label) {
       listEl.innerHTML = groups
         .map(
           (g) =>
-            `<div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px">` +
+            `<div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px">` +
             `${escHtml(sprintLabelDisplay(g.label))} · ${g.tickets.length}</div>` +
             g.tickets.map(_ticketRow).join(""),
         )
@@ -141,7 +141,7 @@ export async function smgmtBulkCompleteSprint(label) {
       return (
         `<div class="fs-action-row"><i class="ti ${icon}" style="color:${color}"></i> ` +
         `${escHtml(sprintLabelDisplay(m.label))} → ${escHtml(target)} ` +
-        `<span style="color:var(--text-muted);font-size:11px">· ${note}</span></div>`
+        `<span style="color:var(--text-muted);font-size:12px">· ${note}</span></div>`
       );
     });
     const memberCount = members.length || (preview.member_labels || []).length;

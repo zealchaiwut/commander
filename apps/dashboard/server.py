@@ -291,6 +291,8 @@ from routers.milestones_service import resolve_bulk_milestone as _resolve_bulk_m
 app.include_router(api_volume_router)
 app.include_router(usage_router)
 app.include_router(token_usage_debug_router)
+from routers.debug_slow import router as debug_slow_router  # noqa: E402
+app.include_router(debug_slow_router)
 app.include_router(pages_router)
 app.include_router(activity_router)
 app.include_router(analytics_router)
@@ -393,6 +395,8 @@ async def _count_request_paths(request: Request, call_next):
 # is the outermost middleware and rejects before any other handling.
 from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa: E402
 
+from request_timing import RequestTimingMiddleware  # noqa: E402
+app.add_middleware(RequestTimingMiddleware)
 app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 # ── Static files ──────────────────────────────────────────────────────────────

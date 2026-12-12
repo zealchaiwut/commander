@@ -72,7 +72,8 @@ def repo() -> str:
     if _detected_repo:
         return _detected_repo
     try:
-        r = subprocess.run(
+        r = _timed_run(
+            subprocess.run,
             ["git", "remote", "get-url", "origin"],
             capture_output=True, text=True, check=True,
             cwd=Path(__file__).parent,
@@ -251,11 +252,18 @@ def _log_gh_call(gh_args: tuple[str, ...]) -> None:
     )
 
 
+try:
+    from request_timing import timed_run as _timed_run
+except ImportError:  # pragma: no cover - used outside the dashboard path
+    def _timed_run(runner, *a, **k):
+        return runner(*a, **k)
+
+
 def _json(*args) -> object:
     _log_gh_call(args)
     if _api_volume:
         _api_volume.record_gh_subprocess()
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, check=True)
+    r = _timed_run(subprocess.run, ["gh", *args], capture_output=True, text=True, check=True)
     return json.loads(r.stdout)
 
 
@@ -263,7 +271,7 @@ def _run(*args) -> str:
     _log_gh_call(args)
     if _api_volume:
         _api_volume.record_gh_subprocess()
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, check=True)
+    r = _timed_run(subprocess.run, ["gh", *args], capture_output=True, text=True, check=True)
     return r.stdout.strip()
 
 

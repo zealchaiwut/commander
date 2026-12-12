@@ -1694,10 +1694,9 @@
     .tkt-retry-btn:hover { border-color: var(--blue); color: var(--blue); }
 
     /* ── Sprint Mgmt sticky area (toolbar + label filters) ── */
+    /* #2844: only the tab bar (.proj-sticky-chrome) is sticky in Plan. */
     .smgmt-sticky-area {
-      position: sticky;
-      top: var(--proj-header-height, 88px);
-      z-index: 15;
+      position: static;
       background: var(--bg);
       border-bottom: 1px solid var(--border);
       box-shadow: none;
@@ -3959,7 +3958,20 @@
     #nav-run-dot { background: var(--blue, #2563eb); box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
     .run-hdr-error { padding: 6px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B; font-size: 12px; }
     /* Plan not-ready sprint block (#2498) */
-    .plan-bl-panel { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin: 8px 0; max-width: 400px; }
+    .plan-bl-panel { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin: 0; position: relative; }
+    .plan-split { display: flex; gap: 16px; align-items: flex-start; }
+    .plan-split > .smgmt-sprint-list { flex: 1 1 auto; min-width: 0; }
+    .plan-split-side { flex: 0 0 340px; max-width: 340px; margin-top: 16px; }
+    @media (max-width: 1000px) { .plan-split { flex-direction: column; } .plan-split-side { flex-basis: auto; max-width: none; width: 100%; } }
+    .plan-bl-suggest { font-size: 12px; color: #2563EB; }
+    .plan-bl-menu { top: 44px; right: 8px; }
+    .plan-bl-ms { margin-top: 8px; width: 100%; height: 30px; font: inherit; font-size: 12px; }
+    .plan-bl-chips-row { flex-wrap: wrap; }
+    .plan-bl-foot { padding: 10px 16px; border-top: 1px solid #F4F4F5; font-size: 12px; }
+    .plan-bl-drop-hint { padding: 10px 16px; border-top: 1px dashed #E4E4E7; font-size: 12px; color: #71717A; text-align: center; }
+    .plan-row-menu-item--danger { color: #B91C1C; }
+    .plan-row-menu-item--danger[disabled] { color: #FCA5A5; }
+    .plan-show-more { margin: 6px 16px 10px; }
     .plan-bl-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
     .plan-bl-controls { padding: 0 16px 10px; }
     .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
@@ -9692,80 +9704,13 @@
           <!-- Focus Guide (issue #1044) — synthesized from board state by _smgmtFocusGuideHtml -->
           <div class="smgmt-focus-guide" id="smgmt-focus-guide" aria-live="polite"></div>
 
-          <div id="smgmt-sprint-list" class="smgmt-sprint-list">
-            <div class="loading-msg" id="smgmt-loading">Loading sprints…</div>
+          <div class="plan-split">
+            <div id="smgmt-sprint-list" class="smgmt-sprint-list">
+              <div class="loading-msg" id="smgmt-loading">Loading sprints…</div>
+            </div>
+            <div id="plan-backlog-mount" class="plan-split-side"></div>
           </div>
 
-          <div id="plan-backlog-mount"></div>
-
-          <!-- Backlog panel (issue #800) — full-width bottom panel: filter pills,
-               checkbox multi-select picker, and a live what-if delta line.
-               Drag-and-drop removed from board (issue #1044). -->
-          <div class="panel bl-panel smgmt-backlog-pane is-expanded" id="smgmt-backlog-pane"
-               role="region" aria-label="Backlog">
-            <span class="bl-eyebrow" id="bl-eyebrow">Backlog · source for planning</span>
-            <div class="bl-header-row bl-header-row--mock-hidden" id="smgmt-backlog-header-row"
-                 onclick="_smgmtBacklogToggle()"
-                 role="button" tabindex="0"
-                 aria-expanded="true"
-                 aria-controls="smgmt-backlog-tickets-container"
-                 onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_smgmtBacklogToggle();}">
-              <span class="bl-header-title">
-                Backlog <span class="bl-header-count" id="smgmt-backlog-count">0 tickets</span>
-              </span>
-              <div class="bl-header-right">
-                <span class="smgmt-backlog-chevron-icon"><i class="ti ti-chevron-down"></i></span>
-              </div>
-            </div>
-            <div class="smgmt-backlog-tickets-container" id="smgmt-backlog-tickets-container">
-              <div class="bl-filter" id="bl-filter" role="group" aria-label="Backlog filters">
-                <button type="button" class="bl-pill is-active" data-filter-type="all" data-filter-val="1"
-                        onclick="_blClearFilters(this)">All</button>
-                <button type="button" class="bl-pill" data-filter-type="size" data-filter-val="S"
-                        onclick="_blToggleFilter('size','S',this)">S</button>
-                <button type="button" class="bl-pill" data-filter-type="size" data-filter-val="M"
-                        onclick="_blToggleFilter('size','M',this)">M</button>
-                <button type="button" class="bl-pill" data-filter-type="size" data-filter-val="L"
-                        onclick="_blToggleFilter('size','L',this)">L</button>
-                <button type="button" class="bl-pill" data-filter-type="size" data-filter-val="XL"
-                        onclick="_blToggleFilter('size','XL',this)">XL</button>
-                <button type="button" class="bl-pill" data-filter-type="unestimated" data-filter-val="1"
-                        onclick="_blToggleFilter('unestimated','1',this)">unestimated</button>
-                <div class="bl-filter-actions">
-                  <button type="button" class="bl-filter-est smgmt-bulk-est-btn hidden"
-                          id="smgmt-backlog-bulk-est-btn"
-                          onclick="_smgmtBulkEstimate('__backlog__', this)"
-                          title="Estimate all unsized backlog tickets">
-                    <i class="ti ti-wand"></i> Estimate unsized
-                  </button>
-                  <span class="smgmt-bulk-est-progress" id="smgmt-backlog-bulk-est-btn-progress"></span>
-                  <button type="button" class="bl-filter-est" id="smgmt-backlog-cleanup-btn"
-                          onclick="_blCleanupBacklog(this)"
-                          title="Close test tickets and stale follow-ups in the backlog">
-                    <i class="ti ti-trash"></i> Clean up backlog
-                  </button>
-                </div>
-                <select class="bl-ms-filter" id="bl-ms-filter" aria-label="Filter by milestone"
-                        onchange="_blSetMilestoneFilter(this.value)">
-                  <option value="">All milestones</option>
-                </select>
-              </div>
-              <div id="smgmt-backlog-tickets" class="bl-grid">
-              </div>
-            </div>
-            <div class="bl-whatif-bar" id="bl-whatif-bar" hidden aria-live="polite"></div>
-            <!-- Legacy actions row kept for a11y fallback; hidden in mock v5 layout -->
-            <div class="bl-actions" id="bl-actions" hidden role="group" aria-label="Add selected tickets to a sprint">
-              <span class="bl-sel-count" id="bl-sel-count">0 selected</span>
-              <label class="bl-filter-label" for="bl-target">Target</label>
-              <select class="bl-target" id="bl-target" aria-label="Target sprint" onchange="_blSyncTargetSelects(); _blUpdateWhatIf()"></select>
-              <button class="bl-add-btn" id="bl-add-btn" type="button" onclick="_blConfirmAdd()">
-                <i class="ti ti-circle-plus"></i>
-                <span id="bl-add-label">Add selected to Sprint</span>
-              </button>
-              <div class="bl-whatif" id="bl-whatif" aria-live="polite"></div>
-            </div>
-          </div>
         </div>
 
         <!-- "Move to" popup (shared for backlog and sprint tickets) -->
@@ -21475,6 +21420,10 @@ function _smgmtArInit() {
 
 /** Refresh board data preserving scroll position. */
 async function _smgmtArDoRefresh() {
+  // #2844: never steal focus or scroll — skip while typing or just after scrolling.
+  if (typeof planRefreshShouldSkip === 'function' &&
+      planRefreshShouldSkip({ activeElement: document.activeElement,
+                              lastScrollAt: planLastScrollAt(), now: Date.now() })) return;
   const scrollY = window.scrollY;
   await loadSprintMgmt(/*silent=*/true);
   if (_smgmtSubView === 'history') {

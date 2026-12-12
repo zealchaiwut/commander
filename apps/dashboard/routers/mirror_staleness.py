@@ -44,9 +44,19 @@ def stale_since(repos: Iterable[str]) -> str | None:
 
 
 def all_project_repos() -> list[str]:
+    """Repos the mirror has synced, from local ``sync_state`` only.
+
+    No projects config and no git/gh fallback: those can shell out inside the
+    request (e.g. ``git remote get-url origin`` in a bare worktree).
+    """
     try:
-        import projects  # noqa: PLC0415
-        return [p["repo"] for p in projects.load_projects() if p.get("repo")]
+        import db  # noqa: PLC0415
+        with db.get_conn() as conn:
+            db._create_sync_state_table(conn)
+            rows = conn.execute(
+                "SELECT key FROM sync_state WHERE key LIKE 'issues:%'"
+            ).fetchall()
+        return [r["key"][len("issues:"):] for r in rows if r["key"][len("issues:"):]]
     except Exception:
         return []
 

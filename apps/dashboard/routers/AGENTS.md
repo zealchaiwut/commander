@@ -35,3 +35,5 @@ not in `server.py`.
 - `backup.py` route paths — the backup endpoints are used by scripts; changing paths is breaking.
 
 <!-- needs-review: hotfix/board-history-running-ux — directory had changes; review and update this file -->
+
+<!-- needs-review: sprint-1037 — directory had changes; review and update this file -->

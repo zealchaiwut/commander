@@ -39,3 +39,5 @@ launchd instance picks up static changes immediately.
 - Sprint board column ordering and CSS classes — the sprint manager and tests reference these class names.
 
 <!-- needs-review: hotfix/board-history-running-ux — directory had changes; review and update this file -->
+
+<!-- needs-review: sprint-1037 — directory had changes; review and update this file -->

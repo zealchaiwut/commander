@@ -224,6 +224,42 @@ The **+ Add Project** button opens the Init Project modal. Enter a GitHub repo
 
 ---
 
+## Run, Plan And Shell Updates (Sprint 1037)
+
+**Run tab.** A live header shows the running chip, a segmented progress bar,
+done/failed/running/queued counts, elapsed time and ETA. Ticket rows carry
+coder/tester step chips (the running step shows a live timer), All/Failed/Queued
+filters, collapsed done and queued groups, and failed rows with a reason line and
+inline Log and Retry. Run events are typed (`heartbeat_expired`, `timeout`,
+`failure`) and link to the Full log drawer (#2841, #2842).
+
+**Plan readiness.** `services/sprint_manager/readiness.py` builds one readiness
+object per sprint (missing AC, unestimated, branch collisions, estimate versus
+budget, each with an inline action). `GET /api/sprints/{label}/preflight`
+returns it as `sprint_readiness`; Overview attention rows carry it as
+`readiness` (AC and budget only, since Overview sees labels not estimate files).
+The checklist, card chip, focus guide and Overview all read it (#2843). Each
+sprint row has an actions menu (Preflight check, Reconcile labels, copy dispatch
+and overnight commands, Delete draft), there is a single collapsible backlog
+panel, and refresh no longer discards typed input (#2844).
+
+**Shell.** An environment chip (UAT or PRD) sits in the header, sidebar links are
+labelled, the sidebar collapses to an icon rail, Offline is not shown before the
+first load, unknown routes get a styled 404, and Tabler icons are self-hosted
+under `static/vendor/tabler` (#2845).
+
+**Diagnostics and Dev report.** The banner reflects real check status instead of
+"All systems operational" while checks are unknown, the Theme setting applies to
+Diagnostics and Dev report (`static/theme-init.js`), and Dev report offers
+Generate now (#2846).
+
+**Readability.** Text meets 4.5:1 contrast via AA tokens, the minimum font size
+is 12px, skeleton loaders replace conflicting loading text, and the Issues
+row-menu Close shows an 8s Undo that calls `POST /api/issues/{issue_id}/reopen`
+(#2847).
+
+---
+
 ## Shell Shortcuts
 
 Install once with `bash scripts/install_shell_shortcuts.sh`, then add

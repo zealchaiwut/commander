@@ -42,6 +42,7 @@ def client(tmp_path):
     pj = tmp_path / "projects.json"
     pj.write_text(json.dumps([{"repo": PROJECT, "name": "Commander", "icon": "ti-folder",
                                "color": "blue", "active_sprints": {}}]))
+    db.init_db()  # bare-worktree DB has no tables; the server does this at startup
     db.set_sync_etag(f"issues:{PROJECT}", "e")
     # A dispatch is running: fixture runtime JSON record (no gh needed).
     with patch.object(projects, "PROJECTS_FILE", pj), patch("routers.running_service._active_dispatch_for_project", return_value=dict(RUN)), \

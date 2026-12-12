@@ -91,20 +91,36 @@ export function applyLogText(body, text) {
   if (top !== null) body.scrollTop = top;
 }
 
-export function idleHtml(idle) {
+const _MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+/** "30 Nov 12:25, 13 days ago" (UTC); "" when unparseable. */
+export function fmtLastRun(iso, now = Date.now()) {
+  const t = Date.parse(iso || "");
+  if (!Number.isFinite(t)) return "";
+  const d = new Date(t), p2 = (n) => String(n).padStart(2, "0");
+  const days = Math.floor(Math.max(0, now - t) / 86400000);
+  const ago = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+  return `${d.getUTCDate()} ${_MON[d.getUTCMonth()]} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}, ${ago}`;
+}
+
+export function idleHtml(idle, now = Date.now()) {
   const last = idle && idle.last_run;
   const next = idle && idle.next_sprint;
-  const lastHtml = last
-    ? `<div data-ref="run.idle.last"><b>Last run</b> <span class="chip" data-status="${_esc(last.status)}">${_esc(last.status)}</span> ` +
+  let lastHtml = "";
+  if (last) {
+    const when = fmtLastRun(last.finished_at, now);
+    lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc(last.status)}">${_esc(last.status)}</span> ` +
       `<span class="mono">${_esc(last.sprint_label || "")}</span> ` +
-      `<span style="color:#71717A">${last.finished_at ? `finished ${_esc(last.finished_at)}` : "not finished"}</span></div>`
-    : `<div data-ref="run.idle.last" style="color:#71717A">No previous run</div>`;
+      `<span style="color:#71717A">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
+      `<a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc(last.sprint_label || "")}">View in History</a></div>`;
+  }
   const nextHtml = next
     ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc(next.label)}</span> ` +
       `<span style="color:#71717A">${_esc(next.ticket_count)} tickets</span> ` +
       `<button class="btn sm pri run-idle-run" type="button" data-label="${_esc(next.label)}">Run</button></div>`
-    : `<div data-ref="run.idle.next" style="color:#71717A">No sprint is ready to run</div>`;
-  return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">${lastHtml}${nextHtml}</section>`;
+    : "";
+  return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">` +
+    `<p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
 }
 
 // ── DOM driver ───────────────────────────────────────────────────────────────
@@ -204,12 +220,21 @@ export async function runIdleUpdate(project, f = globalThis.fetch) {
   } catch (_) { /* fall through to empty messages */ }
   const sig = JSON.stringify(idle);
   if (sig !== _idleSig || !m.firstChild) { _idleSig = sig; m.innerHTML = idleHtml(idle); }
+  // The idle card carries the single empty message; drop the static duplicate.
+  const dup = _el("smgmt-running-empty");
+  if (dup) dup.style.display = "none";
 }
 
 export function runLogEventsInit(doc = globalThis.document) {
   if (!doc || doc.__runLogEventsInit) return;
   doc.__runLogEventsInit = true;
   doc.addEventListener("click", (e) => {
+    const h = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-history');
+    if (h) {
+      e.preventDefault();
+      if (typeof globalThis.projNavTop === "function") globalThis.projNavTop("history");
+      return;
+    }
     const b = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-run');
     if (b && !b.disabled && typeof globalThis.smgmtRunSprint === "function") {
       globalThis.smgmtRunSprint(b.dataset.label);

@@ -8810,166 +8810,8 @@ ${log || ""}`;
     failuresInit();
   }
 
-  // apps/dashboard/static/src/run/run-header.js
-  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
-  var STATUS_TEXT = {
-    queued: "Queued",
-    running: "Running",
-    paused: "Paused",
-    stopped: "Stopped",
-    done: "Completed",
-    failed: "Failed",
-    interrupted: "Interrupted"
-  };
-  var SEG_COLOR = {
-    done: "#16A34A",
-    failed: "#DC2626",
-    running: "#2563EB",
-    skipped: "#A1A1AA",
-    queued: "#E4E4E7"
-  };
-  function runStatusLabel(run, stopping = false) {
-    if (!run)
-      return "No active run";
-    if (stopping && ACTIVE.has(run.status))
-      return "Stopping";
-    if (run.status === "running" && run.pause_pending)
-      return "Running \xB7 pausing";
-    return STATUS_TEXT[run.status] || String(run.status || "Unknown");
-  }
-  function startedByLabel(run) {
-    const v = run && run.started_by;
-    if (v === void 0 || v === null || String(v).trim() === "")
-      return "Started by unknown";
-    return `Started by ${String(v).trim()}`;
-  }
-  function retriesCount(run) {
-    const n = Number(run && run.overnight_retries);
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  }
-  function deriveSegments(run) {
-    const list = run && run.ticket_statuses || [];
-    return list.map((t) => ({ issue: t.issue, state: t.status }));
-  }
-  function deriveCounters(run) {
-    const segs = deriveSegments(run);
-    const c = { done: 0, failed: 0, skipped: 0, running: 0, queued: 0, total: segs.length };
-    for (const s of segs)
-      if (s.state in c)
-        c[s.state] += 1;
-    return c;
-  }
-  function controlStates(run, busy = {}) {
-    const active = !!run && ACTIVE.has(run.status);
-    const pausePending = !!run && (run.status === "paused" || !!run.pause_pending);
-    const hasCurrent = !!run && run.status === "running" && run.current_issue != null;
-    return {
-      pause: { disabled: !active || pausePending || !!busy.pause, pressed: pausePending },
-      skip: { disabled: !hasCurrent || !!busy.skip },
-      stop: { disabled: !active || !!busy.stop }
-    };
-  }
-  function overnightQueueLabel(q) {
-    if (!q || typeof q !== "object")
-      return "";
-    const c = Number(q.completed), t = Number(q.total);
-    if (!Number.isFinite(c) || !Number.isFinite(t) || t <= 0)
-      return "";
-    return `Overnight queue ${c}/${t}`;
-  }
-  function runHeaderHtml(run, opts = {}) {
-    const { busy = {}, error = "", stopping = false, queue = null } = opts;
-    const queueText = overnightQueueLabel(queue);
-    const c = deriveCounters(run);
-    const st = controlStates(run, busy);
-    const segs = deriveSegments(run).map((s) => `<span class="run-hdr-seg" data-state="${_esc5(s.state)}" data-issue="${_esc5(s.issue)}" style="flex:1;background:${SEG_COLOR[s.state] || SEG_COLOR.queued}"></span>`).join("");
-    const label = run ? _esc5(run.sprint_label || "") : "";
-    const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc5(run ? run.status : "none")}">${_esc5(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${label}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc5(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc5(startedByLabel(run))}</span><span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", "Skip current ticket", st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters"><span><b data-k="done">${c.done}</b> done</span><span><b data-k="failed">${c.failed}</b> failed</span><span><b data-k="skipped">${c.skipped}</b> skipped</span><span><b data-k="total">${c.total}</b> total</span></div><div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc5(error)}</div></section>`;
-  }
-  var _s = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
-  function _mount2() {
-    return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
-  }
-  function _paint2() {
-    const m = _mount2();
-    if (m)
-      m.innerHTML = runHeaderHtml(_s.run, _s);
-  }
-  async function _fetchRun(runId, f = globalThis.fetch) {
-    const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
-    if (!r.ok)
-      throw new Error(`HTTP ${r.status}`);
-    return r.json();
-  }
-  async function runHeaderUpdate(live, f = globalThis.fetch) {
-    try {
-      const r = await f("/api/status");
-      _s.queue = r && r.ok ? (await r.json()).overnight_queue || null : null;
-    } catch (_) {
-      _s.queue = null;
-    }
-    const runId = live && live.dispatch && live.dispatch.run_id;
-    if (!runId) {
-      _s.run = null;
-      _s.runId = null;
-      _s.stopping = false;
-      _paint2();
-      return;
-    }
-    _s.runId = runId;
-    try {
-      _s.run = await _fetchRun(runId, f);
-      if (!ACTIVE.has(_s.run.status))
-        _s.stopping = false;
-    } catch (_) {
-    }
-    _paint2();
-  }
-  async function runHeaderAction(action, f = globalThis.fetch) {
-    if (!_s.runId || _s.busy[action])
-      return;
-    const url = `/api/sprints/dispatch/${encodeURIComponent(_s.runId)}/${action === "stop" ? "stop" : action}`;
-    _s.busy[action] = true;
-    _s.error = "";
-    _paint2();
-    try {
-      const r = await f(url, { method: "POST" });
-      if (!r.ok) {
-        let msg = `HTTP ${r.status}`;
-        try {
-          const j = await r.json();
-          if (j && j.detail)
-            msg = String(j.detail);
-        } catch (_) {
-        }
-        throw new Error(msg);
-      }
-      if (action === "stop")
-        _s.stopping = true;
-      _s.run = await _fetchRun(_s.runId, f).catch(() => _s.run);
-    } catch (e) {
-      _s.error = `Could not ${action}: ${e.message}`;
-    } finally {
-      _s.busy[action] = false;
-      _paint2();
-    }
-  }
-  function runHeaderInit(doc = globalThis.document) {
-    if (!doc || doc.__runHeaderInit)
-      return;
-    doc.__runHeaderInit = true;
-    doc.addEventListener("click", (e) => {
-      const b = e.target.closest && e.target.closest('[data-ref="run.header"] .run-hdr-btn');
-      if (b && !b.disabled)
-        runHeaderAction(b.dataset.action);
-    });
-    _paint2();
-  }
-
   // apps/dashboard/static/src/run/run-tickets.js
-  var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS2 = ["coder", "tester"];
   function fmtDuration(sec) {
     const n = Number(sec);
@@ -9052,11 +8894,11 @@ ${log || ""}`;
     let extra = "";
     if (step.state === "running") {
       const t = startedAt ? (nowMs - Date.parse(startedAt)) / 1e3 : NaN;
-      extra = ` <span class="run-tk-timer" data-started="${_esc6(startedAt || "")}">${_esc6(fmtDuration(Math.max(0, t)))}</span>`;
+      extra = ` <span class="run-tk-timer" data-started="${_esc5(startedAt || "")}">${_esc5(fmtDuration(Math.max(0, t)))}</span>`;
     } else if (step.state === "ok") {
       const d = fmtDuration(step.duration);
       if (d)
-        extra = ` ${_esc6(d)}`;
+        extra = ` ${_esc5(d)}`;
     }
     return `<span class="st run-tk-step" data-step="${step.name}" data-state="${step.state}" style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
   }
@@ -9064,17 +8906,17 @@ ${log || ""}`;
     const { logUrl = "#", retry = {}, nowMs = Date.now() } = opts;
     const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
     const iconColor = r.failed ? "#B91C1C" : r.status === "done" ? "#16A34A" : r.current ? "#2563EB" : "#A1A1AA";
-    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc6(r.issue)}" data-status="${_esc6(r.status)}"`;
+    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc5(r.issue)}" data-status="${_esc5(r.status)}"`;
     const style = r.failed ? "background:#FEF2F2" : r.current ? "background:#EFF6FF;box-shadow:inset 3px 0 0 #2563EB" : "";
     const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
-    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc6(r.title || `Ticket #${r.issue}`)}</span>`;
+    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc5(r.title || `Ticket #${r.issue}`)}</span>`;
     let body;
     if (r.failed) {
-      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc6(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc6(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="${_esc6(logUrl)}">Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc6(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="${_esc5(logUrl)}">Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc5(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
       body = `<div style="flex:1;min-width:0">${title}</div>${chips}`;
     }
-    return `<div class="row run-tk-row"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:#71717A">#${_esc6(r.issue)}</span>${body}</div>`;
+    return `<div class="row run-tk-row"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:#71717A">#${_esc5(r.issue)}</span>${body}</div>`;
   }
   function runTicketsHtml(run, opts = {}) {
     const rows = deriveRows(run);
@@ -9085,24 +8927,24 @@ ${log || ""}`;
       nowMs: opts.nowMs,
       logUrl: opts.logUrl ? opts.logUrl(r.issue) : "#"
     })).join("") : `<div class="row" style="padding:12px 16px;color:#71717A">No tickets</div>`;
-    const note = child ? `Retry collects failed tickets into <b style="color:#18181B">${_esc6(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
+    const note = child ? `Retry collects failed tickets into <b style="color:#18181B">${_esc5(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
     return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="color:#71717A;font-size:12px">in run order</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid #F0F0F2;background:#FAFAFA;border-radius:0 0 10px 10px;color:#52525B;font-size:12px">${note}</div></section>`;
   }
-  var _s2 = { run: null, retry: {}, timer: null };
-  function _mount3() {
+  var _s = { run: null, retry: {}, timer: null };
+  function _mount2() {
     return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
   }
-  function _paint3() {
-    const m = _mount3();
+  function _paint2() {
+    const m = _mount2();
     if (m)
-      m.innerHTML = runTicketsHtml(_s2.run, {
-        retry: _s2.retry,
+      m.innerHTML = runTicketsHtml(_s.run, {
+        retry: _s.retry,
         logUrl: (n) => `/run_browser.html?issue=${encodeURIComponent(n)}`
       });
     _syncTimer();
   }
   function _tick() {
-    const m = _mount3();
+    const m = _mount2();
     if (!m)
       return;
     m.querySelectorAll(".run-tk-timer").forEach((el) => {
@@ -9112,36 +8954,36 @@ ${log || ""}`;
     });
   }
   function _syncTimer() {
-    const m = _mount3();
+    const m = _mount2();
     const live = !!(m && m.querySelector(".run-tk-timer"));
-    if (live && !_s2.timer)
-      _s2.timer = setInterval(_tick, 1e3);
-    else if (!live && _s2.timer) {
-      clearInterval(_s2.timer);
-      _s2.timer = null;
+    if (live && !_s.timer)
+      _s.timer = setInterval(_tick, 1e3);
+    else if (!live && _s.timer) {
+      clearInterval(_s.timer);
+      _s.timer = null;
     }
   }
   async function runTicketsUpdate(live, f = globalThis.fetch) {
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (!runId) {
-      _s2.run = null;
-      _paint3();
+      _s.run = null;
+      _paint2();
       return;
     }
     try {
       const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
       if (r.ok)
-        _s2.run = await r.json();
+        _s.run = await r.json();
     } catch (_) {
     }
-    _paint3();
+    _paint2();
   }
   async function retryTicket(issue, f = globalThis.fetch) {
-    const run = _s2.run;
-    if (!run || _s2.retry[issue] && _s2.retry[issue].pending)
+    const run = _s.run;
+    if (!run || _s.retry[issue] && _s.retry[issue].pending)
       return;
-    _s2.retry[issue] = { pending: true };
-    _paint3();
+    _s.retry[issue] = { pending: true };
+    _paint2();
     try {
       const r = await f(`/api/sprints/${encodeURIComponent(run.sprint_label)}/retry-child`, {
         method: "POST",
@@ -9158,11 +9000,11 @@ ${log || ""}`;
         }
         throw new Error(msg);
       }
-      delete _s2.retry[issue];
+      delete _s.retry[issue];
     } catch (e) {
-      _s2.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
+      _s.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
     }
-    _paint3();
+    _paint2();
   }
   function runTicketsInit(doc = globalThis.document) {
     if (!doc || doc.__runTicketsInit)
@@ -9172,6 +9014,221 @@ ${log || ""}`;
       const b = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-retry');
       if (b && !b.disabled)
         retryTicket(b.dataset.issue);
+    });
+    _paint2();
+  }
+
+  // apps/dashboard/static/src/run/run-header.js
+  var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
+  var STATUS_TEXT = {
+    queued: "Queued",
+    running: "Running",
+    paused: "Paused",
+    stopped: "Stopped",
+    done: "Completed",
+    failed: "Failed",
+    interrupted: "Interrupted"
+  };
+  var SEG_COLOR = {
+    done: "#16A34A",
+    failed: "#DC2626",
+    running: "#2563EB",
+    skipped: "#A1A1AA",
+    queued: "#E4E4E7"
+  };
+  function runStatusLabel(run, stopping = false) {
+    if (!run)
+      return "No active run";
+    if (stopping && ACTIVE.has(run.status))
+      return "Stopping";
+    if (run.status === "running" && run.pause_pending)
+      return "Running \xB7 pausing";
+    return STATUS_TEXT[run.status] || String(run.status || "Unknown");
+  }
+  function startedByLabel(run) {
+    const v = run && run.started_by;
+    if (v === void 0 || v === null || String(v).trim() === "")
+      return "Started by unknown";
+    return `Started by ${String(v).trim()}`;
+  }
+  function retriesCount(run) {
+    const n = Number(run && run.overnight_retries);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }
+  function deriveSegments(run) {
+    const list = run && run.ticket_statuses || [];
+    return list.map((t) => ({ issue: t.issue, state: t.status }));
+  }
+  function deriveCounters(run) {
+    const segs = deriveSegments(run);
+    const c = { done: 0, failed: 0, skipped: 0, running: 0, queued: 0, total: segs.length };
+    for (const s of segs)
+      if (s.state in c)
+        c[s.state] += 1;
+    return c;
+  }
+  function countsLine(run) {
+    const c = deriveCounters(run);
+    const parts = [`${c.done} done`, `${c.failed} failed`, `${c.running} running`];
+    if (c.skipped)
+      parts.push(`${c.skipped} skipped`);
+    parts.push(`${c.queued} queued`);
+    return parts.join(" \xB7 ");
+  }
+  var _ms = (iso) => {
+    const t = Date.parse(iso || "");
+    return Number.isFinite(t) ? t : null;
+  };
+  function elapsedSeconds(run, now = Date.now()) {
+    const t0 = _ms(run && run.started_at);
+    if (t0 === null)
+      return null;
+    const t1 = _ms(run && run.finished_at) ?? now;
+    return Math.max(0, (t1 - t0) / 1e3);
+  }
+  function remainingSeconds(run) {
+    const per = {};
+    for (const o of run && run.outcomes || []) {
+      if (o && o.ok && Number.isFinite(Number(o.duration_s)))
+        per[o.issue] = (per[o.issue] || 0) + Number(o.duration_s);
+    }
+    const vals = Object.values(per);
+    if (!vals.length)
+      return null;
+    const c = deriveCounters(run);
+    return vals.reduce((a, b) => a + b, 0) / vals.length * (c.running + c.queued);
+  }
+  function clockTime(iso) {
+    const t = _ms(iso);
+    if (t === null)
+      return "";
+    const d = new Date(t);
+    return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  }
+  function skipLabel(run) {
+    return run && run.current_issue != null ? `Skip #${run.current_issue}` : "Skip current ticket";
+  }
+  function sprintTitle(label) {
+    const m = /^sprint-(\d+(?:\.\d+)?)$/.exec(label || "");
+    return m ? `Sprint ${m[1]}` : String(label || "");
+  }
+  function controlStates(run, busy = {}) {
+    const active = !!run && ACTIVE.has(run.status);
+    const pausePending = !!run && (run.status === "paused" || !!run.pause_pending);
+    const hasCurrent = !!run && run.status === "running" && run.current_issue != null;
+    return {
+      pause: { disabled: !active || pausePending || !!busy.pause, pressed: pausePending },
+      skip: { disabled: !hasCurrent || !!busy.skip },
+      stop: { disabled: !active || !!busy.stop }
+    };
+  }
+  function overnightQueueLabel(q) {
+    if (!q || typeof q !== "object")
+      return "";
+    const c = Number(q.completed), t = Number(q.total);
+    if (!Number.isFinite(c) || !Number.isFinite(t) || t <= 0)
+      return "";
+    return `Overnight queue ${c}/${t}`;
+  }
+  function runHeaderHtml(run, opts = {}) {
+    const { busy = {}, error = "", stopping = false, queue = null } = opts;
+    const queueText = overnightQueueLabel(queue);
+    const c = deriveCounters(run);
+    const st = controlStates(run, busy);
+    const all = deriveSegments(run);
+    const segs = ["done", "failed", "running", "skipped", "queued"].map((state) => {
+      const items = all.filter((s) => (s.state in SEG_COLOR ? s.state : "queued") === state);
+      if (!items.length)
+        return "";
+      const w = items.length / all.length * 100;
+      return `<span class="run-hdr-group" data-state="${state}" data-width="${w.toFixed(2)}" style="display:flex;width:${w.toFixed(4)}%">` + items.map((s) => `<span class="run-hdr-seg" data-state="${_esc6(s.state)}" data-issue="${_esc6(s.issue)}" style="flex:1;background:${SEG_COLOR[state]}"></span>`).join("") + `</span>`;
+    }).join("");
+    const now = opts.now ?? Date.now();
+    const el = run ? elapsedSeconds(run, now) : null;
+    const rem = run && ACTIVE.has(run.status) ? remainingSeconds(run) : null;
+    const started = run ? clockTime(run.started_at) : "";
+    const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
+    const label = run ? _esc6(run.sprint_label || "") : "";
+    const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span><span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div></section>`;
+  }
+  var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
+  function _mount3() {
+    return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
+  }
+  function _paint3() {
+    const m = _mount3();
+    if (m)
+      m.innerHTML = runHeaderHtml(_s2.run, _s2);
+  }
+  async function _fetchRun(runId, f = globalThis.fetch) {
+    const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+    if (!r.ok)
+      throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+  async function runHeaderUpdate(live, f = globalThis.fetch) {
+    try {
+      const r = await f("/api/status");
+      _s2.queue = r && r.ok ? (await r.json()).overnight_queue || null : null;
+    } catch (_) {
+      _s2.queue = null;
+    }
+    const runId = live && live.dispatch && live.dispatch.run_id;
+    if (!runId) {
+      _s2.run = null;
+      _s2.runId = null;
+      _s2.stopping = false;
+      _paint3();
+      return;
+    }
+    _s2.runId = runId;
+    try {
+      _s2.run = await _fetchRun(runId, f);
+      if (!ACTIVE.has(_s2.run.status))
+        _s2.stopping = false;
+    } catch (_) {
+    }
+    _paint3();
+  }
+  async function runHeaderAction(action, f = globalThis.fetch) {
+    if (!_s2.runId || _s2.busy[action])
+      return;
+    const url = `/api/sprints/dispatch/${encodeURIComponent(_s2.runId)}/${action === "stop" ? "stop" : action}`;
+    _s2.busy[action] = true;
+    _s2.error = "";
+    _paint3();
+    try {
+      const r = await f(url, { method: "POST" });
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try {
+          const j = await r.json();
+          if (j && j.detail)
+            msg = String(j.detail);
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      if (action === "stop")
+        _s2.stopping = true;
+      _s2.run = await _fetchRun(_s2.runId, f).catch(() => _s2.run);
+    } catch (e) {
+      _s2.error = `Could not ${action}: ${e.message}`;
+    } finally {
+      _s2.busy[action] = false;
+      _paint3();
+    }
+  }
+  function runHeaderInit(doc = globalThis.document) {
+    if (!doc || doc.__runHeaderInit)
+      return;
+    doc.__runHeaderInit = true;
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest('[data-ref="run.header"] .run-hdr-btn');
+      if (b && !b.disabled)
+        runHeaderAction(b.dataset.action);
     });
     _paint3();
   }
@@ -9234,12 +9291,26 @@ ${log || ""}`;
     if (top !== null)
       body.scrollTop = top;
   }
-  function idleHtml(idle) {
+  var _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function fmtLastRun(iso, now = Date.now()) {
+    const t = Date.parse(iso || "");
+    if (!Number.isFinite(t))
+      return "";
+    const d = new Date(t), p2 = (n) => String(n).padStart(2, "0");
+    const days = Math.floor(Math.max(0, now - t) / 864e5);
+    const ago = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+    return `${d.getUTCDate()} ${_MON[d.getUTCMonth()]} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}, ${ago}`;
+  }
+  function idleHtml(idle, now = Date.now()) {
     const last = idle && idle.last_run;
     const next = idle && idle.next_sprint;
-    const lastHtml = last ? `<div data-ref="run.idle.last"><b>Last run</b> <span class="chip" data-status="${_esc7(last.status)}">${_esc7(last.status)}</span> <span class="mono">${_esc7(last.sprint_label || "")}</span> <span style="color:#71717A">${last.finished_at ? `finished ${_esc7(last.finished_at)}` : "not finished"}</span></div>` : `<div data-ref="run.idle.last" style="color:#71717A">No previous run</div>`;
-    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc7(next.label)}</span> <span style="color:#71717A">${_esc7(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc7(next.label)}">Run</button></div>` : `<div data-ref="run.idle.next" style="color:#71717A">No sprint is ready to run</div>`;
-    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">${lastHtml}${nextHtml}</section>`;
+    let lastHtml = "";
+    if (last) {
+      const when = fmtLastRun(last.finished_at, now);
+      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc7(last.status)}">${_esc7(last.status)}</span> <span class="mono">${_esc7(last.sprint_label || "")}</span> <span style="color:#71717A">${when ? `finished ${_esc7(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc7(last.sprint_label || "")}">View in History</a></div>`;
+    }
+    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc7(next.label)}</span> <span style="color:#71717A">${_esc7(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc7(next.label)}">Run</button></div>` : "";
+    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
   }
   var _s3 = { run: null, runId: null, target: null, key: "", timer: null, events: null, evSig: "" };
   var _el = (id) => typeof document !== "undefined" ? document.getElementById(id) : null;
@@ -9369,12 +9440,22 @@ ${log || ""}`;
       _idleSig = sig;
       m.innerHTML = idleHtml(idle);
     }
+    const dup = _el("smgmt-running-empty");
+    if (dup)
+      dup.style.display = "none";
   }
   function runLogEventsInit(doc = globalThis.document) {
     if (!doc || doc.__runLogEventsInit)
       return;
     doc.__runLogEventsInit = true;
     doc.addEventListener("click", (e) => {
+      const h = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-history');
+      if (h) {
+        e.preventDefault();
+        if (typeof globalThis.projNavTop === "function")
+          globalThis.projNavTop("history");
+        return;
+      }
       const b = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-run');
       if (b && !b.disabled && typeof globalThis.smgmtRunSprint === "function") {
         globalThis.smgmtRunSprint(b.dataset.label);
@@ -10121,7 +10202,7 @@ ${log || ""}`;
     COLUMNS: () => COLUMNS,
     EMPTY: () => EMPTY,
     fmtDuration: () => fmtDuration2,
-    fmtLastRun: () => fmtLastRun,
+    fmtLastRun: () => fmtLastRun2,
     fmtPct: () => fmtPct,
     legendText: () => legendText,
     loadProjects: () => loadProjects,
@@ -10172,7 +10253,7 @@ ${log || ""}`;
   function fmtPct(v) {
     return v == null || !Number.isFinite(Number(v)) ? EMPTY : Math.round(Number(v)) + "%";
   }
-  function fmtLastRun(ts) {
+  function fmtLastRun2(ts) {
     if (!ts)
       return EMPTY;
     const d = new Date(ts);
@@ -10248,7 +10329,7 @@ ${log || ""}`;
     return p.counts;
   }
   function lastRunText(p) {
-    const base = fmtLastRun(p.last_run);
+    const base = fmtLastRun2(p.last_run);
     const d = fmtDuration2(p.last_run_duration_sec);
     return d && base !== EMPTY ? base + ", " + d : base;
   }

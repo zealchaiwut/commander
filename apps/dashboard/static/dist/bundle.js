@@ -659,7 +659,9 @@
   __export(nav_exports, {
     MORE_TABS: () => MORE_TABS,
     TOP_TABS: () => TOP_TABS,
+    applyEnvChip: () => applyEnvChip,
     applyFailedBadge: () => applyFailedBadge,
+    envChipState: () => envChipState,
     failedBadgeState: () => failedBadgeState,
     failedTicketCount: () => failedTicketCount,
     histFilterChange: () => histFilterChange,
@@ -711,7 +713,40 @@
     return { text: n > 0 ? String(n) : "", hidden: n === 0 };
   }
   function liveState(connected) {
+    if (connected === null || connected === void 0)
+      return "pending";
     return connected ? "live" : "offline";
+  }
+  function envChipState(info) {
+    if (!info)
+      return null;
+    const env = String(info.env || info.environment || "").toLowerCase();
+    const parts = [];
+    if (env)
+      parts.push(env.toUpperCase());
+    if (info.port)
+      parts.push(":" + info.port);
+    const sha = String(info.sha || "").slice(0, 8);
+    const branch = info.branch && info.branch !== "unknown" ? info.branch : "";
+    if (sha && sha !== "unknown")
+      parts.push((branch ? branch + " " : "") + sha);
+    return { text: parts.join(" \xB7 "), env, banner: env !== "" && env !== "prd" };
+  }
+  function applyEnvChip(info) {
+    const st = envChipState(info);
+    const chip = document.getElementById("env-chip");
+    const banner = document.getElementById("env-banner");
+    if (!st || !st.text)
+      return;
+    if (chip) {
+      chip.textContent = st.text;
+      chip.setAttribute("data-env", st.env);
+      chip.hidden = false;
+    }
+    if (banner) {
+      banner.setAttribute("data-env", st.env);
+      banner.hidden = !st.banner;
+    }
   }
   function syncTopTabs() {
     const top = topTabFor(_activeTab, typeof _smgmtSubView === "string" ? _smgmtSubView : "board");
@@ -761,7 +796,16 @@
     el.classList.toggle("is-live", st === "live");
     const t = el.querySelector(".proj-live-text");
     if (t)
-      t.textContent = st === "live" ? "Live" : "Offline";
+      t.textContent = st === "live" ? "Live" : st === "offline" ? "Offline" : "";
+    el.hidden = st === "pending";
+    const skel = document.getElementById("proj-live-skel");
+    if (skel)
+      skel.hidden = st !== "pending";
+  }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("commander:env", (e) => applyEnvChip(e.detail));
+    if (globalThis.commanderEnvInfo)
+      applyEnvChip(globalThis.commanderEnvInfo);
   }
   var _failedFilterOn = false;
   function isFailedFilterOn() {

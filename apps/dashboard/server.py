@@ -396,4 +396,6 @@ from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa:
 app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 # ── Static files ──────────────────────────────────────────────────────────────
+from not_found_page import register as _register_404  # noqa: E402
+_register_404(app)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

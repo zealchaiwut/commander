@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Commander — Project</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.30.0/dist/tabler-icons.min.css">
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
   <script>
   (function() {
@@ -8500,6 +8500,25 @@
     .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
+    .proj-live[hidden], .env-chip[hidden] { display: none; }
+    .proj-skel { display: inline-block; height: 12px; border-radius: 6px; background: var(--surface-2, #e4e4e7); }
+    .proj-live-skel { width: 44px; margin-right: 6px; }
+    .env-chip { font: 600 11px var(--font-mono, monospace); padding: 2px 8px; border-radius: 9px;
+      background: #E4E4E7; color: #3F3F46; white-space: nowrap; }
+    .env-chip[data-env="uat"] { background: #FEF3C7; color: #92400E; }
+    .env-chip[data-env="dev"] { background: #DBEAFE; color: #1D4ED8; }
+    .env-banner { height: 3px; background: #D97706; }
+    .env-banner[data-env="dev"] { background: #3B82F6; }
+    .env-banner[hidden] { display: none; }
+    /* #2845: header wraps instead of running names under the refresh pill; tabs wrap/scroll, never clip. */
+    .proj-header-row { flex-wrap: wrap; }
+    .proj-header-title { flex-wrap: wrap; min-width: 160px; }
+    .proj-header-actions { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
+    .sub-tabs-row { flex-wrap: wrap; }
+    .sub-tabs { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+    .tab-pane table, .tab-pane .table-scroll { max-width: 100%; }
+    .tab-pane { overflow-x: auto; }
+    .stab:focus-visible, .btn-ghost:focus-visible, .btn-primary:focus-visible { outline: 2px solid var(--blue, #3b82f6); outline-offset: 2px; }
     .proj-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #a1a1aa; }
     .proj-live[data-state="live"] .proj-live-dot { background: #16a34a; }
     .smgmt-subview { display: none; }
@@ -9465,6 +9484,7 @@
   <div class="main-area" id="main-area">
 
     <div class="proj-sticky-chrome" id="proj-sticky-chrome">
+    <div class="env-banner" id="env-banner" data-ref="project.header.env-banner" hidden aria-hidden="true"></div>
     <!-- Project header -->
     <header class="proj-header" id="proj-header" data-ref="project.header">
       <div class="proj-header-row">
@@ -9476,6 +9496,7 @@
                   onchange="projMobileSwitch(this.value)"></select>
           <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
           <span class="proj-header-repo" id="proj-header-repo" data-ref="project.header.repo"></span>
+          <span class="env-chip" id="env-chip" data-ref="project.header.env-chip" hidden></span>
           <a class="proj-header-gh-link hidden" id="proj-header-gh-link"
              href="#" target="_blank" rel="noopener noreferrer"
              title="Open repository on GitHub" aria-label="Open repository on GitHub">
@@ -9509,12 +9530,17 @@
               <button class="smgmt-ar-menu-item smgmt-ar-turn-off" onclick="_smgmtArTurnOff()">Turn off</button>
             </div>
           </div>
-          <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="offline" role="status" aria-live="polite">
-            <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text">Offline</span>
+          <span class="proj-skel proj-live-skel" id="proj-live-skel" aria-hidden="true"></span>
+          <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
+            <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
           <button class="btn-primary" id="proj-new-ticket-btn" data-ref="project.header.new-ticket" type="button"
                   onclick="openNewTicket()" title="Draft one issue with the BA">
             <i class="ti ti-plus"></i> New ticket
+          </button>
+          <button class="btn-ghost" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
+                  onclick="openBulkCreate()" title="Draft many issues at once">
+            <i class="ti ti-stack-2"></i> Bulk create
           </button>
           <div class="proj-create-wrap" id="proj-create-wrap">
             <button class="btn-ghost" id="proj-create-btn" data-ref="project.header.menu-trigger" type="button"
@@ -9523,11 +9549,6 @@
               <i class="ti ti-dots"></i>
             </button>
             <div class="proj-create-menu hidden" id="proj-create-menu" data-ref="project.header.menu" role="menu">
-              <button class="proj-create-item" role="menuitem" type="button"
-                      onclick="closeCreateMenu();openBulkCreate()">
-                <i class="ti ti-stack-2"></i>
-                <span><strong>Bulk create</strong><small>Draft many issues at once</small></span>
-              </button>
               <button class="proj-create-item" role="menuitem" type="button"
                       onclick="closeCreateMenu();_smgmtArRefreshNow(event)">
                 <i class="ti ti-refresh"></i>
@@ -12932,7 +12953,6 @@ function _projConnectSse() {
   // Events pushed while the stream was down are lost; EventSource reconnects on
   // its own, so catch up with a refresh on the open that follows an error.
   let _wasDisconnected = false;
-  if (typeof setLiveState === 'function') setLiveState(false);
   es.onerror = () => { _wasDisconnected = true; if (typeof setLiveState === 'function') setLiveState(false); };
   es.onopen = () => {
     if (typeof setLiveState === 'function') setLiveState(true);

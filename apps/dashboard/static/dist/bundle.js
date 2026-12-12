@@ -5516,6 +5516,20 @@ ${listing}`
     const done = (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
     return { done, total: live.total_count || fallbackTotal || 0 };
   }
+  function planMenuHtml(label, display, canDelete) {
+    const l = _esc(label);
+    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
+    const item = (act, text, extra = "", cls = "") => `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
+    return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
+      aria-label="${_esc(display)} actions" data-menu-trigger="${l}">\u22EF</button>
+    <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
+      ${item("preflight", "Preflight")}
+      ${item("reconcile", "Reconcile")}
+      ${item("copy-dispatch", "Copy dispatch command")}
+      ${item("copy-overnight", "Copy overnight command")}
+      ${item("delete", "Delete draft", delDisabled, " plan-row-menu-item--danger")}
+    </div>`;
+  }
   function planSprintRowHtml(label, opts) {
     const { state, display, ticketCount, live, canDelete } = opts;
     const l = _esc(label);
@@ -5533,22 +5547,12 @@ ${listing}`
       primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
       onclick="event.stopPropagation();smgmtRunSprint('${l}')">\u25B6 Run</button>`;
     }
-    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
-    const item = (act, text, extra = "") => `<button type="button" role="menuitem" class="plan-row-menu-item" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
     return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
     ${chip}<b class="plan-row-name">${_esc(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
-    <button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
-      aria-label="${_esc(display)} actions" data-menu-trigger="${l}">\u22EF</button>
-    <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
-      ${item("preflight", "Preflight")}
-      ${item("reconcile", "Reconcile")}
-      ${item("copy-dispatch", "Copy dispatch command")}
-      ${item("copy-overnight", "Copy overnight command")}
-      ${item("delete", "Delete draft", delDisabled)}
-    </div>
+    ${planMenuHtml(label, display, canDelete)}
   </div>`;
   }
   var _openMenu = null;
@@ -5636,6 +5640,77 @@ ${listing}`
     });
   }
 
+  // apps/dashboard/static/src/sprint-board/plan-refresh.js
+  var PLAN_SCROLL_QUIET_MS = 1e4;
+  var _lastScrollAt = 0;
+  function planNoteScroll(now = Date.now()) {
+    _lastScrollAt = now;
+  }
+  function planLastScrollAt() {
+    return _lastScrollAt;
+  }
+  var _TEXT_TAGS = /* @__PURE__ */ new Set(["INPUT", "TEXTAREA", "SELECT"]);
+  function planIsEditing(el) {
+    if (!el)
+      return false;
+    if (_TEXT_TAGS.has(el.tagName))
+      return true;
+    return !!el.isContentEditable;
+  }
+  function planRefreshShouldSkip({ activeElement, lastScrollAt, now }) {
+    if (planIsEditing(activeElement))
+      return true;
+    return now - (lastScrollAt || 0) < PLAN_SCROLL_QUIET_MS && (lastScrollAt || 0) > 0;
+  }
+  function planRefreshInit(doc = globalThis.document) {
+    if (!doc || doc.__planRefreshInit)
+      return;
+    doc.__planRefreshInit = true;
+    doc.addEventListener("scroll", () => planNoteScroll(), { capture: true, passive: true });
+    doc.addEventListener("wheel", () => planNoteScroll(), { passive: true });
+    doc.addEventListener("touchmove", () => planNoteScroll(), { passive: true });
+  }
+  function _syncAttrs(from, to) {
+    for (const a of Array.from(from.attributes)) {
+      if (!to.hasAttribute(a.name))
+        from.removeAttribute(a.name);
+    }
+    for (const a of Array.from(to.attributes)) {
+      if (from.getAttribute(a.name) !== a.value)
+        from.setAttribute(a.name, a.value);
+    }
+  }
+  function planPatchChildren(oldParent, newParent) {
+    const olds = Array.from(oldParent.childNodes);
+    const news = Array.from(newParent.childNodes);
+    const n = Math.max(olds.length, news.length);
+    for (let i = 0; i < n; i++) {
+      const o = olds[i], w = news[i];
+      if (!w) {
+        oldParent.removeChild(o);
+        continue;
+      }
+      if (!o) {
+        oldParent.appendChild(w);
+        continue;
+      }
+      if (o.isEqualNode(w))
+        continue;
+      const sameShell = o.nodeType === 1 && w.nodeType === 1 && o.tagName === w.tagName && o.id === w.id && (o.id || o.className === w.className);
+      if (sameShell) {
+        _syncAttrs(o, w);
+        planPatchChildren(o, w);
+      } else {
+        oldParent.replaceChild(w, o);
+      }
+    }
+  }
+  function planPatchHtml(el, html) {
+    const tpl = el.ownerDocument.createElement("div");
+    tpl.innerHTML = html;
+    planPatchChildren(el, tpl);
+  }
+
   // apps/dashboard/static/src/sprint-board/plan-readiness.js
   var _store = /* @__PURE__ */ new Map();
   function planSetReadiness(label, rd) {
@@ -5675,8 +5750,23 @@ ${listing}`
     }
     return `${display} not ready: ${parts.join(", ")}`;
   }
+  var _SIZE_MIN = { S: 5, M: 15, L: 30, XL: 60 };
+  function planSizeLetter(size) {
+    const m = /^(?:size-)?(S|M|L|XL)$/i.exec(String(size || "").trim());
+    return m ? m[1].toUpperCase() : null;
+  }
+  function planSizeChipText(size, sizeMinutes) {
+    const letter = planSizeLetter(size);
+    if (!letter)
+      return "";
+    let mins = typeof sizeMinutes === "function" ? sizeMinutes(letter) : 0;
+    if (!mins)
+      mins = _SIZE_MIN[letter];
+    return `${letter}, ${mins}m`;
+  }
 
   // apps/dashboard/static/src/sprint-board/plan-not-ready.js
+  var PLAN_COLLAPSED_ROWS = 5;
   var _esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var DEFAULT_MINUTES = { S: 5, M: 15, L: 30, XL: 60 };
   function _fmtMin2(m) {
@@ -5757,27 +5847,30 @@ ${listing}`
       (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc2(i.text)}</span>` + (!i.ok && i.action ? `<button type="button" class="plan-row-btn plan-check-action" data-check-action="${_esc2(i.action.type)}" data-check="${_esc2(i.key)}">${_esc2(i.action.label)}</button>` : "") + `</div>`
     ).join("") + `</div>`;
   }
-  function _ticketRowHtml(t) {
+  function _ticketRowHtml(t, sizeMinutes) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
-    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size">${_esc2(t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc2(t.size)}">${_esc2(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
     return `<div class="plan-ticket-row" data-issue="${_esc2(t.number)}"><span class="mono plan-ticket-num">#${_esc2(t.number)}</span><span class="plan-ticket-title">${_esc2(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
-    const { display, pf, busy, error, budgetMinutes, sizeMinutes } = opts;
+    const { display, pf, busy, error, budgetMinutes, sizeMinutes, expanded } = opts;
     const l = _esc2(label);
     const items = planReadinessItems(pf, { budgetMinutes, sizeMinutes });
     const ready = !planIsNotReady(pf, { budgetMinutes, sizeMinutes });
     const rows = planTicketRows(pf);
+    const hidden = expanded ? 0 : Math.max(0, rows.length - PLAN_COLLAPSED_ROWS);
+    const shown = hidden ? rows.slice(0, PLAN_COLLAPSED_ROWS) : rows;
+    const more = hidden ? `<button type="button" class="plan-row-btn plan-show-more" data-action="show-more" data-label="${l}">Show ${hidden} more</button>` : expanded && rows.length > PLAN_COLLAPSED_ROWS ? `<button type="button" class="plan-row-btn plan-show-more" data-action="show-less" data-label="${l}">Show fewer</button>` : "";
     const chip = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
     const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
     const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
     const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc2(error)}</div>` : "";
     return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
-    <div class="plan-not-ready-head">${chip}<b class="plan-row-name">${_esc2(display)}</b>
+    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc2(display)}</b>
       <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc2(planEstimateText(pf.sprint_readiness))}` : ""}</span>
-      <span class="plan-row-spacer"></span>${fix}${run}</div>
+      <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true)}</div>
     ${err}${_checklistHtml(items)}
-    <div class="plan-ticket-rows">${rows.map(_ticketRowHtml).join("")}</div>
+    <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
   }
   async function _getPreflight(label, repo, fetchFn) {
@@ -5826,7 +5919,7 @@ ${listing}`
     const unit = document.getElementById(`smgmt-unit-${label}`);
     if (!st || !unit)
       return;
-    unit.innerHTML = planNotReadyHtml(label, { display, ...st, ..._capOpts() });
+    planPatchHtml(unit, planNotReadyHtml(label, { display, ...st, ..._capOpts() }));
   }
   async function planHydrateNotReady(label, display, repo, fetchFn = globalThis.fetch, onReadiness) {
     if (!label || !repo)
@@ -5867,6 +5960,18 @@ ${listing}`
       planFixReadiness({ label, repo, state: st, render: () => _renderInto(label, display) });
     });
     doc.addEventListener("click", (e) => {
+      const btn = e.target.closest && e.target.closest('[data-action="show-more"],[data-action="show-less"]');
+      if (!btn)
+        return;
+      const label = btn.dataset.label;
+      const st = _states.get(label);
+      if (!st)
+        return;
+      st.expanded = btn.dataset.action === "show-more";
+      const g = globalThis;
+      _renderInto(label, typeof g.sprintLabelDisplay === "function" ? g.sprintLabelDisplay(label) : label);
+    });
+    doc.addEventListener("click", (e) => {
       const btn = e.target.closest && e.target.closest("[data-check-action]");
       if (!btn)
         return;
@@ -5896,7 +6001,19 @@ ${listing}`
   // apps/dashboard/static/src/sprint-board/plan-backlog.js
   var _esc3 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
-  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "Needs AC", sit: "SIT" };
+  var PLAN_BACKLOG_CHIPS = [...PLAN_BACKLOG_FILTERS, "S", "M", "L", "XL", "unestimated"];
+  var FILTER_TEXT = {
+    all: "All",
+    ready: "Ready",
+    "needs-ac": "Needs AC",
+    sit: "SIT",
+    S: "S",
+    M: "M",
+    L: "L",
+    XL: "XL",
+    unestimated: "Unestimated"
+  };
+  var _milestone = (t) => t && t.milestone && t.milestone.title || "";
   var _labelNames = (t) => (t.labels || []).map((l) => typeof l === "string" ? l : l && l.name || "");
   function planTicketHasAc(t) {
     const body = (t && t.body || "").trim();
@@ -5913,12 +6030,18 @@ ${listing}`
     }
     return null;
   }
-  function planFilterTickets(tickets, search, filter) {
+  function planFilterTickets(tickets, search, filter, milestone = "") {
     const q = String(search || "").trim().toLowerCase().replace(/^#/, "");
     return (tickets || []).filter((t) => {
       if (q && !(String(t.title || "").toLowerCase().includes(q) || String(t.number).includes(q))) {
         return false;
       }
+      if (milestone && _milestone(t) !== milestone)
+        return false;
+      if (["S", "M", "L", "XL"].includes(filter))
+        return planTicketSize(t) === filter;
+      if (filter === "unestimated")
+        return !planTicketSize(t);
       if (filter === "ready")
         return planTicketHasAc(t);
       if (filter === "needs-ac")
@@ -5934,8 +6057,8 @@ ${listing}`
     const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
     return `<div class="plan-bl-row" draggable="true" data-issue="${_esc3(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc3(t.number)}</span> <span class="plan-bl-title">${_esc3(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
   }
-  function planBacklogListHtml(tickets, search, filter) {
-    const shown = planFilterTickets(tickets, search, filter);
+  function planBacklogListHtml(tickets, search, filter, milestone = "") {
+    const shown = planFilterTickets(tickets, search, filter, milestone);
     if (!shown.length) {
       const msg = (tickets || []).length ? "No tickets match your search." : "No backlog tickets.";
       return `<div class="plan-bl-empty" data-ref-role="empty">${msg}</div>`;
@@ -5943,8 +6066,11 @@ ${listing}`
     return shown.map(planBacklogRowHtml).join("");
   }
   function planBacklogPanelHtml(state) {
-    const chips = PLAN_BACKLOG_FILTERS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
-    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc3(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div></div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter)}</div></aside>`;
+    const chips = PLAN_BACKLOG_CHIPS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
+    const mss = [...new Set(state.tickets.map(_milestone).filter(Boolean))];
+    const msSel = mss.length ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` + mss.map((m) => `<option value="${_esc3(m)}"${state.milestone === m ? " selected" : ""}>${_esc3(m)}</option>`).join("") + `</select>` : "";
+    const item = (act, text) => `<button type="button" role="menuitem" class="plan-row-menu-item" data-bl-action="${act}">${text}</button>`;
+    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a><span class="plan-row-spacer"></span><button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" aria-label="Backlog actions" data-bl-menu-trigger>\u22EF</button><div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc3(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div><div class="plan-bl-foot"><a href="https://github.com/${_esc3(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">View all ${state.tickets.length} in Issues</a></div><div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div></aside>`;
   }
   function planDropTarget(unit, y) {
     if (!unit)
@@ -6009,7 +6135,7 @@ ${listing}`
     }
     return { ok: true };
   }
-  var _state = { tickets: [], search: "", filter: "all" };
+  var _state = { tickets: [], search: "", filter: "all", milestone: "", repo: "" };
   function _mount() {
     return typeof document !== "undefined" ? document.getElementById("plan-backlog-mount") : null;
   }
@@ -6019,10 +6145,13 @@ ${listing}`
       return;
     const list = m.querySelector('[data-role="list"]');
     if (list)
-      list.innerHTML = planBacklogListHtml(_state.tickets, _state.search, _state.filter);
+      planPatchHtml(list, planBacklogListHtml(_state.tickets, _state.search, _state.filter, _state.milestone));
     const count = m.querySelector('[data-role="count"]');
     if (count)
       count.textContent = String(_state.tickets.length);
+    const all = m.querySelector('[data-role="view-all"]');
+    if (all)
+      all.textContent = `View all ${_state.tickets.length} in Issues`;
     m.querySelectorAll("[data-filter]").forEach((b) => {
       const on = b.dataset.filter === _state.filter;
       b.classList.toggle("is-active", on);
@@ -6039,6 +6168,8 @@ ${listing}`
   }
   function planBacklogRender(tickets) {
     _state.tickets = tickets || [];
+    const g = globalThis;
+    _state.repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() || "" : "";
     const m = _mount();
     if (!m)
       return;
@@ -6065,6 +6196,39 @@ ${listing}`
     if (typeof g.loadSprintMgmt === "function")
       g.loadSprintMgmt(true);
   }
+  async function _estimateUnsized() {
+    const g = globalThis;
+    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+    const toast = typeof g._smgmtShowToast === "function" ? g._smgmtShowToast : () => {
+    };
+    const todo = _state.tickets.filter((t) => !planTicketSize(t));
+    if (!repo) {
+      toast("No repo configured \u2014 cannot estimate");
+      return;
+    }
+    if (!todo.length) {
+      toast("No unsized backlog tickets");
+      return;
+    }
+    let ok = 0;
+    for (const t of todo) {
+      try {
+        const r = await g.fetch(`/api/issues/${t.number}/estimate?repo=${encodeURIComponent(repo)}`, { method: "POST" });
+        if (r.ok)
+          ok++;
+      } catch (_) {
+      }
+    }
+    toast(`Estimated ${ok} of ${todo.length} ticket${todo.length === 1 ? "" : "s"}`);
+    if (ok && typeof g.loadSprintMgmt === "function")
+      g.loadSprintMgmt(true);
+  }
+  function _closeBlMenu(doc) {
+    doc.querySelectorAll(".plan-bl-menu").forEach((m) => {
+      m.hidden = true;
+    });
+    doc.querySelectorAll("[data-bl-menu-trigger]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  }
   function planBacklogInit(doc = globalThis.document) {
     if (!doc || doc.__planBacklogInit)
       return;
@@ -6075,7 +6239,38 @@ ${listing}`
       _state.search = e.target.value;
       _refreshList();
     });
+    doc.addEventListener("change", (e) => {
+      if (!(e.target.closest && e.target.closest(".plan-bl-ms")))
+        return;
+      _state.milestone = e.target.value;
+      _refreshList();
+    });
     doc.addEventListener("click", (e) => {
+      const g = globalThis;
+      const trig = e.target.closest && e.target.closest("[data-bl-menu-trigger]");
+      if (trig) {
+        const menu = trig.parentElement.querySelector(".plan-bl-menu");
+        const open = menu.hidden;
+        _closeBlMenu(doc);
+        menu.hidden = !open;
+        trig.setAttribute("aria-expanded", String(open));
+        return;
+      }
+      const act = e.target.closest && e.target.closest("[data-bl-action]");
+      if (act) {
+        e.preventDefault();
+        _closeBlMenu(doc);
+        const a = act.dataset.blAction;
+        if (a === "estimate")
+          _estimateUnsized();
+        else if (a === "cleanup" && typeof g._blCleanupBacklog === "function")
+          g._blCleanupBacklog(null);
+        else if (a === "suggest" && typeof g.smgmtPlanNextSprint === "function")
+          g.smgmtPlanNextSprint();
+        return;
+      }
+      if (!(e.target.closest && e.target.closest(".plan-bl-menu")))
+        _closeBlMenu(doc);
       const b = e.target.closest && e.target.closest(".plan-bl-chip[data-filter]");
       if (!b)
         return;
@@ -6614,7 +6809,7 @@ ${listing}`
       cards += draftLabels.map(_buildCard).join("");
       cards += `</div>`;
     }
-    listEl.innerHTML = cards || '<div class="loading-msg">No sprints found.</div>';
+    planPatchHtml(listEl, cards || '<div class="loading-msg">No sprints found.</div>');
     for (const l of orderedLabels) {
       if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
         planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo(), void 0, () => {
@@ -8428,6 +8623,9 @@ ${listing}`
   globalThis._smgmtEstVsActualSectionHtml = _smgmtEstVsActualSectionHtml;
   globalThis._smgmtToggleEstVsActual = _smgmtToggleEstVsActual;
   globalThis._smgmtLoadEstVsActual = _smgmtLoadEstVsActual2;
+  globalThis.planRefreshShouldSkip = planRefreshShouldSkip;
+  globalThis.planLastScrollAt = planLastScrollAt;
+  planRefreshInit();
 
   // apps/dashboard/static/src/sprint-board/failure-drawer.js
   var _esc4 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

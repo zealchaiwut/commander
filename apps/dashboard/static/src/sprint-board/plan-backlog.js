@@ -7,12 +7,23 @@
  * Selector: plan.backlog-panel. Desktop only, vanilla JS.
  */
 
+import { planPatchHtml } from "./plan-refresh.js";
+
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
-const FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "Needs AC", sit: "SIT" };
+/** The single merged chip set: the original four plus size and unestimated (#2844). */
+export const PLAN_BACKLOG_CHIPS = [...PLAN_BACKLOG_FILTERS, "S", "M", "L", "XL", "unestimated"];
+const FILTER_TEXT = {
+  all: "All", ready: "Ready", "needs-ac": "Needs AC", sit: "SIT",
+  S: "S", M: "M", L: "L", XL: "XL", unestimated: "Unestimated",
+};
+
+export const PLAN_BACKLOG_ROWS = 15;
+
+const _milestone = (t) => (t && t.milestone && t.milestone.title) || "";
 
 const _labelNames = (t) =>
   (t.labels || []).map((l) => (typeof l === "string" ? l : (l && l.name) || ""));
@@ -37,12 +48,15 @@ export function planTicketSize(t) {
 }
 
 /** Search (title / number, case-insensitive) combined with exactly one chip filter. */
-export function planFilterTickets(tickets, search, filter) {
+export function planFilterTickets(tickets, search, filter, milestone = "") {
   const q = String(search || "").trim().toLowerCase().replace(/^#/, "");
   return (tickets || []).filter((t) => {
     if (q && !(String(t.title || "").toLowerCase().includes(q) || String(t.number).includes(q))) {
       return false;
     }
+    if (milestone && _milestone(t) !== milestone) return false;
+    if (["S", "M", "L", "XL"].includes(filter)) return planTicketSize(t) === filter;
+    if (filter === "unestimated") return !planTicketSize(t);
     if (filter === "ready") return planTicketHasAc(t);
     if (filter === "needs-ac") return !planTicketHasAc(t);
     if (filter === "sit") return planTicketIsSit(t);
@@ -65,8 +79,8 @@ export function planBacklogRowHtml(t) {
     `<div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
 }
 
-export function planBacklogListHtml(tickets, search, filter) {
-  const shown = planFilterTickets(tickets, search, filter);
+export function planBacklogListHtml(tickets, search, filter, milestone = "") {
+  const shown = planFilterTickets(tickets, search, filter, milestone);
   if (!shown.length) {
     const msg = (tickets || []).length ? "No tickets match your search." : "No backlog tickets.";
     return `<div class="plan-bl-empty" data-ref-role="empty">${msg}</div>`;
@@ -75,16 +89,31 @@ export function planBacklogListHtml(tickets, search, filter) {
 }
 
 export function planBacklogPanelHtml(state) {
-  const chips = PLAN_BACKLOG_FILTERS.map((f) =>
+  const chips = PLAN_BACKLOG_CHIPS.map((f) =>
     `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" ` +
     `data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
+  const mss = [...new Set(state.tickets.map(_milestone).filter(Boolean))];
+  const msSel = mss.length
+    ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` +
+      mss.map((m) => `<option value="${_esc(m)}"${state.milestone === m ? " selected" : ""}>${_esc(m)}</option>`).join("") +
+      `</select>` : "";
+  const item = (act, text) =>
+    `<button type="button" role="menuitem" class="plan-row-menu-item" data-bl-action="${act}">${text}</button>`;
   return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel">` +
-    `<div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span></div>` +
+    `<div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span>` +
+    `<a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a>` +
+    `<span class="plan-row-spacer"></span>` +
+    `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" ` +
+    `aria-label="Backlog actions" data-bl-menu-trigger>⋯</button>` +
+    `<div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div>` +
     `<div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog…" ` +
     `aria-label="Search backlog" value="${_esc(state.search)}">` +
-    `<div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div></div>` +
+    `<div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div>` +
     `<div class="plan-bl-error" role="alert" data-role="error" hidden></div>` +
-    `<div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter)}</div>` +
+    `<div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div>` +
+    `<div class="plan-bl-foot"><a href="https://github.com/${_esc(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">` +
+    `View all ${state.tickets.length} in Issues</a></div>` +
+    `<div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div>` +
     `</aside>`;
 }
 
@@ -148,7 +177,7 @@ export async function planDropTicket({ issue, label, index, existing, repo, fetc
   return { ok: true };
 }
 
-const _state = { tickets: [], search: "", filter: "all" };
+const _state = { tickets: [], search: "", filter: "all", milestone: "", repo: "" };
 
 function _mount() {
   return typeof document !== "undefined" ? document.getElementById("plan-backlog-mount") : null;
@@ -158,9 +187,11 @@ function _refreshList() {
   const m = _mount();
   if (!m) return;
   const list = m.querySelector('[data-role="list"]');
-  if (list) list.innerHTML = planBacklogListHtml(_state.tickets, _state.search, _state.filter);
+  if (list) planPatchHtml(list, planBacklogListHtml(_state.tickets, _state.search, _state.filter, _state.milestone));
   const count = m.querySelector('[data-role="count"]');
   if (count) count.textContent = String(_state.tickets.length);
+  const all = m.querySelector('[data-role="view-all"]');
+  if (all) all.textContent = `View all ${_state.tickets.length} in Issues`;
   m.querySelectorAll("[data-filter]").forEach((b) => {
     const on = b.dataset.filter === _state.filter;
     b.classList.toggle("is-active", on);
@@ -179,6 +210,8 @@ function _showError(msg) {
 /** Called by the board renderer with the unassigned (backlog) tickets. */
 export function planBacklogRender(tickets) {
   _state.tickets = tickets || [];
+  const g = globalThis;
+  _state.repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() || "" : "";
   const m = _mount();
   if (!m) return;
   if (!m.querySelector('[data-ref="plan.backlog-panel"]')) {
@@ -201,6 +234,29 @@ async function _handleDrop(issue, unit, y) {
   if (typeof g.loadSprintMgmt === "function") g.loadSprintMgmt(true);
 }
 
+async function _estimateUnsized() {
+  const g = globalThis;
+  const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
+  const toast = typeof g._smgmtShowToast === "function" ? g._smgmtShowToast : () => {};
+  const todo = _state.tickets.filter((t) => !planTicketSize(t));
+  if (!repo) { toast("No repo configured — cannot estimate"); return; }
+  if (!todo.length) { toast("No unsized backlog tickets"); return; }
+  let ok = 0;
+  for (const t of todo) {
+    try {
+      const r = await g.fetch(`/api/issues/${t.number}/estimate?repo=${encodeURIComponent(repo)}`, { method: "POST" });
+      if (r.ok) ok++;
+    } catch (_) { /* counted as failed */ }
+  }
+  toast(`Estimated ${ok} of ${todo.length} ticket${todo.length === 1 ? "" : "s"}`);
+  if (ok && typeof g.loadSprintMgmt === "function") g.loadSprintMgmt(true);
+}
+
+function _closeBlMenu(doc) {
+  doc.querySelectorAll(".plan-bl-menu").forEach((m) => { m.hidden = true; });
+  doc.querySelectorAll("[data-bl-menu-trigger]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+}
+
 /** Install delegated handlers once. */
 export function planBacklogInit(doc = globalThis.document) {
   if (!doc || doc.__planBacklogInit) return;
@@ -210,7 +266,33 @@ export function planBacklogInit(doc = globalThis.document) {
     _state.search = e.target.value;
     _refreshList();
   });
+  doc.addEventListener("change", (e) => {
+    if (!(e.target.closest && e.target.closest(".plan-bl-ms"))) return;
+    _state.milestone = e.target.value;
+    _refreshList();
+  });
   doc.addEventListener("click", (e) => {
+    const g = globalThis;
+    const trig = e.target.closest && e.target.closest("[data-bl-menu-trigger]");
+    if (trig) {
+      const menu = trig.parentElement.querySelector(".plan-bl-menu");
+      const open = menu.hidden;
+      _closeBlMenu(doc);
+      menu.hidden = !open;
+      trig.setAttribute("aria-expanded", String(open));
+      return;
+    }
+    const act = e.target.closest && e.target.closest("[data-bl-action]");
+    if (act) {
+      e.preventDefault();
+      _closeBlMenu(doc);
+      const a = act.dataset.blAction;
+      if (a === "estimate") _estimateUnsized();
+      else if (a === "cleanup" && typeof g._blCleanupBacklog === "function") g._blCleanupBacklog(null);
+      else if (a === "suggest" && typeof g.smgmtPlanNextSprint === "function") g.smgmtPlanNextSprint();
+      return;
+    }
+    if (!(e.target.closest && e.target.closest(".plan-bl-menu"))) _closeBlMenu(doc);
     const b = e.target.closest && e.target.closest(".plan-bl-chip[data-filter]");
     if (!b) return;
     _state.filter = b.dataset.filter;

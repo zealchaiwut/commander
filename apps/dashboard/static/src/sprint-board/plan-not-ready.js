@@ -6,7 +6,11 @@
  * preflight response. Selectors: plan.sprint-not-ready, plan.readiness-checklist.
  */
 
-import { planSetReadiness, planEstimateText } from "./plan-readiness.js";
+import { planMenuHtml } from "./plan-rows.js";
+import { planPatchHtml } from "./plan-refresh.js";
+import { planSetReadiness, planEstimateText, planSizeChipText } from "./plan-readiness.js";
+
+export const PLAN_COLLAPSED_ROWS = 5;
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -90,12 +94,12 @@ function _checklistHtml(items) {
     ).join("") + `</div>`;
 }
 
-function _ticketRowHtml(t) {
+function _ticketRowHtml(t, sizeMinutes) {
   const ac = t.hasAc
     ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC ✓</span>'
     : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
   const size = t.size
-    ? `<span class="plan-chip plan-chip--size" data-chip="size">${_esc(t.size)}</span>`
+    ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc(t.size)}">${_esc(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>`
     : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
   return `<div class="plan-ticket-row" data-issue="${_esc(t.number)}"><span class="mono plan-ticket-num">#${_esc(t.number)}</span>` +
     `<span class="plan-ticket-title">${_esc(t.title)}</span>${ac}${size}</div>`;
@@ -107,11 +111,17 @@ function _ticketRowHtml(t) {
  * Fix readiness is no longer primary.
  */
 export function planNotReadyHtml(label, opts) {
-  const { display, pf, busy, error, budgetMinutes, sizeMinutes } = opts;
+  const { display, pf, busy, error, budgetMinutes, sizeMinutes, expanded } = opts;
   const l = _esc(label);
   const items = planReadinessItems(pf, { budgetMinutes, sizeMinutes });
   const ready = !planIsNotReady(pf, { budgetMinutes, sizeMinutes });
   const rows = planTicketRows(pf);
+  const hidden = expanded ? 0 : Math.max(0, rows.length - PLAN_COLLAPSED_ROWS);
+  const shown = hidden ? rows.slice(0, PLAN_COLLAPSED_ROWS) : rows;
+  const more = hidden
+    ? `<button type="button" class="plan-row-btn plan-show-more" data-action="show-more" data-label="${l}">Show ${hidden} more</button>`
+    : (expanded && rows.length > PLAN_COLLAPSED_ROWS
+      ? `<button type="button" class="plan-row-btn plan-show-more" data-action="show-less" data-label="${l}">Show fewer</button>` : "");
   const chip = ready
     ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>'
     : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
@@ -122,11 +132,11 @@ export function planNotReadyHtml(label, opts) {
   const err = error
     ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc(error)}</div>` : "";
   return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
-    <div class="plan-not-ready-head">${chip}<b class="plan-row-name">${_esc(display)}</b>
+    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc(display)}</b>
       <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` · ${_esc(planEstimateText(pf.sprint_readiness))}` : ""}</span>
-      <span class="plan-row-spacer"></span>${fix}${run}</div>
+      <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true)}</div>
     ${err}${_checklistHtml(items)}
-    <div class="plan-ticket-rows">${rows.map(_ticketRowHtml).join("")}</div>
+    <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
 }
 
@@ -178,7 +188,7 @@ function _renderInto(label, display) {
   const st = _states.get(label);
   const unit = document.getElementById(`smgmt-unit-${label}`);
   if (!st || !unit) return;
-  unit.innerHTML = planNotReadyHtml(label, { display, ...st, ..._capOpts() });
+  planPatchHtml(unit, planNotReadyHtml(label, { display, ...st, ..._capOpts() }));
 }
 
 /**
@@ -218,6 +228,16 @@ export function planNotReadyInit(doc = globalThis.document) {
     const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
     const display = typeof g.sprintLabelDisplay === "function" ? g.sprintLabelDisplay(label) : label;
     planFixReadiness({ label, repo, state: st, render: () => _renderInto(label, display) });
+  });
+  doc.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest('[data-action="show-more"],[data-action="show-less"]');
+    if (!btn) return;
+    const label = btn.dataset.label;
+    const st = _states.get(label);
+    if (!st) return;
+    st.expanded = btn.dataset.action === "show-more";
+    const g = globalThis;
+    _renderInto(label, typeof g.sprintLabelDisplay === "function" ? g.sprintLabelDisplay(label) : label);
   });
   doc.addEventListener("click", (e) => {
     const btn = e.target.closest && e.target.closest("[data-check-action]");

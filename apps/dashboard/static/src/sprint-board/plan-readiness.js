@@ -44,3 +44,20 @@ export function planReadinessSentence(display, rd) {
   }
   return `${display} not ready: ${parts.join(", ")}`;
 }
+
+const _SIZE_MIN = { S: 5, M: 15, L: 30, XL: 60 };
+
+/** "size-L" / "l" -> "L"; null when not a size. */
+export function planSizeLetter(size) {
+  const m = /^(?:size-)?(S|M|L|XL)$/i.exec(String(size || "").trim());
+  return m ? m[1].toUpperCase() : null;
+}
+
+/** Size chip text with minutes, e.g. "L, 30m". `sizeMinutes(letter)` is optional. */
+export function planSizeChipText(size, sizeMinutes) {
+  const letter = planSizeLetter(size);
+  if (!letter) return "";
+  let mins = typeof sizeMinutes === "function" ? sizeMinutes(letter) : 0;
+  if (!mins) mins = _SIZE_MIN[letter];
+  return `${letter}, ${mins}m`;
+}

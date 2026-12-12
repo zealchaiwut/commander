@@ -48,6 +48,18 @@ def load_projects() -> list[dict]:
         try:
             repos = [github_client.repo()]
         except ValueError:
+            if github_client.local_only.get():
+                # Pure-local request: use repos the mirror has synced; never write the file.
+                try:
+                    with db.get_conn() as conn:
+                        db._create_sync_state_table(conn)
+                        rows = conn.execute(
+                            "SELECT key FROM sync_state WHERE key LIKE 'issues:%'").fetchall()
+                    return [{"repo": r["key"][7:], "name": r["key"][7:].split("/")[-1].replace("-", " ").title(),
+                             "icon": "ti-folder", "color": _CYCLE[i % len(_CYCLE)], "active_sprints": {}}
+                            for i, r in enumerate(rows) if r["key"][7:]]
+                except Exception:
+                    return []
             return []
 
     projects = []

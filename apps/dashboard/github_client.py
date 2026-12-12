@@ -64,6 +64,17 @@ def _refuse_if_sprint_running(action: str) -> None:
 
 # ── repo resolution ───────────────────────────────────────────────────────────
 
+import contextvars as _cv  # noqa: E402
+
+# Set by the pure-local polled endpoints (#2850): repo() must not shell out to git.
+local_only: _cv.ContextVar[bool] = _cv.ContextVar("github_local_only", default=False)
+
+
+async def require_local_only() -> None:
+    """FastAPI dependency: forbid the git remote lookup for this request (#2850)."""
+    local_only.set(True)
+
+
 def repo() -> str:
     env_repo = os.environ.get("GITHUB_REPO", "").strip()
     if env_repo:
@@ -71,6 +82,8 @@ def repo() -> str:
     global _detected_repo
     if _detected_repo:
         return _detected_repo
+    if local_only.get():
+        raise ValueError("repo detection via git is disabled for pure-local endpoints")
     try:
         r = _timed_run(
             subprocess.run,

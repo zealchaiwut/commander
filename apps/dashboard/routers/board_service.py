@@ -695,16 +695,28 @@ def assemble_board(project: str) -> dict[str, Any]:
     # Open tickets and live runs are read once and shared across labels.
     from services.sprint_manager import sprint_state as _resolver  # noqa: PLC0415
     live_runs = _resolver.running_sprints(project)
+    # Cache-only: the board never adds a gh call for merge state (#2853).
+    try:
+        merged_branches = github_client.peek_merged_sprint_branches(project)
+    except Exception:
+        merged_branches = set()
     resolved: dict[str, dict] = {}
     sprint_lifecycle: dict[str, str] = {}
-    for label in all_sprint_labels:
+    for label in list(all_sprint_labels):
         row = lifecycle_by_label.get(label) or {}
         res = _resolver.resolve_sprint_state(
             label, project, open_issues=all_issues, live=live_runs,
-            lifecycle=row.get("state"))
+            lifecycle=row.get("state"), merged_branches=merged_branches,
+            row=row or None)
         resolved[label] = res
         lc = db.canonical_lifecycle(row.get("state"))
+        if res["state"] == "completed":
+            lc = "completed"  # shown in History only (#2853)
         sprint_lifecycle[label] = "running" if res["running"] else lc
+        if res["purge"]:
+            lifecycle_by_label.pop(label, None)
+            all_sprint_labels.discard(label)
+        _resolver.apply_sprint_state(res, project)
 
     # 6. Issues grouped by sprint label; unassigned = backlog
     issues_by_sprint: dict[str, list[dict]] = {}

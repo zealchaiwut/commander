@@ -10,7 +10,7 @@ test("hash/route to top-level tab mapping", () => {
   assert.equal(nav.topTabFor("sprint-mgmt", "board"), "plan");
   assert.equal(nav.topTabFor("sprint-mgmt", "running"), "run");
   assert.equal(nav.topTabFor("sprint-mgmt", "history"), "history");
-  for (const t of ["tickets", "brain", "deploy", "settings"]) assert.equal(nav.topTabFor(t), "more");
+  for (const t of ["tickets", "deploy", "settings"]) assert.equal(nav.topTabFor(t), "more");
   assert.equal(nav.topTabFor("global-settings"), null);
 });
 

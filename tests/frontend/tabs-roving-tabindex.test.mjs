@@ -96,7 +96,6 @@ test("AC2: deploy active → manage trigger gets 0, others get -1", () => {
 const ALL_TABS = [
   "sprint-mgmt",
   "tickets",
-  "brain",
   "settings",
   "deploy",
   "bulk-create",

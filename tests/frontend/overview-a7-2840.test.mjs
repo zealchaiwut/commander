@@ -57,16 +57,15 @@ test("ac5 no request for project not in registry", async () => {
   assert.ok(!urls.some((u) => u.includes("ghost")), urls.join());
 });
 
-test("ac6 environments lists only drift/problem rows with expander for rest", async () => {
+test("ac6 environments lists prd then uat, both visible, no expander (updated #2861)", async () => {
   const host = { innerHTML: "", style: {} };
   await loadEnvironments({ querySelector: () => host }, async (u) => {
-    if (u === "/api/deploy/overview") return { registered: ["a"], environments: [card("a", "prd"), card("a", "uat", { commits_behind: 45 })] };
+    if (u === "/api/deploy/overview") return { registered: ["a"], environments: [card("a", "uat", { commits_behind: 45 }), card("a", "prd")] };
     return { state: "running" };
   });
   const html = host.innerHTML;
-  const [before, after] = html.split("<details");
-  assert.match(before, /data-env="uat"/);
-  assert.ok(!before.includes('data-env="prd"'));
-  assert.match(after, /data-env="prd"/);
-  assert.match(html, /1 more environment/);
+  assert.ok(!html.includes("<details"));
+  assert.ok(html.indexOf('data-env="prd"') >= 0);
+  assert.ok(html.indexOf('data-env="prd"') < html.indexOf('data-env="uat"'));
+  assert.doesNotMatch(html, /more environment/);
 });

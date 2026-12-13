@@ -4,7 +4,7 @@
   <!-- impeccable-disable layout-transition, cramped-padding, tiny-text, all-caps-body, single-font, skipped-heading, ai-color-palette, dark-glow, em-dash-overuse -- pre-existing violations, scoped per-file (issue #1205) -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Commander — Project</title>
+  <title>Commander: Project</title>
   <!-- Theme bootstrap: must precede every stylesheet/module script (#2855). -->
   <script>
   (function() {
@@ -24,6 +24,8 @@
   <style>
     /* ── Variables ── */
     :root {
+      --z-overlay: 500; --z-overlay-2: 600; --z-menu: 700; --z-dialog: 800; --z-dialog-top: 900;
+      --z-sticky-top: 1000; --z-blocker: 9000; --z-system: 9999; /* page-local layers above tokens.css --z-tooltip */
       --sidebar-width: 220px; /* page-specific; all other tokens come from tokens.css */
     }
 
@@ -35,7 +37,7 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
       font-size: 14px;
       /* Fixed-height non-scrolling shell so .main-area is the real scroll
-         container — that's what the sticky project chrome (top nav stays put, the
+         container: that's what the sticky project chrome (top nav stays put, the
          project header + sub-tabs pin below it) and the main-area scroll-shadow
          rely on. With min-height the page scrolled on <body>, making .main-area's
          scrollport move and the sticky chrome scroll away. Mobile reverts to body
@@ -96,7 +98,7 @@
     .btn-icon:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
     /* ── Sprint status pill (sits at the tab-strip level) ── */
-    .snav-wrap { display: none !important; } /* sprint nav pill retired — header auto-refresh + board sub-nav suffice */
+    .snav-wrap { display: none !important; } /* sprint nav pill retired: header auto-refresh + board sub-nav suffice */
     .snav-pill {
       display: inline-flex; align-items: center; gap: 6px;
       height: 32px; padding: 0 10px; border-radius: 16px;
@@ -117,7 +119,7 @@
     .snav-rework     { color: #ef4444; font-weight: 600; }
     .snav-caret { font-size: 12px; color: var(--text-muted); }
     .snav-panel {
-      position: absolute; right: 0; top: 38px; z-index: 60;
+      position: absolute; right: 0; top: 38px; z-index: var(--z-panel);
       width: 380px; max-height: 70vh; overflow-y: auto;
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.18);
@@ -213,7 +215,7 @@
       box-shadow: 0 8px 24px rgba(0,0,0,.12);
       max-height: 400px;
       overflow-y: auto;
-      z-index: 100;
+      z-index: var(--z-modal);
       display: none;
     }
     .global-search-dropdown.open { display: block; }
@@ -420,7 +422,7 @@
     .proj-sticky-chrome {
       position: sticky;
       top: 0;
-      z-index: 20;
+      z-index: var(--z-nav);
       flex-shrink: 0;
       background: var(--surface);
     }
@@ -432,7 +434,6 @@
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       padding: var(--space-4) var(--space-8) 0;
-      transition: padding .15s;
     }
     /* ── Condensed header state on scroll (AC6/#1054) ── */
     .proj-header--condensed {
@@ -440,9 +441,6 @@
     }
     .proj-header--condensed .proj-header-row {
       padding-bottom: var(--space-2);
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .proj-header { transition: none; }
     }
     .proj-header-row {
       display: flex; align-items: center; gap: var(--space-3);
@@ -521,7 +519,7 @@
     /* "+ Create" dropdown (New ticket / Bulk create) */
     .proj-create-wrap { position: relative; display: inline-block; }
     .proj-create-menu {
-      position: absolute; right: 0; top: calc(100% + 6px); z-index: 300;
+      position: absolute; right: 0; top: calc(100% + 6px); z-index: var(--z-toast);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 9px; box-shadow: 0 6px 22px rgba(0,0,0,.18);
       min-width: 220px; padding: 5px; overflow: hidden;
@@ -607,7 +605,7 @@
     .stab-dropdown .stab:hover:not(.active):not(.disabled) { background: var(--surface-2); color: var(--text); border-bottom: none; }
     /* Desktop: surface Logs / Deploy / Analytics as flat top-level tabs and hide
        the Manage dropdown; the dropdown stays only on narrow/mobile screens. */
-    @media (min-width: 768px) {
+    @media (min-width: 901px) {
       #stab-group-more > .stab-trigger { display: none; }
       #stab-group-more > .stab-dropdown {
         display: flex !important; position: static; flex-direction: row;
@@ -679,7 +677,7 @@
       grid-template-columns: repeat(2, 1fr);
       gap: 20px;
     }
-    @media (max-width: 780px) { .status-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .status-grid { grid-template-columns: 1fr; } }
     .status-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -770,7 +768,7 @@
     .status-inflight-arrow { color: var(--text-muted); font-size: 13px; flex-shrink: 0; }
     .status-none-msg { font-size: 13px; color: var(--text-sub); font-style: italic; padding: 4px 0; }
     .status-card--wide { grid-column: span 2; }
-    @media (max-width: 780px) { .status-card--wide { grid-column: span 1; } }
+    @media (max-width: 900px) { .status-card--wide { grid-column: span 1; } }
     .status-tokens-table { width: 100%; border-collapse: collapse; font-size: 12px; }
     .status-tokens-table th {
       text-align: left; padding: 4px 8px 6px 0; font-size: 12px;
@@ -864,12 +862,13 @@
       transition: background .15s;
     }
     .ps-toggle::after {
-      content: ''; position: absolute; top: 2px; left: 18px;
+      content: ''; position: absolute; top: 2px; left: 2px; transform: translateX(16px);
       width: 18px; height: 18px; background: #fff;
-      border-radius: 50%; transition: left .15s;
+      border-radius: 50%; transition: transform .15s;
     }
     .ps-toggle[aria-checked="false"] { background: var(--border); }
-    .ps-toggle[aria-checked="false"]::after { left: 2px; }
+    .ps-toggle[aria-checked="false"]::after { transform: translateX(0); }
+    @media (prefers-reduced-motion: reduce) { .ps-toggle::after { transition: none; } }
     /* Project identity pickers (issue #774) */
     .ps-identity-control { flex-direction: column; align-items: flex-start; gap: 14px; }
     .ps-identity-preview { display: flex; align-items: center; gap: 10px; }
@@ -963,7 +962,7 @@
     }
     .ps-icon-btn:hover { background: var(--surface-hover); color: var(--text); }
     .ps-icon-btn:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-bg); }
-    @media (max-width: 640px) {
+    @media (max-width: 600px) {
       .proj-settings-wrap { gap: 12px; }
       .ps-est-table th:nth-child(3), .ps-est-table td:nth-child(3) { display: none; }
       .ps-row { flex-wrap: wrap; }
@@ -1140,7 +1139,7 @@
     .deploy-spin { display: inline-block; animation: deploy-reconnect-spin .9s linear infinite; }
     /* Self-restart reconnect overlay (AC10/AC11) */
     .deploy-reconnect-overlay {
-      position: fixed; inset: 0; z-index: 9999;
+      position: fixed; inset: 0; z-index: var(--z-system);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
       background: color-mix(in srgb, var(--surface) 92%, transparent);
       backdrop-filter: blur(4px); color: var(--text); text-align: center; padding: 24px;
@@ -1211,7 +1210,7 @@
     /* Confirmation dialog */
     .ps-scaffold-overlay {
       display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4);
-      z-index: 900; align-items: center; justify-content: center;
+      z-index: var(--z-dialog-top); align-items: center; justify-content: center;
     }
     .ps-scaffold-overlay.open { display: flex; }
     .ps-scaffold-dialog {
@@ -1239,12 +1238,12 @@
     /* ── Folder browser modal (issue #643) ── */
     .ps-modal-overlay {
       position: fixed; inset: 0; background: rgba(17,24,39,.45);
-      display: none; align-items: center; justify-content: center; z-index: 500;
+      display: none; align-items: center; justify-content: center; z-index: var(--z-overlay);
     }
     /* ── Backlog triage checklist modal ── */
     .bl-triage-overlay {
       position: fixed; inset: 0; background: rgba(17,24,39,.45);
-      display: flex; align-items: center; justify-content: center; z-index: 600;
+      display: flex; align-items: center; justify-content: center; z-index: var(--z-overlay-2);
     }
     .bl-triage-card {
       width: min(720px, 92vw); max-height: 84vh; display: flex; flex-direction: column;
@@ -1418,7 +1417,7 @@
     .ticket-row-menu-wrap { position: relative; flex-shrink: 0; margin-left: 8px; }
     .ticket-menu-btn { width: 28px; height: 28px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text-muted); }
     .ticket-menu-btn:hover, .ticket-menu-btn[aria-expanded="true"] { background: var(--surface-2); border-color: var(--border); color: var(--text); }
-    .ticket-row-menu { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 130px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow-card); }
+    .ticket-row-menu { position: absolute; right: 0; top: 100%; z-index: var(--z-nav); min-width: 130px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow-card); }
     .ticket-row-menu[hidden] { display: none; }
     .ticket-row-menu .ticket-close-btn { width: 100%; text-align: left; border: none; padding: 6px 8px; }
     .ticket-close-btn:hover { background: var(--red-bg); color: var(--red); border-color: var(--red); }
@@ -1541,7 +1540,7 @@
       display: none; position: fixed;
       top: 48px; right: 0; bottom: 0; width: 500px; max-width: 100%;
       background: var(--bg); border-left: 1px solid var(--border);
-      z-index: 60; overflow-y: auto;
+      z-index: var(--z-panel); overflow-y: auto;
       box-shadow: -4px 0 24px rgba(0,0,0,.12);
     }
     .tdp.open { display: block; }
@@ -1671,7 +1670,7 @@
     .ticket-checkbox { flex-shrink: 0; width: 15px; height: 15px; cursor: pointer; accent-color: var(--red); }
 
     /* ── Mobile ── */
-    @media (max-width: 699px) {
+    @media (max-width: 600px) {
       /* Mobile scrolls on <body> (chrome is static here, not sticky). */
       body { height: auto; min-height: 100dvh; overflow: visible; }
       .sidebar { display: none; }
@@ -1685,7 +1684,7 @@
     }
 
     /* ── Tablet 700–1024px: sidebar at 180px ── */
-    @media (min-width: 700px) and (max-width: 1024px) {
+    @media (min-width: 601px) and (max-width: 1200px) {
       :root { --sidebar-width: 180px; }
     }
 
@@ -1959,7 +1958,7 @@
       border-bottom-left-radius: 10px;
     }
     .hist-failed-ticket[data-fd-issue], .hist-irow[data-fd-issue] { cursor: pointer; }
-    #fd-root .fd-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 440px; max-width: 100vw; z-index: 1000; background: #fff; border-left: 1px solid #E4E4E7; box-shadow: -12px 0 32px rgba(0,0,0,.06); display: flex; flex-direction: column; }
+    #fd-root .fd-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 440px; max-width: 100vw; z-index: var(--z-sticky-top); background: #fff; border-left: 1px solid #E4E4E7; box-shadow: -12px 0 32px rgba(0,0,0,.06); display: flex; flex-direction: column; }
     .fd-head { padding: 18px 20px 14px; border-bottom: 1px solid #E4E4E7; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .fd-head h2 { flex-basis: 100%; margin: 6px 0 0; font-size: 15px; line-height: 1.4; }
     .fd-close { margin-left: auto; border: 0; }
@@ -2265,7 +2264,7 @@
       font-variant-numeric: tabular-nums; border: 1px solid var(--border);
     }
     .hist-badge i { font-size: 12px; }
-    @media (max-width: 640px) {
+    @media (max-width: 600px) {
       .est-bar { width: 100%; flex: none; }
       .hist-badge { flex-shrink: 1; flex-grow: 0; }
     }
@@ -2596,7 +2595,7 @@
     /* ── Run-stats block on expanded History cards (issue #810) ──────────────
        Stat chips + agent-time split-bar + per-ticket gantt timeline, fed by the
        GET /api/sprints/{label}/run-stats aggregation. Renders on locked rows
-       too — the lock suppresses actions, not read rendering (AC6) — and degrades
+       too: the lock suppresses actions, not read rendering (AC6): and degrades
        to wall-time + token chips only when a sprint has no agent_runs rows (AC7).
        Coder is purple, tester amber, per the mock v5 design contract. */
     .stats { display: flex; flex-direction: column; gap: 7px; padding: 6px 12px 4px; }
@@ -2922,7 +2921,7 @@
     .smgmt-sprint-header-right {
       display: flex; align-items: center; gap: 6px; flex-shrink: 0;
     }
-    @media (max-width: 480px) {
+    @media (max-width: 600px) {
       .smgmt-sprint-header { flex-direction: column; align-items: flex-start; }
       /* AC5/#1768: right cluster wraps beneath the title on narrow viewports */
       .smgmt-sprint-header-right { flex-wrap: wrap; }
@@ -3532,7 +3531,8 @@
       background: transparent; flex-shrink: 0;
     }
     /* Archived log row */
-    .smgmt-log-compact { background: var(--bg); border-top: 1px solid var(--border); }
+    .smgmt-log-compact { background: var(--bg); border-top: 1px solid var(--border); display: grid; grid-template-rows: auto 0fr; transition: grid-template-rows .25s ease; }
+    .smgmt-log-compact.open { grid-template-rows: auto 1fr; }
     .smgmt-log-bar {
       display: flex; align-items: center; gap: 10px;
       padding: 9px 16px; cursor: pointer;
@@ -3543,7 +3543,7 @@
     .smgmt-log-caret { transition: transform .2s; display: inline-flex; }
     .smgmt-log-compact.open .smgmt-log-caret { transform: rotate(90deg); }
     .smgmt-log-stream {
-      max-height: 0; overflow: hidden; transition: max-height .25s ease;
+      min-height: 0; overflow: hidden;
       font-family: var(--mono); font-size: 12px; line-height: 1.7;
     }
     .smgmt-log-compact.open .smgmt-log-stream {
@@ -3599,7 +3599,7 @@
     .smgmt-toast {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(12px);
       background: var(--text); color: var(--surface); padding: 8px 18px; border-radius: 6px;
-      font-size: 13px; z-index: 200; opacity: 0; pointer-events: none;
+      font-size: 13px; z-index: var(--z-popover); opacity: 0; pointer-events: none;
       transition: opacity .2s, transform .2s;
     }
     .smgmt-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -3667,7 +3667,7 @@
       to   { transform: rotate(360deg); }
     }
     .smgmt-ar-menu {
-      position: absolute; right: 0; top: calc(100% + 4px); z-index: 200;
+      position: absolute; right: 0; top: calc(100% + 4px); z-index: var(--z-popover);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.12);
       min-width: 110px; overflow: hidden;
@@ -3691,7 +3691,7 @@
     .modal-backdrop {
       position: fixed; inset: 0;
       background: rgba(0,0,0,.35);
-      z-index: 100;
+      z-index: var(--z-modal);
     }
     .modal-backdrop.hidden { display: none; }
     /* ====================================================================== */
@@ -3699,14 +3699,14 @@
     /* in home-preview.html (CSS + markup + JS). This modal replaced the old   */
     /* legacy index.html/app.js "New Project" modal (issue #425).              */
     /* ====================================================================== */
-    .apm-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 800; }
+    .apm-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: var(--z-dialog); }
     .apm-backdrop.hidden { display: none; }
     .apm-modal {
       position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
       width: 440px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
       display: flex; flex-direction: column; overflow: hidden;
       background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-      box-shadow: 0 12px 48px rgba(0,0,0,.3); z-index: 801;
+      box-shadow: 0 12px 48px rgba(0,0,0,.3); z-index: calc(var(--z-dialog) + 1);
     }
     .apm-modal.hidden { display: none; }
     .apm-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 0; }
@@ -3747,7 +3747,7 @@
       background: var(--surface);
       border-radius: 10px;
       border: 1px solid var(--border);
-      z-index: 101;
+      z-index: calc(var(--z-modal) + 1);
       display: flex; flex-direction: column;
       max-height: calc(100dvh - 32px); overflow: hidden;
       box-shadow: 0 8px 32px rgba(0,0,0,.12);
@@ -3969,7 +3969,7 @@
     .plan-split { display: flex; gap: 16px; align-items: flex-start; }
     .plan-split > .smgmt-sprint-list { flex: 1 1 auto; min-width: 0; }
     .plan-split-side { flex: 0 0 340px; max-width: 340px; margin-top: 16px; }
-    @media (max-width: 1000px) { .plan-split { flex-direction: column; } .plan-split-side { flex-basis: auto; max-width: none; width: 100%; } }
+    @media (max-width: 900px) { .plan-split { flex-direction: column; } .plan-split-side { flex-basis: auto; max-width: none; width: 100%; } }
     .plan-bl-suggest { font-size: 12px; color: #2563EB; }
     .plan-bl-menu { top: 44px; right: 8px; }
     .plan-bl-ms { margin-top: 8px; width: 100%; height: 30px; font: inherit; font-size: 12px; }
@@ -4306,7 +4306,7 @@
       gap: 0;
       padding: 0;
     }
-    @media (max-width: 860px) {
+    @media (max-width: 900px) {
       .bl-grid { grid-template-columns: 1fr; }
     }
     .bl-grid .bl-row {
@@ -4314,7 +4314,7 @@
       border-right: 1px solid var(--border);
     }
     .bl-grid .bl-row:nth-child(2n) { border-right: none; }
-    @media (max-width: 860px) {
+    @media (max-width: 900px) {
       .bl-grid .bl-row { border-right: none; }
     }
     .bl-row { min-width: 0; }
@@ -4329,7 +4329,7 @@
       font-size: 13px; color: var(--blue); white-space: nowrap; flex-wrap: wrap;
       position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
       width: max-content; max-width: calc(100vw - 32px);
-      z-index: 200; box-shadow: 0 4px 12px rgba(0,0,0,.15);
+      z-index: var(--z-popover); box-shadow: 0 4px 12px rgba(0,0,0,.15);
     }
     .proj-selection-bar:not(.hidden) { display: flex; }
     .proj-selection-bar-hint { color: var(--text-muted); }
@@ -4387,13 +4387,13 @@
     .bl-whatif-budget { color: var(--text-sub); }
     .bl-whatif-budget.bl-over { color: var(--red); font-weight: 700; }
     .bl-whatif-level { color: var(--purple); }
-    @media (max-width: 720px) {
+    @media (max-width: 600px) {
       .bl-filter { gap: 6px; padding: 12px; }
       .bl-actions { gap: 8px; }
       .bl-target, .bl-add-btn { flex: 1 1 auto; }
       .bl-row { flex-wrap: wrap; }
     }
-    @media (max-width: 620px) {
+    @media (max-width: 600px) {
       .bl-filter { flex-wrap: wrap; gap: 6px; }
     }
 
@@ -4417,7 +4417,7 @@
       border: 1px solid var(--border);
       border-radius: 7px;
       box-shadow: 0 4px 16px rgba(0,0,0,.12);
-      z-index: 400;
+      z-index: var(--z-tooltip);
       min-width: 160px;
       padding: 4px 0;
     }
@@ -4440,7 +4440,7 @@
       border: 1px solid var(--border);
       border-radius: 7px;
       box-shadow: 0 4px 16px rgba(0,0,0,.12);
-      z-index: 450;
+      z-index: calc(var(--z-tooltip) + 50);
       min-width: 160px;
       padding: 4px 0;
     }
@@ -4471,7 +4471,7 @@
     .smgmt-row-menu-btn .ti { font-size: 16px; }
 
     .smgmt-row-menu {
-      position: fixed; z-index: 500;
+      position: fixed; z-index: var(--z-overlay);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.16);
       min-width: 170px; padding: 4px 0;
@@ -4505,7 +4505,7 @@
     .smgmt-sort-btn.is-active { color: var(--blue); border-color: var(--blue); }
     .smgmt-sort-btn .ti { font-size: 13px; }
     .smgmt-sort-menu {
-      position: fixed; z-index: 520;
+      position: fixed; z-index: calc(var(--z-overlay) + 20);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.16);
       min-width: 160px; padding: 4px 0;
@@ -4615,7 +4615,7 @@
     .uat-tpl-btn.has-default { color: #059669; border-color: color-mix(in srgb, #059669 30%, transparent); background: color-mix(in srgb, #059669 10%, transparent); }
     .ac-tpl-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
     .ac-tpl-menu {
-      position: absolute; top: calc(100% + 4px); left: 0; z-index: 700;
+      position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-menu);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 7px; box-shadow: 0 4px 16px rgba(0,0,0,.14);
       padding: 6px; min-width: 220px;
@@ -4649,7 +4649,7 @@
     .nt-label-dropdown {
       position: absolute; top: calc(100% + 4px); left: 0; right: 0;
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 7px; z-index: 600; max-height: 196px; overflow-y: auto;
+      border-radius: 7px; z-index: var(--z-overlay-2); max-height: 196px; overflow-y: auto;
       box-shadow: 0 4px 16px rgba(0,0,0,.14);
     }
     .nt-label-dropdown.hidden { display: none; }
@@ -4731,7 +4731,7 @@
       position: fixed;
       inset: 0;
       background: rgba(0,0,0,.4);
-      z-index: 9000;                 /* above sidebar, header, modals */
+      z-index: var(--z-blocker);                 /* above sidebar, header, modals */
       align-items: center;
       justify-content: center;
     }
@@ -4823,7 +4823,7 @@
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 999px; padding: 4px 10px;
       cursor: pointer; position: fixed; bottom: 16px; right: 16px;
-      z-index: 900; box-shadow: 0 2px 8px rgba(0,0,0,.12);
+      z-index: var(--z-dialog-top); box-shadow: 0 2px 8px rgba(0,0,0,.12);
     }
     .smgmt-reest-bg-pill.show { display: flex; }
     .smgmt-reest-bg-pill:hover { border-color: var(--blue); color: var(--blue); }
@@ -4874,7 +4874,7 @@
 
     /* Running sprint owns the board: a confident green ring + tinted header,
        matching the completed/rework state pattern. Calm dominance over three
-       competing animations — the single pulsing dot is the only state motion. */
+       competing animations: the single pulsing dot is the only state motion. */
     .smgmt-sprint-card.smgmt-running {
       border-color: var(--green);
       box-shadow: 0 0 0 3px var(--green-bg), 0 1px 3px rgba(0,0,0,0.05);
@@ -6025,7 +6025,7 @@
     }
     [data-theme="dark"] .smgmt-sched-dep-warn { background: rgba(234,179,8,.12); color: #fcd34d; }
     .smgmt-est-popover {
-      position: fixed; z-index: 9998;
+      position: fixed; z-index: calc(var(--z-system) - 1);
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 8px; padding: 12px 14px; box-shadow: 0 4px 20px rgba(0,0,0,.18);
       font-size: 12px; min-width: 220px; max-width: 300px;
@@ -6190,16 +6190,20 @@
     .bc-tips-toggle-chevron { transition: transform 0.2s ease; font-size: 13px; }
     .bc-tips-toggle[aria-expanded="true"] .bc-tips-toggle-chevron { transform: rotate(90deg); }
     .bc-tips-panel {
-      overflow: hidden; max-height: 0;
-      transition: max-height 0.25s ease;
+      display: grid; grid-template-rows: 0fr;
+      transition: grid-template-rows 0.25s ease;
     }
-    .bc-tips-panel.open { max-height: 600px; }
+    .bc-tips-panel-clip { min-height: 0; overflow: hidden; }
+    .bc-tips-panel.open { grid-template-rows: 1fr; }
+    @media (prefers-reduced-motion: reduce) {
+      .bc-tips-panel, .smgmt-log-compact { transition: none; }
+    }
     .bc-tips-panel-inner {
       padding: 12px 28px 16px;
       display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
       border-bottom: 1px solid var(--border);
     }
-    @media (max-width: 480px) {
+    @media (max-width: 600px) {
       .bc-tips-panel-inner { grid-template-columns: 1fr; }
     }
     .bc-tips-example {
@@ -6668,7 +6672,7 @@
     .bc-pg-entry--skipped .bc-pg-entry-check { color: var(--text-muted); }
     .bc-pg-entry--active .bc-pg-entry-check { color: var(--blue); }
     .bc-pg-spin { display: inline-block; animation: tkt-spin .7s linear infinite; }
-    @media (max-width: 560px) {
+    @media (max-width: 600px) {
       .bc-pg-entry { flex-wrap: wrap; }
       .bc-pg-entry-badge { flex: 1 1 auto; }
     }
@@ -6808,7 +6812,7 @@
     .bc-action-btn--skip { color: var(--text-muted); }
     .bc-action-btn--skip:hover { color: var(--red); background: var(--surface-2); }
 
-    @media (max-width:600px) {
+    @media (max-width: 600px) {
       .bc-card-head { flex-direction: column; align-items: flex-start; }
       .bc-card-actions { flex-wrap: wrap; flex-shrink: unset; }
     }
@@ -6946,7 +6950,7 @@
       background: var(--surface); border: 1px solid var(--border);
       color: var(--text); font-size: 13px; padding: 10px 18px;
       border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
-      z-index: 200; display: none; white-space: nowrap;
+      z-index: var(--z-popover); display: none; white-space: nowrap;
     }
     #tickets-toast.success { border-color: var(--green); color: var(--green); }
 
@@ -7470,7 +7474,7 @@
 
     /* Touch devices have no hover, so hover-revealed row actions never appear.
        Keep the actionable controls visible (the drag grip is intentionally left
-       hidden — HTML5 drag-and-drop doesn't work on touch; use the ≡ row menu). */
+       hidden: HTML5 drag-and-drop doesn't work on touch; use the ≡ row menu). */
     @media (hover: none) {
       .smgmt-row-menu-btn,
       .smgmt-rename-btn,
@@ -7489,12 +7493,22 @@
       .btn-icon { width: 44px; height: 44px; }
     }
 
+    /* Coarse pointers: raise remaining small controls to 44px hit areas (WCAG 2.5.5). */
+    @media (pointer: coarse) {
+      .ticket-menu-btn { width: 44px; height: 44px; }
+      .smgmt-row-menu-btn { width: 44px; height: 44px; }
+      .smgmt-collapse-btn { min-width: 44px; min-height: 44px; justify-content: center; }
+      .btn-view-log { min-height: 44px; min-width: 44px; padding: 2px 10px; }
+      .tkt-filter-chip { min-height: 44px; padding: 3px 14px; }
+      .ticket-row-menu .ticket-close-btn { min-height: 44px; }
+    }
+
     /* ── Toast notifications (issue #426) ── */
     #toast-container {
       position: fixed;
       bottom: 16px;
       right: 16px;
-      z-index: 9999;
+      z-index: var(--z-system);
       display: flex;
       flex-direction: column-reverse;
       gap: 8px;
@@ -7563,7 +7577,7 @@
       position: fixed; top: 0; left: 0; right: 0;
       padding: 8px 16px;
       background: var(--amber-bg); border-bottom: 2px solid var(--amber); color: var(--text);
-      font-size: 13px; z-index: 1000; text-align: center; font-family: monospace;
+      font-size: 13px; z-index: var(--z-sticky-top); text-align: center; font-family: monospace;
     }
 
     /* ── Dashboard unreachable banner (cold load / server restart) ── */
@@ -7572,7 +7586,7 @@
       position: fixed; top: 0; left: 0; right: 0;
       padding: 8px 16px;
       background: var(--amber-bg); border-bottom: 2px solid var(--amber); color: var(--text);
-      font-size: 13px; z-index: 1001; text-align: center;
+      font-size: 13px; z-index: calc(var(--z-sticky-top) + 1); text-align: center;
     }
     .dashboard-unreachable-banner.hidden { display: none; }
     .dashboard-load-error .dashboard-retry-btn {
@@ -7789,7 +7803,7 @@
     .rp-stat-left { justify-self: start; }
     .rp-stat-center { justify-self: center; text-align: center; color: var(--amber); font-weight: 700; }
     .rp-stat-right { justify-self: end; text-align: right; }
-    @media (max-width: 720px) {
+    @media (max-width: 600px) {
       .rp-stat-row { grid-template-columns: 1fr; }
       .rp-stat-center, .rp-stat-right { justify-self: start; text-align: left; }
     }
@@ -7947,8 +7961,8 @@
     .metric.amber { border-color: var(--amber); background: var(--amber-bg); }
     .metric.amber .metric-label,
     .metric.amber .metric-value { color: var(--amber); }
-    @media (max-width: 560px) { .metric { flex-basis: calc(50% - 8px); } }
-    @media (max-width: 640px) {
+    @media (max-width: 600px) { .metric { flex-basis: calc(50% - 8px); } }
+    @media (max-width: 600px) {
       .metrics { gap: 6px; }
       .metric { flex: 1 1 auto; min-width: 120px; }
       .metric-label { font-size: 12px; }
@@ -8006,8 +8020,8 @@
       border: 1px dashed var(--border); border-radius: 8px; background: var(--bg);
       font-size: 12px; color: var(--text-muted); opacity: .85; }
     .lane-upcoming-dep { font-size: 12px; font-family: var(--mono); color: var(--text-sub); }
-    @media (max-width: 620px) { .lanes-row { grid-template-columns: 1fr; } }
-    @media (max-width: 640px) {
+    @media (max-width: 600px) { .lanes-row { grid-template-columns: 1fr; } }
+    @media (max-width: 600px) {
       .lane-capacity { flex-direction: column; gap: 4px; }
       .lane-dots { flex-wrap: wrap; }
     }
@@ -8053,7 +8067,7 @@
        Per-worker lanes for concurrent coder dispatch (max_coder_slots > 1).
        Each lane shows: ticket ID + phase pill + live log tail.
        Layout: responsive grid; log tail scrolls independently per lane.
-       Colors use CSS tokens only — no hardcoded hex. */
+       Colors use CSS tokens only: no hardcoded hex. */
     .worker-lanes-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -8305,7 +8319,7 @@
       white-space: nowrap; line-height: 1.3; margin-top: 2px; }
     .rp-tl-row--queued .rp-tl-metric { color: var(--text-sub); }
 
-    @media (max-width: 720px) {
+    @media (max-width: 600px) {
       .rp-timeline-wrap {
         --rp-tl-gutter-left: 62px;
         --rp-tl-gutter-right: 96px;
@@ -8321,7 +8335,7 @@
     /* ── Node inspector panel (issue #804) ───────────────────────────────────
        Opens when a rail node is clicked. Mock v5 contract: .inspector shell,
        .attempts timeline (.att rows), .log-tabs + .log-body. Emphasis is shown
-       with full borders + tint-fill + box-shadow — never a coloured side-stripe
+       with full borders + tint-fill + box-shadow: never a coloured side-stripe
        (impeccable side-tab anti-pattern). Spacing stays on the 4px scale. */
     .inspector { margin: 4px 4px 16px; border: 1px solid var(--border);
       border-radius: 10px; background: var(--surface); overflow: hidden; }
@@ -8418,7 +8432,7 @@
        the element keeps it invisible when closed; no z-index needed while
        display:none applies. overflow-y:auto lets the sheet content scroll
        without scrolling the page behind it. */
-    @media (max-width: 640px) {
+    @media (max-width: 600px) {
       .inspector {
         position: fixed;
         left: 0;
@@ -8431,7 +8445,7 @@
         border-left: none;
         border-right: none;
         border-bottom: none;
-        z-index: 200;
+        z-index: var(--z-popover);
       }
       .log-tabs {
         flex-wrap: nowrap;
@@ -8575,7 +8589,7 @@
 
 
     /* ═══════════════════════════════════════════════════════════════════════
-       IMPECCABLE REDESIGN LAYER — project page
+       IMPECCABLE REDESIGN LAYER: project page
        Design-only overrides; preserves all IDs, JS hooks, SSE contracts.
        Tokens are inherited from tokens.css + dark-mode block above.
        ═══════════════════════════════════════════════════════════════════════ */
@@ -9275,7 +9289,7 @@
     }
 
     /* ── Mobile adjustments ──────────────────────────────────────────────── */
-    @media (max-width: 699px) {
+    @media (max-width: 600px) {
       .proj-header { padding: 12px 16px 0; }
       .smgmt-toolbar { padding: 10px 16px; }
       .smgmt-content { padding: 0 16px 16px; }
@@ -9290,7 +9304,7 @@
        Dropdowns must stay unclipped: removing position:relative from .stab-group
        and adding it to .sub-tabs-row lifts the dropdown's containing block above
        the scroll container (.sub-tabs), so overflow on .sub-tabs cannot clip them. */
-    @media (max-width: 430px) {
+    @media (max-width: 600px) {
       .brand-wordmark { display: none; }
       .proj-header { padding-left: var(--space-4); padding-right: var(--space-4); }
       .sub-tabs-row { position: relative; }
@@ -9546,7 +9560,7 @@
               <span class="smgmt-move-spinner" id="smgmt-move-spinner"></span>
               <span id="smgmt-move-overlay-msg">Working…</span>
               <button class="smgmt-op-bg-btn" id="smgmt-op-bg-btn"
-                      onclick="_smgmtBulkReEstBackground()" title="Background — keep running" hidden>×</button>
+                      onclick="_smgmtBulkReEstBackground()" title="Background: keep running" hidden>×</button>
             </div>
             <div class="smgmt-op-current" id="smgmt-op-current" hidden></div>
             <div id="smgmt-op-pa-host" class="smgmt-op-pa-host" hidden></div>
@@ -9603,7 +9617,7 @@
           </button>
           <i class="ti ti-checkbox" aria-hidden="true"></i>
           <strong class="smgmt-selection-bar-count" id="smgmt-sel-count">0 issues selected</strong>
-          <span class="proj-selection-bar-hint">— batch move, close, or reestimate</span>
+          <span class="proj-selection-bar-hint">Batch move, close, or reestimate</span>
           <div class="smgmt-sel-bar-spacer" aria-hidden="true"></div>
           <div class="smgmt-sel-bar-actions">
             <button type="button" class="smgmt-sel-close-btn" id="smgmt-sel-close-btn"
@@ -9756,7 +9770,7 @@
           .hist-menu { position: relative; display: inline-block; }
           .hist-menu > summary { list-style: none; cursor: pointer; }
           .hist-menu > summary::-webkit-details-marker { display: none; }
-          .hist-menu-pop { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 190px; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+          .hist-menu-pop { position: absolute; right: 0; top: 100%; z-index: var(--z-nav); min-width: 190px; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
           .hist-menu-pop .hist-head-btn, .hist-menu-item { justify-content: flex-start; text-align: left; width: 100%; background: none; border: 0; padding: 6px 8px; font: inherit; font-size: 12px; cursor: pointer; border-radius: 5px; color: var(--text); }
           .hist-menu-pop .hist-head-btn:hover, .hist-menu-item:hover { background: var(--surface-2); }
           .hist-toolbar { display: flex; justify-content: flex-end; margin: 0 0 6px; }
@@ -9802,7 +9816,7 @@
             if (!repo) { if (typeof _smgmtShowToast === 'function') _smgmtShowToast('No project selected'); return; }
             _histCsvModalOpen(
               'Export sprints CSV',
-              'Download the <b>' + escHtml(repo) + '</b> sprints table (lifecycle rows only) as CSV. Read-only — nothing changes.',
+              'Download the <b>' + escHtml(repo) + '</b> sprints table (lifecycle rows only) as CSV. Read-only: nothing changes.',
               'Export',
               function () {
                 const a = document.createElement('a');
@@ -9826,7 +9840,7 @@
                 'Import sprints CSV',
                 'Merge <b>' + Math.max(0, rowCount) + '</b> row(s) into <b>' + escHtml(repo) + '</b>.<br>' +
                 'Rows with a matching sprint label are <b>overwritten</b>; new ones are added; every row is forced to this project.<br>' +
-                '<span style="color:var(--amber,#d97706)">This writes to the database — back up first if unsure.</span>',
+                '<span style="color:var(--amber,#d97706)">This writes to the database: back up first if unsure.</span>',
                 'Import (merge)',
                 function () {
                   fetch('/api/maintenance/sprints/import?project=' + encodeURIComponent(repo) + '&mode=merge',
@@ -9910,7 +9924,7 @@
               <label class="bc-settings-label" style="margin:0">Label Presets</label>
               <button type="button" class="lp-save-btn" id="bc-lp-save-btn" onclick="_lpSavePreset('bc')">Save as Preset</button>
             </div>
-            <div class="lp-empty hidden" id="bc-lp-empty">No presets yet — set default labels and click "Save as Preset".</div>
+            <div class="lp-empty hidden" id="bc-lp-empty">No presets yet: set default labels and click "Save as Preset".</div>
             <div id="bc-lp-list" class="lp-list"></div>
             <div class="lp-error hidden" id="bc-lp-error" role="alert" aria-live="polite"></div>
           </div>
@@ -9933,17 +9947,19 @@
             &#9432; How to write a good prompt
           </button>
           <div class="bc-tips-panel" id="bc-tips-panel" role="region" aria-labelledby="bc-tips-toggle">
+            <div class="bc-tips-panel-clip">
             <div class="bc-tips-panel-inner">
               <div class="bc-tips-example bc-tips-example--bad">
                 <div class="bc-tips-example-label">&#10007; Bad prompt</div>
                 <pre class="bc-tips-example-text">Add a button</pre>
-                <p class="bc-tips-example-desc">Too vague — no context, scope, or criteria for the BA to produce a useful ticket.</p>
+                <p class="bc-tips-example-desc">Too vague: no context, scope, or criteria for the BA to produce a useful ticket.</p>
               </div>
               <div class="bc-tips-example bc-tips-example--good">
                 <div class="bc-tips-example-label">&#10003; Good prompt</div>
                 <pre class="bc-tips-example-text">Add a "Mark all as done" button to the sprint board header. Clicking it sets every open ticket in the current sprint to UAT status. Show a confirmation dialog before applying. Only show the button when there are open tickets.</pre>
                 <p class="bc-tips-example-desc">Specific feature description with scope boundaries and enough context for the BA to write acceptance criteria.</p>
               </div>
+            </div>
             </div>
           </div>
 
@@ -9981,7 +9997,7 @@
           <div id="bc-prompt-reorder" class="bc-prompt-reorder hidden">
             <div class="bc-prompt-reorder-header">
               <span class="bc-settings-label">Prompts</span>
-              <span class="bc-label-hint">— drag or use <kbd style="font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:3px;padding:1px 4px;font-family:var(--mono)">Alt+↑/↓</kbd> on a focused row to reorder</span>
+              <span class="bc-label-hint">Drag or use <kbd style="font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:3px;padding:1px 4px;font-family:var(--mono)">Alt+↑/↓</kbd> on a focused row to reorder</span>
             </div>
             <div id="bc-prompt-rows" class="bc-prompt-rows"></div>
           </div>
@@ -10013,7 +10029,7 @@
 
           <!-- Prompt-size warning (issue #568) -->
           <div id="bc-prompt-warn" class="bc-prompt-warn hidden" role="alert" aria-live="polite">
-            <span>&#9888; <strong>This prompt may be too large</strong> — consider splitting into separate requests</span>
+            <span>&#9888; <strong>This prompt may be too large</strong>: consider splitting into separate requests</span>
             <button type="button" class="bc-prompt-warn-dismiss" onclick="bcDismissPromptWarn()">Dismiss</button>
           </div>
 
@@ -10164,7 +10180,7 @@
                 </button>
               </div>
               <div class="gss-gh-auth-code-wrap" id="gss-gh-auth-code-wrap" hidden>
-                <div class="gss-gh-auth-code-label">One-time code — enter on GitHub</div>
+                <div class="gss-gh-auth-code-label">One-time code: enter on GitHub</div>
                 <div class="gss-gh-auth-code" id="gss-gh-auth-code">----</div>
                 <a class="settings-btn active" id="gss-gh-auth-url" href="https://github.com/login/device" target="_blank" rel="noopener">
                   Open GitHub login
@@ -10293,7 +10309,7 @@
                 </div>
                 <ul id="ps-cleanup-list" class="ps-scaffold-list"></ul>
                 <div id="ps-cleanup-empty" style="display:none;font-size:13px;color:var(--text-muted)">
-                  Nothing to archive — no finished sprints have stale files.
+                  Nothing to archive: no finished sprints have stale files.
                 </div>
                 <div id="ps-cleanup-confirm-wrap" style="display:none;margin-top:12px">
                   <button class="ps-btn ps-btn-primary" id="ps-cleanup-confirm-btn" onclick="sprintCleanupConfirm()">
@@ -10308,7 +10324,7 @@
                 <div id="ps-tests-summary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px"></div>
                 <ul id="ps-tests-list" class="ps-scaffold-list"></ul>
                 <div id="ps-tests-empty" style="display:none;font-size:13px;color:var(--text-muted)">
-                  Nothing to remove — at most 100 test files, or none found.
+                  Nothing to remove: at most 100 test files, or none found.
                 </div>
                 <div id="ps-tests-confirm-wrap" style="display:none;margin-top:12px">
                   <button class="ps-btn ps-btn-primary" id="ps-tests-confirm-btn" onclick="testFilesCleanupConfirm()">
@@ -10469,7 +10485,7 @@
                 </div>
               </div>
               <div class="ps-row">
-                <div class="ps-row-label">Concurrent coder + tester<span class="ps-hint">pipeline mode — on by default (1 coder + 1 tester in parallel)</span></div>
+                <div class="ps-row-label">Concurrent coder + tester<span class="ps-hint">pipeline mode: on by default (1 coder + 1 tester in parallel)</span></div>
                 <div class="ps-row-control">
                   <button class="ps-toggle" id="ps-pipeline-mode-toggle" role="switch" aria-checked="false"
                           onclick="projSettingsTogglePipelineMode()"
@@ -10514,7 +10530,7 @@
               <i class="ti ti-variable proj-settings-card-icon"></i>
               <div>
                 <div class="proj-settings-card-title">Environment Variables</div>
-                <div class="proj-settings-card-sub">View, reveal and edit each environment's <code>.env</code> file — values are masked by default</div>
+                <div class="proj-settings-card-sub">View, reveal and edit each environment's <code>.env</code> file: values are masked by default</div>
               </div>
             </div>
             <div class="proj-settings-card-body" id="ps-envvars-body">
@@ -10548,7 +10564,7 @@
                   <ul id="ps-scaffold-missing-list" class="ps-scaffold-list"></ul>
                 </div>
                 <div id="ps-scaffold-stray-wrap" style="margin-top:10px;display:none">
-                  <div class="ps-scaffold-stray-label">Stray docs (review manually — not part of standard, not deleted)</div>
+                  <div class="ps-scaffold-stray-label">Stray docs (review manually: not part of standard, not deleted)</div>
                   <ul id="ps-scaffold-stray-list" class="ps-scaffold-stray-list"></ul>
                 </div>
               </div>
@@ -11448,7 +11464,7 @@ function updateProjectHeader(proj) {
   }
 
   // Update page title
-  document.title = `Commander — ${proj.name || _slug}`;
+  document.title = `Commander: ${proj.name || _slug}`;
 }
 
 // ── GitHub CLI auth warning banner (issue #424) ──────────────────────────────
@@ -11493,7 +11509,7 @@ function _showDashboardUnreachable(message) {
   if (!banner) return;
   banner.classList.remove('hidden');
   const msgEl = banner.querySelector('.dashboard-unreachable-msg');
-  if (msgEl) msgEl.textContent = message || "Can't reach dashboard — is the server running?";
+  if (msgEl) msgEl.textContent = message || "Can't reach dashboard: is the server running?";
 }
 
 function _hideDashboardUnreachable() {
@@ -11509,7 +11525,7 @@ function _hideDashboardUnreachable() {
 function _renderDashboardLoadError(message) {
   if (_dashboardLoadFailed) return;
   _dashboardLoadFailed = true;
-  const msg = message || "Can't reach dashboard — is the server running?";
+  const msg = message || "Can't reach dashboard: is the server running?";
   _showDashboardUnreachable(msg);
   const list = document.getElementById('sb-project-list');
   if (list && !list.querySelector('.sb-proj-item')) {
@@ -11588,7 +11604,7 @@ async function loadHomeData(silent) {
     _hideDashboardUnreachable();
   } else if (!silent && !sc.cacheRead(sc.CACHE_KEYS.sidebar)) {
     console.warn('Home data unavailable');
-    _renderDashboardLoadError('Home data unavailable — is the server running?');
+    _renderDashboardLoadError('Home data unavailable: is the server running?');
   }
 }
 
@@ -11859,7 +11875,7 @@ function renderTickets(data, repo) {
     ticketsHtml = `<div class="tkt-empty-state">
       <i class="ti ti-ticket tkt-empty-icon"></i>
       <div class="tkt-empty-title">No open tickets</div>
-      <div class="tkt-empty-sub">All caught up — create new tickets via Bulk Create or directly on GitHub.</div>
+      <div class="tkt-empty-sub">All caught up: create new tickets via Bulk Create or directly on GitHub.</div>
     </div>`;
   } else {
     ticketsHtml = groups.map(g => {
@@ -12189,9 +12205,9 @@ async function _bulkCloseConfirm() {
   if (targets.size === 0) return;
   if (!repo) {
     if (fromSmgmt && typeof _smgmtShowToast === 'function') {
-      _smgmtShowToast('Cannot close — project repo not loaded');
+      _smgmtShowToast('Cannot close: project repo not loaded');
     } else if (typeof _ticketsShowError === 'function') {
-      _ticketsShowError('Cannot close — project repo not loaded');
+      _ticketsShowError('Cannot close: project repo not loaded');
     }
     return;
   }
@@ -12506,7 +12522,7 @@ async function _prefetchFullRepo() {
     }
     return true;
   } catch (e) {
-    _renderDashboardLoadError("Can't reach dashboard — is the server running?");
+    _renderDashboardLoadError("Can't reach dashboard: is the server running?");
     return false;
   }
 }
@@ -12749,7 +12765,7 @@ function _smgmtSummaryRender(openData, closedData) {
 
   // Render rows
   if (openCount === 0 && !_smgmtSummaryShowArchived) {
-    rowsEl.innerHTML = `<div class="smgmt-summary-empty">No unread summaries — sprint summaries appear here automatically when a sprint finishes.</div>`;
+    rowsEl.innerHTML = `<div class="smgmt-summary-empty">No unread summaries: sprint summaries appear here automatically when a sprint finishes.</div>`;
   } else {
     let html = openData.map(s => _smgmtSummaryRowHtml(s, false)).join('');
     if (_smgmtSummaryShowArchived) {
@@ -13263,7 +13279,7 @@ function _smgmtShowConflictPopover(ev, issueNum) {
   const pop = document.createElement('div');
   pop.id = 'smgmt-conflict-popover';
   pop._issueNum = issueNum;
-  pop.style.cssText = 'position:fixed;z-index:9999;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px;box-shadow:0 4px 20px rgba(0,0,0,.18);max-width:340px;font-size:12px;';
+  pop.style.cssText = 'position:fixed;z-index:var(--z-system);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px;box-shadow:0 4px 20px rgba(0,0,0,.18);max-width:340px;font-size:12px;';
   const lines = entries.map(e =>
     `<div style="margin-bottom:6px"><strong>#${e.partnerId}</strong> ${escHtml(e.partnerTitle)}<br>` +
     `<span style="color:var(--text-muted)">Shared: ${e.sharedFiles.map(f => `<code style="font-size:12px">${escHtml(f)}</code>`).join(', ')}</span></div>`
@@ -13291,7 +13307,7 @@ function _smgmtDepOrderBadgeHtml(issueNum) {
   if (info.inCycle) {
     return `<button class="smgmt-dep-order-badge is-cycle" tabindex="0"
       aria-label="Circular dependency warning for ticket ${issueNum}"
-      title="Circular file dependency — no order prescribed"
+      title="Circular file dependency: no order prescribed"
       onclick="event.stopPropagation();_smgmtShowDepOrderPopover(event,${issueNum})"
       onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtShowDepOrderPopover(event,${issueNum});}">
       <i class="ti ti-alert-triangle"></i>cycle</button>`;
@@ -13325,7 +13341,7 @@ function _smgmtShowDepOrderPopover(ev, issueNum) {
   pop.id = 'smgmt-dep-order-popover';
   pop._issueNum = issueNum;
   pop.setAttribute('role', 'tooltip');
-  pop.style.cssText = 'position:fixed;z-index:9999;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px;box-shadow:0 4px 20px rgba(0,0,0,.18);max-width:360px;font-size:12px;';
+  pop.style.cssText = 'position:fixed;z-index:var(--z-system);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px;box-shadow:0 4px 20px rgba(0,0,0,.18);max-width:360px;font-size:12px;';
   if (info.inCycle) {
     pop.innerHTML = `<div style="font-weight:700;margin-bottom:8px;color:#b45309"><i class="ti ti-alert-triangle"></i> Circular dependency</div>
       <p style="margin:0;color:var(--text-muted)">This ticket is part of a circular file-overlap dependency. No order can be prescribed. Review shared files with affected tickets.</p>`;
@@ -13406,7 +13422,7 @@ async function _smgmtSplitXlOpen(label, nums) {
   const bd = document.createElement('div');
   bd.id = 'sx-backdrop';
   bd.dataset.label = label; bd.dataset.repo = repo; bd.dataset.issue = String(issue);
-  bd.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1000;display:flex;align-items:center;justify-content:center';
+  bd.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:var(--z-sticky-top);display:flex;align-items:center;justify-content:center';
   bd.innerHTML = `
     <div id="sx-modal" role="dialog" aria-modal="true" aria-labelledby="sx-modal-title" style="background:var(--card,#fff);color:var(--text,#1f2328);width:min(720px,94vw);max-height:85vh;overflow:auto;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px 20px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
@@ -13435,7 +13451,7 @@ async function _smgmtSplitXlOpen(label, nums) {
 function _smgmtSplitRender(d) {
   const body = document.getElementById('sx-body'); if (!body) return;
   const kids = d.children || [];
-  body.innerHTML = `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Proposed ${kids.length} ticket(s) from <b>#${d.issue}</b> — edit or drop, then create. <b>#${d.issue}</b> will be closed as not planned and linked.</div>`
+  body.innerHTML = `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Proposed ${kids.length} ticket(s) from <b>#${d.issue}</b>: edit or drop, then create. <b>#${d.issue}</b> will be closed as not planned and linked.</div>`
     + kids.map((c, i) => `<div class="sx-child" data-i="${i}" style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:10px;margin-bottom:10px">
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
           <input class="sx-title" value="${escHtml(c.title)}" style="flex:1;font:13px/1.4 inherit;font-weight:600;padding:5px 7px;border:1px solid var(--border,#d0d7de);border-radius:6px">
@@ -13452,7 +13468,7 @@ async function _smgmtSplitApply(issue) {
     title: (el.querySelector('.sx-title') || {}).value || '',
     body: (el.querySelector('.sx-body-text') || {}).value || '',
   })).filter(c => c.title.trim());
-  if (!children.length) { const el = document.getElementById('sx-error'); if (el) { el.textContent = 'Nothing to create — keep at least one ticket.'; el.classList.remove('hidden'); } return; }
+  if (!children.length) { const el = document.getElementById('sx-error'); if (el) { el.textContent = 'Nothing to create: keep at least one ticket.'; el.classList.remove('hidden'); } return; }
   const ab = document.getElementById('sx-apply'); if (ab) { ab.disabled = true; ab.textContent = 'Creating…'; }
   try {
     const r = await fetch(`/api/sprints/${encodeURIComponent(label)}/split-xl/${issue}/apply`, {
@@ -13568,13 +13584,13 @@ function _smgmtMiniRailHtml(label, data, pfHints) {
         </div>`;
     }).join('');
     return `<div class="mini-rail mr-cycle" id="mini-rail-${safeLabel}" role="group"
-         aria-label="Run preview — circular dependency">
+         aria-label="Run preview: circular dependency">
       <div class="mr-head">
         <span class="mr-title">Run preview</span>
       </div>
       <div class="mr-cycle-msg" role="alert">
         <i class="ti ti-alert-triangle"></i>
-        Circular dependency — no run order (${escHtml(path)})
+        Circular dependency: no run order (${escHtml(path)})
       </div>
       <div class="mr-cycle-rows">${cycleRows}</div>
     </div>`;
@@ -13651,7 +13667,7 @@ function _smgmtMiniRailHtml(label, data, pfHints) {
   if (hintParts.length > 0) {
     warn = `<span class="mr-warn" role="status">
         <i class="ti ti-alert-circle"></i>
-        ${escHtml(hintParts.join(' · '))} — preview partial
+        ${escHtml(hintParts.join(' · '))}: preview partial
       </span>`;
   } else if (_smgmtChecklistPrimed.has(label)) {
     // All checklist items resolved — transition to "Ready to run" (AC7)
@@ -13704,7 +13720,7 @@ function _smgmtMiniRailHtml(label, data, pfHints) {
     }).filter(Boolean).join('');
     if (rows) {
       conflictSection = `<div class="mr-fix-section" role="group" aria-label="Shared-file pairs (run sequentially)">
-        <span class="mr-fix-section-label">Shared files — run sequentially</span>
+        <span class="mr-fix-section-label">Shared files: run sequentially</span>
         ${rows}
       </div>`;
     }
@@ -13726,7 +13742,7 @@ function _smgmtMiniRailHtml(label, data, pfHints) {
 /** Inject (or replace) the mini-rail for one sprint card. */
 function _smgmtInjectMiniRail(label, data, pfHints, tickets) {
   const html = _smgmtMiniRailHtml(label, data, pfHints);
-  if (!html) return; // keep cached / prior content — never blank the strip
+  if (!html) return; // keep cached / prior content: never blank the strip
   if (tickets) {
     _smgmtMiniRailCache[label] = { sig: _smgmtMiniRailSig(tickets, pfHints), html };
   }
@@ -13747,12 +13763,12 @@ function _smgmtUpdateDagOrderBtn(label, dagData) {
   const hasLevels = dagData && (dagData.levels || []).length > 0;
   btn.disabled = !hasLevels || hasCycles;
   if (hasCycles) {
-    btn.title = 'Apply DAG Order — disabled: sprint has circular dependencies';
+    btn.title = 'Apply DAG Order: disabled: sprint has circular dependencies';
   } else if (!hasLevels) {
-    btn.title = 'Apply DAG Order — disabled: no DAG preview available';
+    btn.title = 'Apply DAG Order: disabled: no DAG preview available';
   } else {
     btn.title = dagData.partial
-      ? 'Apply DAG Order (preview is partial — some tickets unestimated)'
+      ? 'Apply DAG Order (preview is partial: some tickets unestimated)'
       : 'Apply DAG Order';
   }
 }
@@ -13957,7 +13973,7 @@ async function _smgmtRefreshPreviewDag(sprintLabel) {
     // Invalidate cached html so the fresh data is always rendered.
     delete _smgmtMiniRailCache[sprintLabel];
     _smgmtInjectMiniRail(sprintLabel, data, null, null);
-  } catch (_) { /* fail silently — stale mini-rail beats no mini-rail */ }
+  } catch (_) { /* fail silently: stale mini-rail beats no mini-rail */ }
 }
 
 /**
@@ -13993,7 +14009,7 @@ async function _smgmtChipMoveAfter(sprintLabel, aNum, bNum, chipEl) {
     // chip doesn't feel unclickable (the conflict is already resolved by order).
     if (aIdx < bIdx) {
       _smgmtChipSetBusy(chipEl, false);
-      _smgmtChipShowError(errEl, `#${bNum} already runs after #${aNum} — nothing to change`);
+      _smgmtChipShowError(errEl, `#${bNum} already runs after #${aNum}: nothing to change`);
       _smgmtChipInFlight.delete(key);
       return;
     }
@@ -14181,9 +14197,9 @@ function _smgmtDagOrderRenderDialog(data) {
   confirmBtn.dataset.isNoop = isNoop ? '1' : '0';
 
   if (partial) {
-    title.textContent = 'Apply DAG Order — Partial Preview';
+    title.textContent = 'Apply DAG Order: Partial Preview';
     const warn = `<div class="gc-note" style="color:var(--amber);margin-bottom:8px">
-      <strong>Warning:</strong> The DAG preview is incomplete — some tickets are unestimated,
+      <strong>Warning:</strong> The DAG preview is incomplete: some tickets are unestimated,
       so their file dependencies are unknown. The order below is based on available data only.
     </div>`;
     body.innerHTML = warn + _smgmtDagOrderDiffHtml(diff, isNoop);
@@ -14197,7 +14213,7 @@ function _smgmtDagOrderRenderDialog(data) {
 
 function _smgmtDagOrderDiffHtml(diff, isNoop) {
   if (isNoop || diff.length === 0) {
-    return '<p style="color:var(--text-muted);margin:0">Order is already up to date — no changes needed.</p>';
+    return '<p style="color:var(--text-muted);margin:0">Order is already up to date: no changes needed.</p>';
   }
   const lines = diff.map(line =>
     `<li style="font-family:var(--mono);font-size:12px;margin:2px 0;color:var(--text)">${escHtml(line)}</li>`
@@ -14488,7 +14504,7 @@ function _preflightBannerHtml(label, missingACItems, missingSizeItems, conflictI
     : '';
   const conflictNums = conflictItems.map(i => `#${i.number}`).join(' ');
   const detailRow2 = conflictItems.length > 0
-    ? `<div class="pf-detail-row"><i class="ti ti-git-branch" style="color:var(--green)"></i><span class="pf-detail-nums">${conflictNums}</span><span>conflicting labels — order planned by DAG</span></div>`
+    ? `<div class="pf-detail-row"><i class="ti ti-git-branch" style="color:var(--green)"></i><span class="pf-detail-nums">${conflictNums}</span><span>conflicting labels: order planned by DAG</span></div>`
     : '';
 
   const fixable = missingACItems.length > 0 || missingSizeItems.length > 0;
@@ -14779,7 +14795,7 @@ function openLvDispatchLog(label, repo) {
   _lvCurrentIssue = null;
   _lvCurrentRepo  = repo;
   const n = parseInt(label.split('-')[1], 10);
-  document.getElementById('lv-modal-title').textContent = `Dispatch log — Sprint ${n}`;
+  document.getElementById('lv-modal-title').textContent = `Dispatch log: Sprint ${n}`;
   _lvLoad();
   document.getElementById('lv-backdrop').classList.remove('hidden');
   document.getElementById('lv-modal').classList.remove('hidden');
@@ -14790,7 +14806,7 @@ function openLvIssueLog(issueNum, label, repo) {
   _lvCurrentLabel = label;
   _lvCurrentIssue = issueNum;
   _lvCurrentRepo  = repo;
-  document.getElementById('lv-modal-title').textContent = `Issue log — #${issueNum}`;
+  document.getElementById('lv-modal-title').textContent = `Issue log: #${issueNum}`;
   _lvLoad();
   document.getElementById('lv-backdrop').classList.remove('hidden');
   document.getElementById('lv-modal').classList.remove('hidden');
@@ -15517,7 +15533,7 @@ function _smgmtRunHeadHtml(label, live, isLinger) {
   // linger snapshot note remains; live elapsed lives in the timeline.
   const cancelled = isLinger && live && live.run_state === 'cancelled';
   const metaParts = [];
-  if (isLinger) metaParts.push(cancelled ? 'cancelled — snapshot' : 'finished — snapshot');
+  if (isLinger) metaParts.push(cancelled ? 'cancelled: snapshot' : 'finished: snapshot');
   const safeLabel = escHtml(label);
   const badge = isLinger
     ? (cancelled
@@ -15711,13 +15727,13 @@ function _smgmtRailLevelMeta(L, live) {
   const total = L.issues.length;
   if (L.state === 'done') {
     const dur = _fmtTicketElapsed(_smgmtLevelDurationSecs(L.issues));
-    return dur ? `gate passed — all done · ${dur}` : 'gate passed — all done';
+    return dur ? `gate passed: all done · ${dur}` : 'gate passed: all done';
   }
   if (L.state === 'active') {
     const tail = (live && live.pipeline_mode)
       ? 'pipeline: coder & tester concurrent'
       : `${done} of ${total} in flight`;
-    return `${done} of ${total} done — ${tail}`;
+    return `${done} of ${total} done: ${tail}`;
   }
   if (L.state === 'queued') {
     return L.level > 1 ? `waits for level ${L.level - 1}` : 'queued';
@@ -15756,7 +15772,7 @@ function _smgmtRailNodeHtml(iss, live) {
   // failure), so label it plainly: "1st attempt — failed", etc. The node also
   // gets an amber tint so a pending-retry reads differently from a fresh queue.
   const fixBadge = fr
-    ? `<span class="node-fix-badge">${_ordinalAttempt(fr)} attempt — failed</span>` : '';
+    ? `<span class="node-fix-badge">${_ordinalAttempt(fr)} attempt: failed</span>` : '';
   let agentBadge = '';
   if (state === 'coder-active') {
     const cm = _shortModelName(iss.coder_model);
@@ -16186,7 +16202,7 @@ function _smgmtLanesHtml(label, live) {
       );
       return _smgmtLaneChipHtml(iss.number, working, isRetry);
     }).join('');
-    const emptyText = isWorkingRow ? '— idle' : '—';
+    const emptyText = isWorkingRow ? 'idle' : '—';
     const placeholder = items.length === 0
       ? `<span class="lane-chip-empty">${emptyText}</span>`
       : '';
@@ -17088,7 +17104,7 @@ let _smgmtOrchExpanded = false;    // true when orchestrator panel is in "show m
 let _smgmtOrchLastTail = '';       // plain-text dispatch log tail (for clipboard copy)
 let _smgmtAiLabel = '';            // sprint label bound to the All Issues panel
 let _smgmtAiExpandedNums = new Set(); // issue numbers whose inline log is currently open
-const _smgmtAiLogCache = {};       // num → { html, tail } — avoids log flicker on live poll
+const _smgmtAiLogCache = {};       // num → { html, tail }: avoids log flicker on live poll
 const _smgmtAiFetchGen = {};       // num → fetch generation (drop stale responses)
 
 /** The agent colour-token key for an issue (lg-* contract); 'orchestrator' for
@@ -17329,7 +17345,7 @@ function _smgmtInspectorStreamTick() {
         if (String(_smgmtInspectorTab) !== want) return;
         const otail = (od && typeof od.tail === 'string') ? od.tail : '';
         const note = `<div class="log-fallback-note">#${escHtml(String(tab))} hasn't `
-          + `written output yet — Claude returns it when the step finishes. `
+          + `written output yet: Claude returns it when the step finishes. `
           + `Showing the orchestrator log meanwhile.</div>`;
         if (!otail.trim()) {
           bodyEl.innerHTML = note;
@@ -17355,7 +17371,7 @@ function _smgmtInspectorClose() {
 // more" loads the full sprint log (scrollable); "Show less" collapses back.
 
 const _SMGMT_ORCH_COLLAPSED_LINES = 10;
-const _SMGMT_ORCH_FULL_LINES = 2000; // API cap — entire sprint dispatch log
+const _SMGMT_ORCH_FULL_LINES = 2000; // API cap: entire sprint dispatch log
 
 /** Fetch dispatch-log tail and render into the orchestrator panel body. */
 function _smgmtOrchFetchLines(label, tailLines, opts) {
@@ -17432,7 +17448,7 @@ async function _smgmtOrchCopyLog(label) {
     await _copyTextWithFallback(text);
     _smgmtShowToast('Orchestrator log copied to clipboard');
   } catch (e) {
-    _smgmtShowToast('Copy failed — try again');
+    _smgmtShowToast('Copy failed: try again');
   }
 }
 
@@ -18502,7 +18518,7 @@ async function _smgmtRetryEstimation(issueNum, btn) {
 
   const repo = _smgmtRepo();
   if (!repo) {
-    _smgmtShowToast('No repo configured — cannot estimate');
+    _smgmtShowToast('No repo configured: cannot estimate');
     return;
   }
 
@@ -18564,7 +18580,7 @@ function _smgmtBulkEstRowMenus(container, disabled) {
 // ── Bulk estimate (issue #598) ────────────────────────────────────────────────
 async function _smgmtBulkEstimate(sprintLabel, btnEl) {
   const repo = _smgmtRepo();
-  if (!repo) { _smgmtShowToast('No repo configured — cannot estimate'); return; }
+  if (!repo) { _smgmtShowToast('No repo configured: cannot estimate'); return; }
 
   const containerId = sprintLabel === '__backlog__'
     ? 'smgmt-backlog-tickets'
@@ -18637,7 +18653,7 @@ let _blTriageCtx = null;
 
 async function _blCleanupBacklog(btnEl) {
   const repo = _smgmtRepo();
-  if (!repo) { _smgmtShowToast('No repo configured — cannot clean backlog'); return; }
+  if (!repo) { _smgmtShowToast('No repo configured: cannot clean backlog'); return; }
   const parts = repo.split('/');
   const owner = parts[0];
   const repoName = parts.slice(1).join('/');
@@ -18658,7 +18674,7 @@ async function _blCleanupBacklog(btnEl) {
     const testCands = (preview.candidates || []).filter(c => c.category === 'test_issue');
     const tickets = triage.tickets || [];
     if (!testCands.length && !tickets.length) {
-      _smgmtShowToast('Backlog looks clean — no follow-ups or test tickets to triage');
+      _smgmtShowToast('Backlog looks clean: no follow-ups or test tickets to triage');
       return;
     }
     _blTriageCtx = { owner, repoName };
@@ -18827,7 +18843,7 @@ async function _blTriageConfirm(btn) {
     if (label) label.textContent = `Closing ${done} / ${nums.length}…`;
     if (log) log.scrollTop = log.scrollHeight;
   }
-  if (label) label.textContent = `Done — ${closed} closed${failed ? `, ${failed} failed` : ''}.`;
+  if (label) label.textContent = `Done: ${closed} closed${failed ? `, ${failed} failed` : ''}.`;
   if (foot) {
     foot.style.display = '';
     foot.innerHTML = `<span style="flex:1"></span><button class="rm-btn rm-btn-prim" onclick="_blTriageClose()">Done</button>`;
@@ -18838,7 +18854,7 @@ async function _blTriageConfirm(btn) {
 // ── Fix all pre-flight issues (generate missing AC + estimate unsized) ────────
 async function _smgmtPreflightFix(label, btn) {
   const repo = _smgmtRepo();
-  if (!repo) { _smgmtShowToast('No repo configured — cannot fix pre-flight'); return; }
+  if (!repo) { _smgmtShowToast('No repo configured: cannot fix pre-flight'); return; }
 
   const cached = _preflightItemsCache[label];
   const fixItems = cached
@@ -18906,7 +18922,7 @@ async function _smgmtPreflightFix(label, btn) {
       if (summary.skipped)   parts.push(`${summary.skipped} already ok`);
       _smgmtPreflightFixPillSet(btn, parts.join(', ') || 'Done', true);
       if (summary.errors && summary.errors.length) {
-        _smgmtShowToast(`Pre-flight fix: ${summary.errors.length} error(s) — ${summary.errors[0]}`);
+        _smgmtShowToast(`Pre-flight fix: ${summary.errors.length} error(s): ${summary.errors[0]}`);
       }
     } else {
       _smgmtPreflightFixPillSet(btn, 'Done', true);
@@ -18962,7 +18978,7 @@ function _makeStaleEstimateBadge(issueNum) {
   btn.className = 'smgmt-stale-badge';
   btn.dataset.stale = 'true';
   btn.tabIndex = 0;
-  btn.title = 'Estimate may be outdated — issue body changed since last estimate';
+  btn.title = 'Estimate may be outdated: issue body changed since last estimate';
   btn.textContent = 'stale';
   btn.onclick = (ev) => { ev.stopPropagation(); _smgmtReEstimate(issueNum, btn); };
   btn.onkeydown = (ev) => {
@@ -19099,11 +19115,11 @@ async function _smgmtReEstimateRun(issueNum, rowBtn) {
       if (isStaleBtn) {
         const restored = _makeStaleEstimateBadge(issueNum);
         restored.classList.add('smgmt-stale-badge--error');
-        restored.title = 'Re-estimate failed — click to retry';
+        restored.title = 'Re-estimate failed: click to retry';
         rowBtn.replaceWith(restored);
         setTimeout(() => {
           restored.classList.remove('smgmt-stale-badge--error');
-          restored.title = 'Estimate may be outdated — issue body changed since last estimate';
+          restored.title = 'Estimate may be outdated: issue body changed since last estimate';
         }, 3000);
       } else if (rowBtn.classList.contains('smgmt-reestimate-btn')) {
         const errBadge = document.createElement('span');
@@ -19279,7 +19295,7 @@ function _smgmtBulkReEstShowError(failed, doneCount) {
   const errorEl = document.getElementById('smgmt-op-error');
   const doneEl = document.getElementById('smgmt-op-done');
   const msgEl   = document.getElementById('smgmt-move-overlay-msg');
-  if (msgEl) msgEl.textContent = `Done — ${failed.length} failed`;
+  if (msgEl) msgEl.textContent = `Done: ${failed.length} failed`;
   if (doneEl) doneEl.hidden = true;
   if (typeof patchProgressActivity === 'function') {
     patchProgressActivity('smgmt-op-pa-host', {
@@ -19651,12 +19667,12 @@ function _smgmtUpdateCapBar(label) {
 
     let hintClass = 'cap-hint', hintText;
     if (total > budget) {
-      hintText = `${escHtml(sizeBreakdown)} — <strong>over budget by ~${escHtml(fmtDur(total - budget))}</strong>`;
+      hintText = `${escHtml(sizeBreakdown)}: <strong>over budget by ~${escHtml(fmtDur(total - budget))}</strong>`;
       hintClass = 'cap-hint cap-hint--over';
     } else {
       const headroom = budget - total;
       const headroomDisplay = fmtDur(headroom);
-      hintText = `${escHtml(sizeBreakdown)} — <strong>${escHtml(headroomDisplay)} headroom</strong>`;
+      hintText = `${escHtml(sizeBreakdown)}: <strong>${escHtml(headroomDisplay)} headroom</strong>`;
     }
     hintText += ' · budget in Project Settings · calibrated minutes';
     if (unestimated > 0) {
@@ -19983,7 +19999,7 @@ async function smgmtDeleteSprint(label) {
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     const toastMsg = data.unlabelled_count > 0
-      ? `${displayName} deleted — removed label from ${data.unlabelled_count} ticket${data.unlabelled_count !== 1 ? 's' : ''}.`
+      ? `${displayName} deleted: removed label from ${data.unlabelled_count} ticket${data.unlabelled_count !== 1 ? 's' : ''}.`
       : `${displayName} deleted.`;
     _smgmtShowToast(toastMsg);
     await loadSprintMgmt();
@@ -20024,7 +20040,7 @@ async function smgmtUatSignoffSprint(label) {
     });
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
-    _smgmtShowToast(`${displayName} signed off — ${data.count} ticket${data.count !== 1 ? 's' : ''} closed.`);
+    _smgmtShowToast(`${displayName} signed off: ${data.count} ticket${data.count !== 1 ? 's' : ''} closed.`);
     await loadSprintMgmt();
   } catch (e) {
     alert('Sign-off failed: ' + e.message);
@@ -20293,7 +20309,7 @@ async function _blMaybeLevelDelta(targetLabel, nums) {
       + `?project=${encodeURIComponent(repo)}&add=${nums.join(',')}`,
       { method: 'GET' }
     );
-    if (!res.ok) return;                       // endpoint absent (404) — omit silently
+    if (!res.ok) return;                       // endpoint absent (404): omit silently
     const data = await res.json();
     if (data == null || data.level_delta == null) return;
     const sel = document.getElementById('bl-target');
@@ -20516,7 +20532,7 @@ async function _smgmtHotswapConfirm() {
     }
     _smgmtBoardLog('Refreshing board…', 'step');
     await _smgmtReloadBoardPreserveView();
-    _smgmtShowToast(`Hotswap complete — ${incomingNums.length} ticket${incomingNums.length !== 1 ? 's' : ''} now in Sprint ${targetNum}.`);
+    _smgmtShowToast(`Hotswap complete: ${incomingNums.length} ticket${incomingNums.length !== 1 ? 's' : ''} now in Sprint ${targetNum}.`);
   } catch (e) {
     _smgmtBoardLog(`✗ ${e.message}`, 'err');
     _smgmtShowToast('Hotswap failed: ' + e.message);
@@ -20552,7 +20568,7 @@ function _smgmtMoveToOpen(event, issueNum, fromSprintLabel) {
   _smgmtMoveToModalOpen(issueNum, fromSprintLabel || null);
 }
 
-function _smgmtMoveToOutsideHandler() { /* legacy — popup retired */ }
+function _smgmtMoveToOutsideHandler() { /* legacy: popup retired */ }
 
 function _smgmtMoveToClose() {
   const popup = document.getElementById('smgmt-moveto-popup');
@@ -20716,7 +20732,7 @@ function _smgmtMoveModalShow({ title, infoLabel, infoText, fromLabel }) {
     const isCurrent = lbl === fromLabel;
     const locked    = t.running;
     const disabled  = isCurrent || locked;
-    const note      = isCurrent ? ' (current)' : (locked ? ' (running — locked)' : '');
+    const note      = isCurrent ? ' (current)' : (locked ? ' (running: locked)' : '');
     const count     = _smgmtSprintIssueCount(lbl);
     const countHtml = count > 0
       ? `<span class="mt-option-count">${count} ticket${count !== 1 ? 's' : ''}</span>`
@@ -20774,7 +20790,7 @@ function _smgmtMoveToModalOpen(issueNum, fromLabel) {
   _smgmtMoveModalShow({
     title: 'Move issue to…',
     infoLabel: 'Issue:',
-    infoText: issue ? `#${issue.number} — ${issue.title}` : `#${issueNum}`,
+    infoText: issue ? `#${issue.number}: ${issue.title}` : `#${issueNum}`,
     fromLabel: _smgmtMoveModalFrom,
   });
 }
@@ -20931,7 +20947,7 @@ function _smgmtCloseSelected() {
   if (!_smgmtSelectedIssues || _smgmtSelectedIssues.size === 0) return;
   const repo = _smgmtRepo();
   if (!repo) {
-    _smgmtShowToast('Cannot close — project repo not loaded');
+    _smgmtShowToast('Cannot close: project repo not loaded');
     return;
   }
   const issues = _smgmtData?.issues || [];
@@ -20954,7 +20970,7 @@ function _smgmtCloseIssueOpen(issueNum) {
   _smgmtCloseIssueNum = issueNum;
   const issue = (_smgmtData?.issues || []).find(i => i.number === issueNum);
   document.getElementById('ci-ticket-info').textContent =
-    issue ? `#${issue.number} — ${issue.title}` : `#${issueNum}`;
+    issue ? `#${issue.number}: ${issue.title}` : `#${issueNum}`;
   const errEl = document.getElementById('ci-error');
   errEl.textContent = '';
   errEl.classList.add('hidden');
@@ -21136,8 +21152,8 @@ async function _smgmtKbMoveSprint(delta) {
   const targetIdx = colIdx + delta;
   if (targetIdx < 0 || targetIdx >= sprints.length) {
     const msg = delta > 0
-      ? 'No next sprint — card is already in the last sprint'
-      : 'No previous sprint — card is already in the first sprint';
+      ? 'No next sprint: card is already in the last sprint'
+      : 'No previous sprint: card is already in the first sprint';
     _smgmtShowToast(msg);
     _smgmtKbAnnounceMsg(msg);
     return;
@@ -21544,15 +21560,15 @@ function lintTicket(title, body) {
   const issues = [];
   const combined = (title + ' ' + body).trim();
   if (combined.length < 20) {
-    issues.push('Too short — add more detail (combined text under 20 characters).');
+    issues.push('Too short: add more detail (combined text under 20 characters).');
   }
   const titleWords = title.toLowerCase().split(/\W+/).filter(Boolean);
   if (!_LINT_ACTION_VERBS.some(v => titleWords.includes(v))) {
-    issues.push('No action verb in title — start with a verb like: add, fix, update, implement, refactor…');
+    issues.push('No action verb in title: start with a verb like: add, fix, update, implement, refactor…');
   }
   const bodyLower = body.toLowerCase();
   if (!_LINT_ACCEPTANCE_SIGNALS.some(s => bodyLower.includes(s))) {
-    issues.push('No acceptance signal — include "AC:", "done when", "expected", or a checkbox list (- [ ]) in the body.');
+    issues.push('No acceptance signal: include "AC:", "done when", "expected", or a checkbox list (- [ ]) in the body.');
   }
   return issues;
 }
@@ -21593,7 +21609,7 @@ function _ntOnDrop(event) {
 
 function _ntAddFiles(incoming) {
   if (typeof BC_ALLOWED_EXTS === 'undefined') {
-    throw new Error('BC_ALLOWED_EXTS is not defined — cannot validate attachment extensions');
+    throw new Error('BC_ALLOWED_EXTS is not defined: cannot validate attachment extensions');
   }
   const errEl = document.getElementById('nt-file-error');
   if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
@@ -22075,7 +22091,7 @@ function _setupModals() {
     const count = parseInt((document.getElementById('ns-count') || {}).value || '1', 10);
 
     const repo = _cachedFullRepo[_slug] || null;
-    if (!repo) { _nsShowError('Project not found — please reload the page.'); return; }
+    if (!repo) { _nsShowError('Project not found: please reload the page.'); return; }
 
     this.disabled = true;
     this.textContent = 'Creating…';
@@ -22092,7 +22108,7 @@ function _setupModals() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ project: repo, sprint_number: num }),
         });
-        if (resp.status === 409) continue;  // already exists — skip
+        if (resp.status === 409) continue;  // already exists: skip
         if (!resp.ok) {
           const data = await resp.json().catch(() => ({}));
           throw new Error(data.detail || 'HTTP ' + resp.status);
@@ -22106,7 +22122,7 @@ function _setupModals() {
       // The backend names the failed step + reason in data.detail (issue #857);
       // surface it verbatim and keep the dialog open so the failure is loud and
       // never silently resolves to a success/idle state.
-      _nsShowError(err.message || "Couldn't create sprint — unknown error");
+      _nsShowError(err.message || "Couldn't create sprint: unknown error");
       this.disabled = false;
       this.textContent = 'Create Sprint';
     }
@@ -22247,7 +22263,7 @@ function _setupModals() {
         modal.scrollTop = modal.scrollHeight;
       });
     } catch (err) {
-      document.getElementById('nt-error').textContent = "Couldn't generate draft — " + err.message;
+      document.getElementById('nt-error').textContent = "Couldn't generate draft: " + err.message;
       document.getElementById('nt-error').classList.remove('hidden');
     } finally {
       this.disabled = false;
@@ -22313,7 +22329,7 @@ function _setupModals() {
       await loadSprintMgmt();
       loadTickets().catch(() => {});
     } catch (err) {
-      document.getElementById('nt-error').textContent = "Couldn't post ticket — " + err.message;
+      document.getElementById('nt-error').textContent = "Couldn't post ticket: " + err.message;
       document.getElementById('nt-error').classList.remove('hidden');
     } finally {
       this.disabled = false;
@@ -22363,7 +22379,7 @@ let _bcTouchGhost    = null;        // floating ghost element during touch drag
 let _bcEstimateGatePassed = false;  // Draft/Estimate stage → Sprint stage gate (user-triggered)
 let _bcSprintConfirmed = false;     // Sprint stage → Post stage gate
 let _bcPosting         = false;     // true while posting to GitHub (stays true until operator presses Done)
-let _bcPostingComplete = false;     // true once the post run finished — hang on the progress view for review + retry
+let _bcPostingComplete = false;     // true once the post run finished: hang on the progress view for review + retry
 let _bcPostingIndices  = [];        // indices of tickets submitted to post-selected (issue #931)
 let _bcSprintsLoadedFor = null;     // repo the Sprint dropdown was last populated for
 let _bcReestimateTimers = {};       // index -> debounce timer for auto re-estimate on edit
@@ -22911,7 +22927,7 @@ function _bcUpdateCounter() {
   if (bannerEl) {
     bannerEl.classList.remove('bc-limit-banner--warn', 'bc-limit-banner--error');
     if (n >= BC_MAX_PROMPTS) {
-      bannerEl.innerHTML = '&#9888; <strong>Batch cap reached</strong> — additional prompts will be ignored';
+      bannerEl.innerHTML = '&#9888; <strong>Batch cap reached</strong>: additional prompts will be ignored';
       bannerEl.classList.add('bc-limit-banner--error');
       bannerEl.classList.remove('hidden');
     } else if (n >= BC_WARN_PROMPTS) {
@@ -23070,7 +23086,7 @@ function _bcTouchStart(e, i) {
   e.preventDefault();
   const touch = e.touches[0];
   const ghost = document.createElement('div');
-  ghost.style.cssText = 'position:fixed;opacity:.75;pointer-events:none;z-index:9999;background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:4px 10px;font-size:12px;max-width:220px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono)';
+  ghost.style.cssText = 'position:fixed;opacity:.75;pointer-events:none;z-index:var(--z-system);background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:4px 10px;font-size:12px;max-width:220px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono)';
   ghost.textContent = '#' + (i + 1) + ' ' + (_bcPromptOrder[i] || '').slice(0, 50);
   ghost.style.left = (touch.clientX + 12) + 'px';
   ghost.style.top  = (touch.clientY + 12) + 'px';
@@ -23419,12 +23435,12 @@ function _bcRenderStep2() {
   }
   if (banner) {
     if (job.status === 'running') {
-      banner.innerHTML = `BA is drafting ${total} tickets in parallel — ` +
+      banner.innerHTML = `BA is drafting ${total} tickets in parallel: ` +
         `${sized + estimateFailed} done, ${drafting + estimating + created} running, ${pending} queued` +
         `<span class="bc-concurrency-pill">concurrency: ${concurrency}</span>`;
     } else if (job.status === 'drafts_ready') {
       const draftCount = tickets.filter(t => t.state === 'draft_ready' && !_bcRemovedRows.has(t.index)).length;
-      banner.innerHTML = `${draftCount} draft${draftCount !== 1 ? 's' : ''} ready — edit title and body, then post to GitHub.`;
+      banner.innerHTML = `${draftCount} draft${draftCount !== 1 ? 's' : ''} ready: edit title and body, then post to GitHub.`;
     } else if (job.status === 'done') {
       if (sizeWarning > 0) {
         banner.innerHTML = `All tickets processed. ${sizeWarning} ticket${sizeWarning > 1 ? 's' : ''} need size remediation.`;
@@ -23435,7 +23451,7 @@ function _bcRenderStep2() {
       banner.innerHTML = `Stopped. ${sized + estimateFailed} estimated, ${failed} failed, ${skipped} skipped.`;
     } else if (job.status === 'cancelled') {
       const cancelled = tickets.filter(t => t.state === 'cancelled').length;
-      banner.innerHTML = `Job interrupted — server restarted. ${created} created, ${cancelled} not completed. Dismiss to start a new job.`;
+      banner.innerHTML = `Job interrupted: server restarted. ${created} created, ${cancelled} not completed. Dismiss to start a new job.`;
     }
   }
 
@@ -23530,7 +23546,7 @@ function _bcRenderStep2() {
       reviewPostBtn.disabled = selCount === 0;
       reviewPostBtn.classList.remove('hidden');
     }
-  } else if (stage === 'posting') {                     // posting to GitHub — show shared progress component
+  } else if (stage === 'posting') {                     // posting to GitHub: show shared progress component
     if (_bcPostingComplete) {
       // Post run finished — hang here for review + retry; leave only on Done.
       if (stopBtn) stopBtn.classList.add('hidden');
@@ -23712,7 +23728,7 @@ function _bcRenderCard(t) {
     actions = `<button class="bc-action-btn" title="Skip" onclick="bcSkipTicket(${t.index})">&#x00D7;</button>`;
   } else if (t.state === 'cancelled') {
     preview = escHtml((t.prompt || '').slice(0, 80));
-    label   = 'Cancelled — server restarted';
+    label   = 'Cancelled: server restarted';
     actions = `<button class="bc-action-btn" title="Retry" onclick="bcRetryTicket(${t.index})">&#x21BB;</button>`;
   } else if (t.state === 'drafting') {
     preview = 'BA polishing prompt → drafting AC and UAT steps...';
@@ -23772,7 +23788,7 @@ function _bcRenderCard(t) {
     const GH_LIMIT = 65536;
     const counterClass = charLen > GH_LIMIT ? 'bc-char-counter bc-char-counter--over' : 'bc-char-counter';
     const retryMetaHtml = retryCount > 0
-      ? `<div class="bc-retry-meta">Retry #${retryCount} — last attempt: ${escHtml(lastErr.slice(0, 80))}</div>`
+      ? `<div class="bc-retry-meta">Retry #${retryCount}: last attempt: ${escHtml(lastErr.slice(0, 80))}</div>`
       : '';
 
     // Build the expanded detail section (appended after the standard card body)
@@ -24538,7 +24554,7 @@ async function bcPostSelected() {
   // Milestone chosen at the Sprint stage applies to every ticket (issue #879).
   const milestone = (document.getElementById('bc-milestone') || {}).value || '';
   _bcPosting = true;  // → footer shows "Posting…"; hang on the progress view on done (operator presses Done to leave)
-  _bcPostingComplete = false;  // fresh run — not yet hung for review
+  _bcPostingComplete = false;  // fresh run: not yet hung for review
   _bcPostingIndices = toPost.map(t => t.index);  // track which tickets are being posted (issue #931)
   bcCancelReview();
   _bcRenderStep2();  // show posting-progress immediately (don't wait for SSE)
@@ -24669,8 +24685,8 @@ function _gssRender(data) {
     }).join('');
 
   const SECRETS = [
-    { key: 'github_token_set',  label: 'GITHUB_TOKEN', note: 'Optional — the GitHub CLI (gh auth) is used when unset' },
-    { key: 'database_url_set',  label: 'DATABASE_URL', note: 'Optional — SQLite is the live store; Postgres is export-only' },
+    { key: 'github_token_set',  label: 'GITHUB_TOKEN', note: 'Optional: the GitHub CLI (gh auth) is used when unset' },
+    { key: 'database_url_set',  label: 'DATABASE_URL', note: 'Optional: SQLite is the live store; Postgres is export-only' },
   ];
   const secretRows = SECRETS.map(s => {
     const isSet = !!data[s.key];
@@ -24744,7 +24760,7 @@ function _gssRender(data) {
     <div class="gss-card">
       <div class="gss-card-head">
         <i class="ti ti-toggle-left" style="color:var(--text-muted)"></i>
-        <div><div class="gss-card-title">Feature flags</div><div class="gss-card-sub">Optional product surfaces — takes effect after save (no server restart). Env vars in <code>.env</code> override these when set.</div></div>
+        <div><div class="gss-card-title">Feature flags</div><div class="gss-card-sub">Optional product surfaces: takes effect after save (no server restart). Env vars in <code>.env</code> override these when set.</div></div>
       </div>
       <div class="gss-card-body">
         <div class="gss-row">
@@ -24799,7 +24815,7 @@ function _gssRender(data) {
     <div class="gss-card">
       <div class="gss-card-head">
         <i class="ti ti-lock" style="color:var(--text-muted)"></i>
-        <div><div class="gss-card-title">Secrets</div><div class="gss-card-sub">Presence indicators only — values are never shown or editable here</div></div>
+        <div><div class="gss-card-title">Secrets</div><div class="gss-card-sub">Presence indicators only: values are never shown or editable here</div></div>
       </div>
       <div class="gss-card-body">${secretRows}</div>
     </div>
@@ -24809,7 +24825,7 @@ function _gssRender(data) {
         <i class="ti ti-refresh" style="color:var(--text-muted)"></i>
         <div>
           <div class="gss-card-title">Settings Sync</div>
-          <div class="gss-card-sub">Sync settings between local files and Neon DB — diff preview before any write</div>
+          <div class="gss-card-sub">Sync settings between local files and Neon DB: diff preview before any write</div>
         </div>
       </div>
       <div class="gss-card-body">
@@ -24834,7 +24850,7 @@ function _gssRender(data) {
           </div>
         </div>
         <div id="gss-sync-already-in-sync" style="display:none" class="gss-diff-empty">
-          <i class="ti ti-circle-check"></i> Already in sync — no changes to apply.
+          <i class="ti ti-circle-check"></i> Already in sync: no changes to apply.
         </div>
         <div id="gss-sync-error" class="gss-sync-error" style="display:none"></div>
       </div>
@@ -26415,13 +26431,13 @@ document.addEventListener('keydown', function(e) {
           <label class="modal-label" style="margin:0">Label Presets</label>
           <button type="button" class="lp-save-btn" id="nt-lp-save-btn" onclick="_lpSavePreset('nt')">Save as Preset</button>
         </div>
-        <div class="lp-empty hidden" id="nt-lp-empty">No presets yet — select labels and click "Save as Preset".</div>
+        <div class="lp-empty hidden" id="nt-lp-empty">No presets yet: select labels and click "Save as Preset".</div>
         <div id="nt-lp-list" class="lp-list"></div>
         <div class="lp-error hidden" id="nt-lp-error" role="alert" aria-live="polite"></div>
       </div>
 
       <div class="modal-field" style="margin-bottom:0">
-        <label class="modal-label">Attachments <span class="modal-hint" style="font-weight:normal;color:var(--text-muted)">(optional — max 25 MB per file, 50 MB total)</span></label>
+        <label class="modal-label">Attachments <span class="modal-hint" style="font-weight:normal;color:var(--text-muted)">(optional: max 25 MB per file, 50 MB total)</span></label>
         <div class="dt-dropzone nt-dropzone" id="nt-dropzone"
              ondragover="event.preventDefault(); this.classList.add('drag-over')"
              ondragleave="this.classList.remove('drag-over')"
@@ -26437,8 +26453,8 @@ document.addEventListener('keydown', function(e) {
       </div>
     </div>
     <div style="padding: 0 20px 4px">
-      <div id="nt-warn-label" class="nt-warn-item hidden"><i class="ti ti-alert-triangle"></i> No label assigned — add one below or leave blank.</div>
-      <div id="nt-warn-attach" class="nt-warn-item hidden"><i class="ti ti-alert-triangle"></i> No attachments added — add files below or leave blank.</div>
+      <div id="nt-warn-label" class="nt-warn-item hidden"><i class="ti ti-alert-triangle"></i> No label assigned: add one below or leave blank.</div>
+      <div id="nt-warn-attach" class="nt-warn-item hidden"><i class="ti ti-alert-triangle"></i> No attachments added: add files below or leave blank.</div>
     </div>
     <!-- Linter warning (issue #574) -->
     <div id="nt-lint-warn" class="lint-warn-box hidden">
@@ -26588,7 +26604,7 @@ document.addEventListener('keydown', function(e) {
 <!-- ── Dashboard unreachable banner (server down / restart during page load) ── -->
 <div class="dashboard-unreachable-banner hidden" id="dashboard-unreachable-banner" role="alert">
   <i class="ti ti-wifi-off"></i>
-  <span class="dashboard-unreachable-msg">Can't reach dashboard — is the server running?</span>
+  <span class="dashboard-unreachable-msg">Can't reach dashboard: is the server running?</span>
 </div>
 
 <!-- ── Toast notification container (issue #426) ── -->
@@ -26772,7 +26788,7 @@ function _psApplyIdentity(icon, color) {
     _psSelectedIcon = icon;
   } else {
     _psSelectedIcon = _PS_DEFAULT_ICON;
-    msgs.push(`Saved icon "${icon}" is not an available option — showing the default.`);
+    msgs.push(`Saved icon "${icon}" is not an available option: showing the default.`);
   }
   if (!color) {
     _psSelectedColor = _PS_DEFAULT_COLOR;
@@ -26780,7 +26796,7 @@ function _psApplyIdentity(icon, color) {
     _psSelectedColor = color;
   } else {
     _psSelectedColor = _PS_DEFAULT_COLOR;
-    msgs.push(`Saved color "${color}" is not an available option — showing the default.`);
+    msgs.push(`Saved color "${color}" is not an available option: showing the default.`);
   }
   _psRenderIconPicker();
   _psRenderColorPicker();
@@ -27782,7 +27798,7 @@ function deploySaveField(i, field) {
       deployCancelField(i, field);
     })
     .catch(function() {
-      _deployFieldError(i, field, 'Network error — could not save.');
+      _deployFieldError(i, field, 'Network error: could not save.');
     });
 }
 
@@ -27803,7 +27819,7 @@ function _deploySetSha(i, sha) {
 function _deploySetCommitMsg(i, msg) {
   var el = document.getElementById('deploy-card-msg-' + i);
   if (!el) return;
-  el.textContent = (msg && msg !== 'unknown') ? '— ' + msg : '';
+  el.textContent = (msg && msg !== 'unknown') ? msg : '';
 }
 
 // AC7/AC8: paint the run-state pill and re-render the actions so the enable/
@@ -27916,7 +27932,7 @@ function deployCardConfirm(i, action) {
 // the deploy/restart/render flows streams in line by line; only the last
 // DEPLOY_LOG_MAX_LINES are retained so the DOM never grows without bound.
 
-var DEPLOY_LOG_MAX_LINES = 20;        // AC2/AC6 — tail window (10–20 lines)
+var DEPLOY_LOG_MAX_LINES = 20;        // AC2/AC6: tail window (10–20 lines)
 var _deployLogState = {};             // card index → { lines, status, collapsed }
 
 // AC1: the panel markup lives directly beneath its card. Starts hidden until an
@@ -28128,7 +28144,7 @@ function _deployExecViaStream(i, action, verb) {
         // A self-restart/self-deploy bounces the dashboard mid-stream — the
         // connection dropping IS the expected completion signal (AC10).
         if (selfTarget) { _deployShowReconnectOverlay(); return; }
-        _deployLogFinishFailure(i, null, 'Console stream disconnected — the '
+        _deployLogFinishFailure(i, null, 'Console stream disconnected: the '
           + action + ' may still be running; reopening the card will show its result.');
         _deployResetActions(i);
         _deployRefreshRunState(i);
@@ -28230,7 +28246,7 @@ function _deployExecDeployRender(i) {
       }
       var d = res.data || {};
       _deploySetStatus(i, d.status || 'queued');
-      _deployLogPush(i, 'Deploy triggered on Render — tracking build status…');
+      _deployLogPush(i, 'Deploy triggered on Render: tracking build status…');
       _deployPollRender(i);
       _deployResetActions(i);
     })
@@ -28261,7 +28277,7 @@ function _deployExecRestartRender(i) {
         return;
       }
       _deploySetStatus(i, 'building');
-      _deployLogPush(i, 'Restart triggered on Render — tracking status…');
+      _deployLogPush(i, 'Restart triggered on Render: tracking status…');
       _deployPollRender(i);
       _deployResetActions(i);
     })

@@ -170,7 +170,7 @@ async function _bcFetchPreview(owner, repoName, label) {
     const err = await res.json().catch(() => ({}));
     const detail = err.detail || `HTTP ${res.status}`;
     if (res.status === 409 && /merge conflict/i.test(detail)) {
-      throw new Error(`Merge conflict — bulk complete stopped: ${detail}`);
+      throw new Error(`Merge conflict, bulk complete stopped: ${detail}`);
     }
     throw new Error(detail);
   }
@@ -202,7 +202,7 @@ async function _bcMergeStep(owner, repoName, step) {
     const err = await res.json().catch(() => ({}));
     const detail = err.detail || `HTTP ${res.status}`;
     if (res.status === 409 && /merge conflict/i.test(detail)) {
-      throw new Error(`Merge conflict — bulk complete stopped: ${detail}`);
+      throw new Error(`Merge conflict, bulk complete stopped: ${detail}`);
     }
     throw new Error(detail);
   }
@@ -317,7 +317,7 @@ export async function _bcConfirm() {
     // Done closes + refreshes. No auto-dismiss on success.
     _smgmtBoardFinish({
       ok: true,
-      message: `✓ ${sprintLabelDisplay(label)} completed — ${order.length} sprint(s) settled.`,
+      message: `✓ ${sprintLabelDisplay(label)} completed. ${order.length} sprint(s) settled.`,
       onDone: _onDone,
     });
   } catch (e) {

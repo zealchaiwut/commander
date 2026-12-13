@@ -37,10 +37,10 @@ async function _planNextRequest(repo, replace) {
       await loadSprintMgmt();
       _smgmtShowToast(
         `Planned ${data.sprint_label} · ${(data.tickets || []).length} tickets `
-        + `(${data.total_minutes}m) — pending sign-off`);
+        + `(${data.total_minutes}m): pending sign-off`);
       break;
     case 'no_milestone':
-      _smgmtShowToast('No active milestone — nothing to plan.');
+      _smgmtShowToast('No active milestone. Nothing to plan.');
       break;
     case 'empty':
       _smgmtShowToast(data.reason || 'No eligible tickets to plan.');

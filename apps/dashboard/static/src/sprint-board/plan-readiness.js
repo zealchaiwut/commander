@@ -29,7 +29,7 @@ export function planEstimateText(rd) {
  * sprint; "Sprint 166 ready to run" only when every check passes.
  */
 export function planReadinessSentence(display, rd) {
-  if (!rd) return `${display} — checking readiness`;
+  if (!rd) return `${display}: checking readiness`;
   if (rd.ready) return `${display} ready to run`;
   const parts = [];
   for (const c of rd.checks || []) {

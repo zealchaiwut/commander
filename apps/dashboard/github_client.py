@@ -675,6 +675,12 @@ def list_merged_sprint_branches(repo_name: str | None = None) -> set[str]:
     return _cached(key, fetch)
 
 
+def peek_merged_sprint_branches(repo_name: str | None = None) -> set[str]:
+    """Cache-only view of :func:`list_merged_sprint_branches`; never calls gh (#2853)."""
+    hit = _cache.get(f"merged_branches:{_r(repo_name)}")
+    return set(hit[1]) if hit and hit[1] else set()
+
+
 def list_open_issues_for_planning(repo_name: str | None = None,
                                   limit: int = 300) -> list[dict]:
     """Open issues with the fields the sprint planner needs (issue #861).

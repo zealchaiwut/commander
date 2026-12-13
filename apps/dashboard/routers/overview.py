@@ -90,6 +90,14 @@ def _open_issues(repo: str) -> list[dict]:
     return [i for i in issues if i.get("state", "open") == "open"]
 
 
+def _sprint_sort_key(label: str) -> tuple:
+    """Numeric sort key tolerant of dotted labels (sprint-1024.1)."""
+    try:
+        return tuple(int(p) for p in label.split("-", 1)[1].split("."))
+    except (IndexError, ValueError):
+        return (10**9, label)
+
+
 def _project_rows(proj: dict) -> list[dict]:
     repo = proj["repo"]
     slug = repo.split("/")[-1]
@@ -148,8 +156,27 @@ def _project_rows(proj: dict) -> list[dict]:
                 {"type": "retry", "label": "Retry", "href": log},
             ], reason="Sprint failed", created_at=created.get(s)))
 
-    sprints = sorted(set(lifecycle) | set(by_sprint), key=lambda s: int(s.split("-")[1]))
-    sprints = [s for s in sprints if _SPRINT_RE.match(s)]
+    sprints = [s for s in set(lifecycle) | set(by_sprint) if _SPRINT_RE.match(s)]
+    sprints.sort(key=_sprint_sort_key)
+    # Completed / hidden sprints are never actionable; the resolver decides (#2853).
+    from services.sprint_manager import sprint_state as _resolver  # noqa: PLC0415
+    try:
+        live = _resolver.running_sprints(repo)
+        merged = github_client.peek_merged_sprint_branches(repo)
+    except Exception:
+        live, merged = [], set()
+    rows_by_label = {r["label"]: r for r in db.list_sprints_lifecycle()
+                     if r.get("project") == repo and r.get("label")}
+    inactive = {
+        s for s in sprints
+        if _resolver.resolve_sprint_state(
+            s, repo, open_issues=issues, live=live,
+            lifecycle=(rows_by_label.get(s) or {}).get("state"),
+            merged_branches=merged, row=rows_by_label.get(s))["state"]
+        in ("completed", "hidden")
+    }
+    sprints = [s for s in sprints if s not in inactive]
+    rows[:] = [r for r in rows if r["sprint"] not in inactive]
     for s in sprints:
         if lifecycle.get(s) == "ready_to_merge":
             sprint_row("ready_to_merge", s, "finish", "Finish",

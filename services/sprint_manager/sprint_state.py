@@ -18,8 +18,12 @@ Sources, all local — no ``gh`` and no ``git`` call is ever made here:
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
+
+# A never-ran sprint with no open tickets is dropped once older than this (#2853).
+HIDE_AFTER = timedelta(hours=24)
 
 _ACTIVE_OVERNIGHT = frozenset({"queued", "dispatching", "retrying"})
 _ACTIVE_QUEUE = frozenset({"queued", "running"})
@@ -130,8 +134,18 @@ def resolve_sprint_state(
     open_issues: Optional[list[dict]] = None,
     live: Optional[list[dict]] = None,
     lifecycle: Optional[str] = None,
+    merged_branches: Optional[Iterable[str]] = None,
+    signed_off: bool = False,
+    row: Optional[dict] = None,
+    now: Optional[datetime] = None,
 ) -> dict:
-    """Return ``{label, running, on_board, state, open_ticket_count}``.
+    """Return ``{label, running, on_board, state, open_ticket_count, ...}``.
+
+    #2853: with 0 open tickets and not running, the sprint is ``completed`` when
+    its ``sprint/<label>`` branch is in ``merged_branches`` or it was
+    ``signed_off``; and ``hidden`` (with ``purge`` = True) when it never ran and
+    its DB ``row`` is older than 24 h. ``completed`` results carry
+    ``write_completed`` = True when the DB lifecycle is not yet completed.
 
     ``state`` is one of running, draft, ready, needs_signoff, completed, hidden.
     ``on_board`` = open mirrored tickets carrying ``label`` > 0, OR running.
@@ -173,5 +187,50 @@ def resolve_sprint_state(
     if state == "draft" and not on_board:
         state = "hidden"
 
+    write_completed = purge = False
+    if not running and count == 0:
+        shipped = signed_off or f"sprint/{label}" in set(merged_branches or ())
+        if shipped and state != "completed" and lifecycle != "deleted":
+            state = "completed"
+            write_completed = True
+        elif state not in ("completed",) and not shipped and _never_ran(row, lifecycle):
+            created = _parse_ts((row or {}).get("created_at"))
+            if created and (now or datetime.now(timezone.utc)) - created > HIDE_AFTER:
+                state, purge = "hidden", True
     return {"label": label, "running": running, "on_board": on_board,
-            "state": state, "open_ticket_count": count}
+            "state": state, "open_ticket_count": count,
+            "write_completed": write_completed, "purge": purge}
+
+
+def _never_ran(row: Optional[dict], lifecycle: str) -> bool:
+    """A DB row exists, is still draft-like, and no run was ever ingested."""
+    if not row or lifecycle not in ("draft", "unknown"):
+        return False
+    return not (row.get("run_ingested_at") or row.get("started_at"))
+
+
+def _parse_ts(raw) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def apply_sprint_state(res: dict, project: str) -> None:
+    """Persist what :func:`resolve_sprint_state` decided. Local DB only — never GitHub.
+
+    ``completed`` writes lifecycle completed once (idempotent); a purged
+    never-ran sprint has its DB row deleted.
+    """
+    import db  # noqa: PLC0415
+
+    try:
+        if res.get("write_completed"):
+            db.mark_sprint_completed(res["label"], project)
+        elif res.get("purge"):
+            db.delete_sprint_row(res["label"], project)
+    except Exception:
+        pass

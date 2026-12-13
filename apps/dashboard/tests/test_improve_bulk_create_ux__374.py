@@ -62,8 +62,7 @@ def client(tmp_path, monkeypatch):
         ],
     )
 
-    with TestClient(server.app, raise_server_exceptions=False) as c:
-        yield c
+    yield TestClient(server.app, raise_server_exceptions=False)
 
 
 def _bulk_post(client, *, repo="zealchaiwut/commander", prompts=None, concurrency=3,

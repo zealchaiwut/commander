@@ -44,9 +44,6 @@ function _hide(el) {
 }
 
 export function applyFeatureFlags() {
-  if (!planningEnabled()) {
-    _hide(document.getElementById("smgmt-plan-next-btn"));
-  }
   if (!signoffEnabled()) {
     _hide(document.getElementById("snav-signoff"));
   }

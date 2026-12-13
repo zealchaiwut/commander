@@ -675,7 +675,7 @@
     syncTopTabs: () => syncTopTabs,
     topTabFor: () => topTabFor
   });
-  var MORE_TABS = ["tickets", "brain", "deploy", "bulk-create", "settings"];
+  var MORE_TABS = ["tickets", "deploy", "bulk-create", "settings"];
   var SUBVIEW_TO_TOP = { board: "plan", running: "run", history: "history" };
   var TOP_TO_SUBVIEW = { plan: "board", run: "running", history: "history" };
   var TOP_TABS = ["plan", "run", "history", "more"];
@@ -901,7 +901,6 @@
       "tickets",
       "deploy",
       "bulk-create",
-      "brain",
       "settings",
       "global-settings"
     ].forEach((t) => {
@@ -937,8 +936,6 @@
     }
     if (tab === "deploy")
       deployTabInit();
-    if (tab === "brain")
-      brainInit();
     if (tab === "settings")
       projSettingsInit();
     if (tab === "global-settings") {
@@ -1040,9 +1037,6 @@
   function signoffEnabled() {
     return commanderFeatures().signoff === true;
   }
-  function planningEnabled() {
-    return commanderFeatures().planning === true;
-  }
   async function loadCommanderFeatures() {
     try {
       const res = await fetch("/api/environment", { cache: "no-store" });
@@ -1068,9 +1062,6 @@
     el.setAttribute("aria-hidden", "true");
   }
   function applyFeatureFlags() {
-    if (!planningEnabled()) {
-      _hide(document.getElementById("smgmt-plan-next-btn"));
-    }
     if (!signoffEnabled()) {
       _hide(document.getElementById("snav-signoff"));
     }
@@ -1109,7 +1100,7 @@
       return { slug: null, tab: "sprint-mgmt", view, filter };
     const slug = decodeURIComponent(m[1]);
     const rawTab = m[2] || "";
-    const tab = rawTab === "tickets" ? "tickets" : rawTab === "sprint" ? "sprint-mgmt" : rawTab === "bulk-create" ? "bulk-create" : rawTab === "failures" ? "sprint-mgmt" : rawTab === "brain" ? "brain" : rawTab === "deploy" ? "deploy" : rawTab === "settings" ? "settings" : rawTab === "global-settings" ? "global-settings" : "sprint-mgmt";
+    const tab = rawTab === "tickets" ? "tickets" : rawTab === "sprint" ? "sprint-mgmt" : rawTab === "bulk-create" ? "bulk-create" : rawTab === "failures" ? "sprint-mgmt" : rawTab === "deploy" ? "deploy" : rawTab === "settings" ? "settings" : rawTab === "global-settings" ? "global-settings" : "sprint-mgmt";
     if (rawTab === "failures") {
       return { slug, tab, view: "history", filter: "failed" };
     }
@@ -6758,28 +6749,6 @@ ${listing}`
       return false;
     return _smgmtCompareSprintLabels(label, latest) < 0;
   }
-  function _smgmtComputeLeadingEmpty(orderedLabels, issues) {
-    const labeled = new Set((issues || []).map((i) => i.sprint_label).filter(Boolean));
-    const activeBases = /* @__PURE__ */ new Set();
-    for (const lbl of labeled) {
-      const m = /^sprint-(\d+)/.exec(lbl);
-      if (m)
-        activeBases.add(parseInt(m[1], 10));
-    }
-    const leadingEmpty = [];
-    let foundActive = false;
-    for (const lbl of orderedLabels) {
-      if (!/^sprint-\d+$/.test(lbl))
-        continue;
-      const base = parseInt(lbl.replace("sprint-", ""), 10);
-      if (activeBases.has(base)) {
-        foundActive = true;
-        break;
-      }
-      leadingEmpty.push(lbl);
-    }
-    return foundActive ? leadingEmpty : [];
-  }
   function _smgmtRender(data) {
     const listEl = document.getElementById("smgmt-sprint-list");
     if (!listEl)
@@ -7020,7 +6989,6 @@ ${listing}`
     if (typeof _smgmtLoadEstVsActual === "function") {
       _smgmtLoadEstVsActual(orderedLabels);
     }
-    _smgmtUpdateCleanupBtn(data);
     _smgmtLabelFilterRender(issues);
     _smgmtLabelFilterApply();
     _smgmtKbRestoreFocus();
@@ -8791,7 +8759,6 @@ ${listing}`
   globalThis._sHealthBuildHtml = _sHealthBuildHtml;
   globalThis._sHealthStripRender = _sHealthStripRender;
   globalThis.sprintHealthStripInit = sprintHealthStripInit2;
-  globalThis._smgmtComputeLeadingEmpty = _smgmtComputeLeadingEmpty;
   globalThis._smgmtStaleEstimateHtml = _smgmtStaleEstimateHtml;
   globalThis._smgmtLoadPlanningInsights = _smgmtLoadPlanningInsights2;
   globalThis._smgmtEstVsActualSectionHtml = _smgmtEstVsActualSectionHtml;
@@ -10495,187 +10462,6 @@ ${log || ""}`;
     return es;
   }
 
-  // apps/dashboard/static/src/brain/brain.js
-  async function fetchBrainSearch(q, project) {
-    let url = "/api/brain/search?q=" + encodeURIComponent(q);
-    if (project)
-      url += "&project=" + encodeURIComponent(project);
-    const resp = await fetch(url);
-    if (!resp.ok)
-      throw new Error("HTTP " + resp.status);
-    return resp.json();
-  }
-  async function fetchBrainPanels(project) {
-    let url = "/api/brain/panels";
-    if (project)
-      url += "?project=" + encodeURIComponent(project);
-    const resp = await fetch(url);
-    if (!resp.ok)
-      throw new Error("HTTP " + resp.status);
-    return resp.json();
-  }
-  async function fetchBrainDoc(slug, path) {
-    const url = "/api/projects/" + encodeURIComponent(slug) + "/docs/" + path;
-    const resp = await fetch(url);
-    if (!resp.ok)
-      throw new Error("HTTP " + resp.status);
-    return resp.json();
-  }
-  function _esc8(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-  function _sourceLabel(source) {
-    const map = {
-      decisions: "Decision",
-      "bulk-create": "Bulk create",
-      retros: "Retro",
-      docs: "Docs"
-    };
-    return map[source] || source;
-  }
-  function _sourceClass(source) {
-    return "brain-badge brain-badge-" + source;
-  }
-  function _renderHits(hits) {
-    if (!hits || hits.length === 0) {
-      return '<div class="brain-empty">No results found.</div>';
-    }
-    return hits.map(function(h) {
-      const badge = '<span class="' + _sourceClass(h.source) + '">' + _esc8(_sourceLabel(h.source)) + "</span>";
-      const path = _esc8(h.path || "");
-      const snippet = _esc8(h.snippet || "");
-      return '<div class="brain-hit brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-hit-header">' + badge + '<span class="brain-hit-path">' + path + '</span></div><div class="brain-hit-snippet">' + snippet + "</div></div>";
-    }).join("");
-  }
-  function _renderRecentDecisions(items) {
-    if (!items || items.length === 0) {
-      return "<p>No decisions found.</p>";
-    }
-    return items.map(function(d) {
-      const path = _esc8(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc8(d.title || d.path) + "</div>" + (d.decision ? '<div class="brain-panel-item-sub">' + _esc8(d.decision) + "</div>" : "") + "</div>";
-    }).join("");
-  }
-  function _renderOpenDecisions(items) {
-    if (!items || items.length === 0) {
-      return "<p>No open decision items found.</p>";
-    }
-    return items.map(function(d) {
-      const path = _esc8(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-path">' + path + '</div><div class="brain-panel-item-line">' + _esc8(d.line) + "</div></div>";
-    }).join("");
-  }
-  function _renderLastLearnings(items) {
-    if (!items || items.length === 0) {
-      return "<p>No learnings recorded.</p>";
-    }
-    return "<ul>" + items.map(function(l) {
-      return "<li>" + _esc8(l) + "</li>";
-    }).join("") + "</ul>";
-  }
-  function _renderBacklogRationale(items) {
-    if (!items || items.length === 0) {
-      return "<p>No ADR entries found.</p>";
-    }
-    return items.map(function(d) {
-      const path = _esc8(d.path || "");
-      return '<div class="brain-panel-item brain-clickable" tabindex="0" role="button" aria-label="Open ' + path + '" data-doc-path="' + path + '"><div class="brain-panel-item-title">' + _esc8(d.title || d.path) + "</div></div>";
-    }).join("");
-  }
-  var _panelsLoaded = false;
-  var _delegationSetup = false;
-  function _getProject2() {
-    return typeof _projectData !== "undefined" && _projectData ? _projectData.repo || null : null;
-  }
-  function _getSlug() {
-    const repo = _getProject2();
-    return repo ? repo.split("/").pop() : null;
-  }
-  function openBrainDoc(path) {
-    const viewerEl = document.getElementById("brain-doc-viewer");
-    const contentEl = document.getElementById("brain-doc-content");
-    const pathLabelEl = document.getElementById("brain-doc-path-label");
-    const resultsEl = document.getElementById("brain-results");
-    const rootEl = document.getElementById("brain-root");
-    if (!viewerEl || !contentEl)
-      return;
-    if (resultsEl)
-      resultsEl.style.display = "none";
-    if (rootEl)
-      rootEl.style.display = "none";
-    viewerEl.style.display = "";
-    if (pathLabelEl)
-      pathLabelEl.textContent = path;
-    contentEl.innerHTML = '<div class="brain-state"><i class="ti ti-loader brain-spinner"></i>Loading\u2026</div>';
-    const slug = _getSlug();
-    if (!slug) {
-      contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>No project selected.</div>';
-      return;
-    }
-    fetchBrainDoc(slug, path).then(function(data) {
-      const content = data.content || "";
-      const rendered = typeof _mdToHtml === "function" ? '<div class="md-body">' + _mdToHtml(content) + "</div>" : '<pre class="brain-doc-pre">' + _esc8(content) + "</pre>";
-      contentEl.innerHTML = rendered;
-    }).catch(function() {
-      contentEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load document.</div>';
-    });
-  }
-  function _handleDocActivation(e) {
-    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")
-      return;
-    const item = e.target && typeof e.target.closest === "function" ? e.target.closest("[data-doc-path]") : null;
-    if (!item)
-      return;
-    if (e.type === "keydown")
-      e.preventDefault();
-    openBrainDoc(item.getAttribute("data-doc-path"));
-  }
-  function _setupDocDelegation(container) {
-    if (!container)
-      return;
-    container.addEventListener("click", _handleDocActivation);
-    container.addEventListener("keydown", _handleDocActivation);
-  }
-  function brainSearch() {
-    const inputEl = document.getElementById("brain-search-input");
-    const resultsEl = document.getElementById("brain-results");
-    if (!inputEl || !resultsEl)
-      return;
-    const q = (inputEl.value || "").trim();
-    if (!q) {
-      resultsEl.innerHTML = "";
-      return;
-    }
-    resultsEl.innerHTML = '<div class="brain-state"><i class="ti ti-loader brain-spinner"></i>Searching\u2026</div>';
-    fetchBrainSearch(q, _getProject2()).then(function(hits) {
-      resultsEl.innerHTML = _renderHits(hits);
-    }).catch(function() {
-      resultsEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Search failed.</div>';
-    });
-  }
-  function brainInit2() {
-    const root2 = document.getElementById("brain-root");
-    if (!root2)
-      return;
-    if (_panelsLoaded)
-      return;
-    _panelsLoaded = true;
-    if (!_delegationSetup) {
-      _delegationSetup = true;
-      _setupDocDelegation(document.getElementById("brain-results"));
-      _setupDocDelegation(document.getElementById("brain-panels"));
-    }
-    const panelsEl = document.getElementById("brain-panels");
-    if (!panelsEl)
-      return;
-    panelsEl.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading panels"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div></div>';
-    fetchBrainPanels(_getProject2()).then(function(data) {
-      panelsEl.innerHTML = '<div class="brain-panel-grid"><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-book"></i> Recent Decisions</h3><div class="brain-panel-body">' + _renderRecentDecisions(data.recent_decisions) + '</div></section><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-arrow-right"></i> Open \u27F6 DECISION Items</h3><div class="brain-panel-body">' + _renderOpenDecisions(data.open_decisions) + '</div></section><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-bulb"></i> Last Sprint Learnings</h3><div class="brain-panel-body">' + _renderLastLearnings(data.last_learnings) + '</div></section><section class="brain-panel"><h3 class="brain-panel-title"><i class="ti ti-list-check"></i> Backlog with Rationale</h3><div class="brain-panel-body">' + _renderBacklogRationale(data.backlog_rationale) + "</div></section></div>";
-    }).catch(function() {
-      panelsEl.innerHTML = '<div class="brain-state brain-state-error"><i class="ti ti-alert-circle"></i>Failed to load panels.</div>';
-    });
-  }
-
   // apps/dashboard/static/src/overview/needs-attention.js
   var needs_attention_exports = {};
   __export(needs_attention_exports, {
@@ -11318,14 +11104,6 @@ ${log || ""}`;
   root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
   root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
   root.connectBulkSse = connectBulkSse;
-  root.fetchBrainSearch = fetchBrainSearch;
-  root.fetchBrainPanels = fetchBrainPanels;
-  root.brainInit = brainInit2;
-  root.brainSearch = brainSearch;
-  globalThis.fetchBrainSearch = fetchBrainSearch;
-  globalThis.fetchBrainPanels = fetchBrainPanels;
-  globalThis.brainInit = brainInit2;
-  globalThis.brainSearch = brainSearch;
   globalThis.commanderOverview = needs_attention_exports;
   globalThis.commanderOverviewTable = projects_table_exports;
   globalThis.commanderOverviewEnv = environments_exports;

@@ -260,7 +260,6 @@ from routers import (  # noqa: E402
     sidebar_router,
     dev_report_router,
     failures_router,
-    brain_router,
     token_usage_debug_router,
     pages_router,
     project_branches_router,
@@ -347,7 +346,6 @@ app.include_router(docs_router)
 app.include_router(agent_guide_router)
 app.include_router(estimate_jobs_router)
 app.include_router(failures_router)
-app.include_router(brain_router)
 
 
 # ── Middleware ────────────────────────────────────────────────────────────────

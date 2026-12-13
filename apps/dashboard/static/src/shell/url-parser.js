@@ -9,7 +9,6 @@
  *
  * Tab mapping (as of issue #2038):
  *   failures     → 'failures'   (was missing — fell through to sprint-mgmt)
- *   brain        → 'brain'      (was missing — fell through to sprint-mgmt)
  *   deploy       → 'deploy'     (Deploy-tab-extension milestone — was missing,
  *                                 fell through to sprint-mgmt despite the server
  *                                 correctly serving project.html for the URL)
@@ -46,7 +45,6 @@ export function _parseUrlImpl(pathname, search = '') {
             : (rawTab === 'sprint')          ? 'sprint-mgmt'
             : (rawTab === 'bulk-create')     ? 'bulk-create'
             : (rawTab === 'failures')        ? 'sprint-mgmt'   // #2493: Failures tab removed → History(failed)
-            : (rawTab === 'brain')           ? 'brain'
             : (rawTab === 'deploy')          ? 'deploy'
             : (rawTab === 'settings')        ? 'settings'
             : (rawTab === 'global-settings') ? 'global-settings'

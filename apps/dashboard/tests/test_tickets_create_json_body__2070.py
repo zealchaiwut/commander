@@ -54,8 +54,8 @@ def client(tmp_path):
 
     mock_srv = _make_mock_srv(tmp_path)
     with patch("routers.bulk_tickets._server", return_value=mock_srv):
-        with TestClient(app, raise_server_exceptions=True) as c:
-            yield c, mock_srv
+        c = TestClient(app, raise_server_exceptions=True)
+        yield c, mock_srv
 
 
 # ── AC1: JSON body accepted ───────────────────────────────────────────────────

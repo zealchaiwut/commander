@@ -23,7 +23,7 @@ import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows
 import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
 import { planGetReadiness, planReadinessSentence } from "./plan-readiness.js";
-import { planBacklogRender, planBacklogInit } from "./plan-backlog.js";
+import { planBacklogRender, planBacklogInit, planNewSprintTargetHtml } from "./plan-backlog.js";
 import { planPatchHtml } from "./plan-refresh.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
@@ -632,6 +632,7 @@ export function _smgmtRender(data) {
     return !hasChild;
   });
   _smgmtOrderedLabels = orderedLabels;
+  globalThis._smgmtKnownSprintLabels = orderedLabelsRaw; // #2858: new-sprint label must not collide
 
   // Finished sprints (a summary issue exists) — the same GitHub-backed signal
   // the nav pill uses. Finished sprints are not "NEXT UP" and skip pre-flight.
@@ -738,7 +739,8 @@ export function _smgmtRender(data) {
     if (bucket === "ready_to_merge") mergeLabels.push(lbl);
     else if (bucket === "needs_rework") reworkLabels.push(lbl);
     else if (bucket === "running") runningLabels.push(lbl);
-    else draftLabels.push(lbl);
+    else if ((bySprint[lbl] || []).length > 0) draftLabels.push(lbl);
+    // #2858: an empty draft never renders a card; the + New sprint target replaces it.
   }
 
   const sectionLabel = (text, cls) =>
@@ -804,12 +806,13 @@ export function _smgmtRender(data) {
   }
 
   // Section: Draft — pending to run + active planning (single blue frame)
-  if (draftLabels.length > 0) {
+  {
     const draftLabel =
       draftLabels.length === 1 ? "Draft — 1" : `Draft — ${draftLabels.length}`;
     cards += sectionLabel(draftLabel, "smgmt-section-draft");
     cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
     cards += draftLabels.map(_buildCard).join("");
+    cards += planNewSprintTargetHtml();
     cards += `</div>`;
   }
 
@@ -822,7 +825,7 @@ export function _smgmtRender(data) {
 
   // #2498: draft sprints that fail preflight upgrade to the expanded not-ready block.
   for (const l of orderedLabels) {
-    if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
+    if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l) && (bySprint[l] || []).length > 0) {
       planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo(), undefined, () => {
         // Readiness arrived: refresh the focus guide from the same object.
         const g = document.getElementById("smgmt-focus-guide");
@@ -2879,6 +2882,8 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
   const draftLabel = (orderedLabels || []).find((l) => {
     if (_smgmtResolvedAncestors.has(l) || _smgmtRunningLabels.has(l))
       return false;
+    // #2858: only actionable sprints — empty or finished ones are not.
+    if (finishedSet.has(l) || (bySprint[l] || []).length === 0) return false;
     const ps = (planStates[l] || "").toLowerCase();
     return (
       ["draft", "planned", "planning"].includes(ps) ||

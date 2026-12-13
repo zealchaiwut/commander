@@ -139,6 +139,33 @@ export function planDropTarget(unit, y) {
   return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
 }
 
+/** The single "+ New sprint" drop target shown in place of empty drafts (#2858). */
+export function planNewSprintTargetHtml() {
+  return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" ` +
+    `role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> — drop a ticket here</span></div>`;
+}
+
+/** Next free sprint-N label given every known label (dotted children count by base). */
+export function planNextSprintLabel(labels) {
+  let max = 0;
+  for (const l of labels || []) {
+    const m = /^sprint-(\d+)/.exec(String(l));
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `sprint-${max + 1}`;
+}
+
+/** Drop a backlog ticket on + New sprint: assigning a fresh label creates the sprint. */
+export async function planDropNewSprint({ issue, labels, fetch: f = globalThis.fetch }) {
+  const label = planNextSprintLabel(labels);
+  try {
+    await _post(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+  } catch (e) {
+    return { ok: false, error: `Could not create ${label}: ${e.message}` };
+  }
+  return { ok: true, label };
+}
+
 async function _post(f, url, body) {
   const res = await f(url, {
     method: "POST",
@@ -219,6 +246,16 @@ export function planBacklogRender(tickets) {
   } else {
     _refreshList();
   }
+}
+
+async function _handleNewSprintDrop(issue) {
+  const g = globalThis;
+  const res = await planDropNewSprint({ issue, labels: g._smgmtKnownSprintLabels || [] });
+  if (!res.ok) { _showError(res.error); return; }
+  _showError("");
+  _state.tickets = _state.tickets.filter((t) => t.number !== issue);
+  _refreshList();
+  if (typeof g.loadSprintMgmt === "function") g.loadSprintMgmt(true);
 }
 
 async function _handleDrop(issue, unit, y) {
@@ -306,6 +343,7 @@ export function planBacklogInit(doc = globalThis.document) {
     e.dataTransfer.effectAllowed = "move";
   });
   doc.addEventListener("dragover", (e) => {
+    if (e.target.closest && e.target.closest(".plan-new-sprint")) { e.preventDefault(); return; }
     const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
     if (unit && planDropTarget(unit, e.clientY)) e.preventDefault();
   });
@@ -315,6 +353,7 @@ export function planBacklogInit(doc = globalThis.document) {
     const raw = e.dataTransfer.getData("application/x-plan-backlog-issue");
     if (!raw) return;
     e.preventDefault();
+    if (unit.classList && unit.classList.contains("plan-new-sprint")) { _handleNewSprintDrop(Number(raw)); return; }
     _handleDrop(Number(raw), unit, e.clientY);
   });
 }

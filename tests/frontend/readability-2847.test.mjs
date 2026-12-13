@@ -42,7 +42,9 @@ test('test_readability__no_font_size_below_12px', () => {
   });
   walk(STATIC);
   assert.deepEqual(offenders, []);
-  for (const n of ['2xs', 'xs', 'sm']) assert.match(tokens, new RegExp(`--font-size-${n}:\\s*12px`));
+  assert.match(tokens, /--font-size-sm:\s*12px/);
+  // 2xs/xs/md are aliases of the single 12px step (token layer collapse).
+  for (const n of ['2xs', 'xs', 'md']) assert.match(tokens, new RegExp(`--font-size-${n}:\\s*var\\(--font-size-sm\\)`));
 });
 
 test('test_readability__plan_skeleton_while_loading', async () => {

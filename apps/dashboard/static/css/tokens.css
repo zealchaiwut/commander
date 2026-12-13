@@ -64,7 +64,7 @@
   /* Extended palette (from analytics.html) */
   --indigo:    #6d28d9;
   --indigo-bg: #ede9fe;
-  --steel:     #4f7ab8;
+  --steel:     #3b6397;
   --steel-bg:  #e0eaf8;
   --yellow:    #a16207;
   --yellow-bg: #fefce8;
@@ -95,11 +95,11 @@
   --role-ba-bg:       #fce7f3;
   --role-coder:       #7c3aed;
   --role-coder-bg:    #ede9fe;
-  --role-tester:      #d97706;
+  --role-tester:      #92400e;
   --role-tester-bg:   #fef3c7;
-  --role-dispatch:    #2563eb;
+  --role-dispatch:    #1d4ed8;
   --role-dispatch-bg: #dbeafe;
-  --role-system:      #4f7ab8;
+  --role-system:      #3b6397;
   --role-system-bg:   #e0eaf8;
 
   /* 8pt spacing scale */
@@ -116,10 +116,10 @@
   --space-12: 48px;
 
   /* Type scale — font sizes */
-  --font-size-2xs: 12px;
-  --font-size-xs:  12px;
-  --font-size-sm:  12px;
-  --font-size-md:  12px;
+  --font-size-sm:  12px;                    /* the one 12px step */
+  --font-size-2xs: var(--font-size-sm);     /* alias, kept for existing callers */
+  --font-size-xs:  var(--font-size-sm);     /* alias */
+  --font-size-md:  var(--font-size-sm);     /* alias */
   --font-size-base:13px;
   --font-size-lg:  14px;
   --font-size-xl:  16px;
@@ -155,6 +155,13 @@
   --z-nav:    30;
   --z-panel:  60;
   --z-modal:  100;
+  --z-drawer: 150;
+  --z-popover:200;
+  --z-toast:  300;
+  --z-tooltip:400;
+
+  /* Focus ring */
+  --focus-ring: var(--blue);
 }
 
 /* ── Dark theme overrides ─────────────────────────────────────────────────── */
@@ -403,3 +410,21 @@
 .skel-row { height: 18px; }
 @keyframes skel-pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+/* ── Global focus ring (P1-1) ─────────────────────────────────────────────────
+   Component rules that set their own focus style still win by specificity;
+   bare keyboard focus now always shows a ring. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── Global reduced motion (P3-3) ─────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

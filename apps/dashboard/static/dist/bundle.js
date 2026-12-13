@@ -1099,7 +1099,11 @@
   function _parseUrlImpl(pathname, search = "") {
     const m = pathname.match(_PATH_RE);
     const _q = new URLSearchParams(search);
-    const view = (_q.get("view") || "").toLowerCase() || null;
+    let view = (_q.get("view") || "").toLowerCase() || null;
+    if (view === "run")
+      view = "running";
+    else if (view === "plan")
+      view = "board";
     const filter = (_q.get("filter") || "").toLowerCase() || null;
     if (!m)
       return { slug: null, tab: "sprint-mgmt", view, filter };
@@ -1118,6 +1122,29 @@
       return { ...st, tab: "sprint-mgmt", view: "history", filter: "failed" };
     }
     return st;
+  }
+
+  // apps/dashboard/static/src/shell/router.js
+  var _VIEW_TO_SUBVIEW = {
+    plan: "board",
+    board: "board",
+    run: "running",
+    running: "running",
+    history: "history",
+    summary: "history"
+  };
+  function firstSubView(searchOrView) {
+    let v = String(searchOrView || "");
+    if (v.charAt(0) === "?" || v.indexOf("=") >= 0) {
+      v = new URLSearchParams(v).get("view") || "";
+    }
+    return _VIEW_TO_SUBVIEW[v.toLowerCase()] || null;
+  }
+  function renderFirstView(search, show, fallback = "board") {
+    const sub = firstSubView(search) || fallback;
+    if (sub)
+      show(sub);
+    return sub;
   }
 
   // apps/dashboard/static/src/shell/project-switcher.js
@@ -11138,6 +11165,7 @@ ${log || ""}`;
   root.toggleStabDropdown = toggleStabDropdown;
   root.closeAllStabDropdowns = closeAllStabDropdowns;
   root.parseUrl = parseUrl2;
+  root.renderFirstView = renderFirstView;
   root.buildProjectSwitcherOptions = buildProjectSwitcherOptions;
   root.navigateToProject = navigateToProject;
   root.loadCommanderFeatures = loadCommanderFeatures;

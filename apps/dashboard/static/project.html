@@ -5,21 +5,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Commander — Project</title>
-  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
-  <link rel="stylesheet" href="/static/css/tokens.css">
-  <script src="/static/diagnostics-banner.js"></script>
+  <!-- Theme bootstrap: must precede every stylesheet/module script (#2855). -->
   <script>
   (function() {
     var m = window.location.pathname.match(/^\/project\/([^/]+)/);
     var slug = m ? decodeURIComponent(m[1]) : '';
     var k = 'settings:' + slug + ':theme';
-    var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'dark';
+    var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'system';
     var theme = v === 'system'
       ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : (v === 'dark' ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', theme);
   })();
   </script>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <script src="/static/diagnostics-banner.js"></script>
   <style>
     /* ── Variables ── */
     :root {
@@ -10780,7 +10781,7 @@ let _themeMediaListener = null;
 
 function initTheme() {
   const key = _settingsKey('theme');
-  const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'light';
+  const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'system';
   _applyTheme(saved);
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   if (_themeMediaListener) mq.removeEventListener('change', _themeMediaListener);
@@ -12656,6 +12657,11 @@ async function init() {
   _slug = slug;
   if (typeof _histResetLedgerCache === 'function') _histResetLedgerCache();
   _activeTab = tab;
+  // Honour ?view= before the first await/paint: show that sub-view directly so
+  // Plan never flashes (#2855).
+  if (tab === 'sprint-mgmt' && typeof renderFirstView === 'function' && view) {
+    renderFirstView(window.location.search, _smgmtShowSubView, null);
+  }
   // Feature flags (sign-off, plan-next) — hide disabled surfaces before first paint.
   if (typeof loadCommanderFeatures === 'function') {
     await loadCommanderFeatures();

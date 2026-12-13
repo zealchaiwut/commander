@@ -32,7 +32,10 @@ const _PATH_RE = /^\/project\/([^/]+)\/?([^/]*)?$/;
 export function _parseUrlImpl(pathname, search = '') {
   const m = pathname.match(_PATH_RE);
   const _q = new URLSearchParams(search);
-  const view = (_q.get('view') || '').toLowerCase() || null;
+  let view = (_q.get('view') || '').toLowerCase() || null;
+  // Top-tab names are accepted as aliases (#2855): ?view=run → running, ?view=plan → board.
+  if (view === 'run') view = 'running';
+  else if (view === 'plan') view = 'board';
   const filter = (_q.get('filter') || '').toLowerCase() || null;
   if (!m) return { slug: null, tab: 'sprint-mgmt', view, filter };
   const slug = decodeURIComponent(m[1]);

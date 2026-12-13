@@ -160,6 +160,10 @@
   --z-toast:  300;
   --z-tooltip:400;
 
+  /* Code/log blocks: always-dark surface in both themes */
+  --code-bg: #18181b;
+  --code-fg: #e4e4e7;
+
   /* Focus ring */
   --focus-ring: var(--blue);
 }

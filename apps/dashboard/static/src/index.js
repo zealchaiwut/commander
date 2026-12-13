@@ -38,6 +38,7 @@ import {
 } from "./shell/tabs.js";
 import { loadCommanderFeatures } from "./shell/features.js";
 import { parseUrl } from "./shell/url-parser.js";
+import { renderFirstView } from "./shell/router.js";
 import {
   buildProjectSwitcherOptions,
   navigateToProject,
@@ -104,6 +105,7 @@ root.switchTab = switchTab;
 root.toggleStabDropdown = toggleStabDropdown;
 root.closeAllStabDropdowns = closeAllStabDropdowns;
 root.parseUrl = parseUrl;
+root.renderFirstView = renderFirstView;
 root.buildProjectSwitcherOptions = buildProjectSwitcherOptions;
 root.navigateToProject = navigateToProject;
 root.loadCommanderFeatures = loadCommanderFeatures;

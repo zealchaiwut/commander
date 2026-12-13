@@ -21,7 +21,7 @@ import pytest
 # ---------------------------------------------------------------------------
 # Paths — point at the feature branch checked out in work-coder
 # ---------------------------------------------------------------------------
-FEATURE_DIR = Path("/Users/chaiwutchaianuchittrakul/commander/work-coder/dashboard")
+FEATURE_DIR = Path(__file__).resolve().parent.parent
 INDEX_HTML  = FEATURE_DIR / "static" / "index.html"
 APP_JS      = FEATURE_DIR / "static" / "app.js"
 

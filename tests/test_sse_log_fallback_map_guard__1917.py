@@ -40,7 +40,7 @@ def project_html_source():
     html_path = Path(__file__).parent.parent / "apps" / "dashboard" / "static" / "project.html"
     if not html_path.exists():
         # Fallback: try relative path from dashboard dir
-        html_path = Path(__file__).parent.parent.parent / "dashboard" / "static" / "project.html"
+        html_path = Path(__file__).parent.parent / "apps" / "dashboard" / "static" / "project.html"
 
     assert html_path.exists(), f"project.html not found at {html_path}"
     return html_path.read_text()

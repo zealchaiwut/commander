@@ -2453,15 +2453,6 @@ export function _smgmtRenderBacklog(tickets) {
         : "0 tickets";
   }
 
-  const eyebrowEl = document.getElementById("bl-eyebrow");
-  if (eyebrowEl) {
-    const n = _blBacklogAll.length;
-    eyebrowEl.textContent =
-      n > 0
-        ? `Backlog ${n} · source for planning`
-        : "Backlog · source for planning";
-  }
-
   // Update bulk estimate button visibility (issue #598) — over full backlog
   const backlogBulkBtn = document.getElementById("smgmt-backlog-bulk-est-btn");
   if (backlogBulkBtn) {

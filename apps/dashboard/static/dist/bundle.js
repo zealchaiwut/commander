@@ -8135,11 +8135,6 @@ ${listing}`
       const total = _blBacklogAll.length, shown = filtered.length;
       countEl.textContent = total > 0 ? `${shown === total ? total : `${shown} of ${total}`} ticket${total !== 1 ? "s" : ""}` : "0 tickets";
     }
-    const eyebrowEl = document.getElementById("bl-eyebrow");
-    if (eyebrowEl) {
-      const n = _blBacklogAll.length;
-      eyebrowEl.textContent = n > 0 ? `Backlog ${n} \xB7 source for planning` : "Backlog \xB7 source for planning";
-    }
     const backlogBulkBtn = document.getElementById("smgmt-backlog-bulk-est-btn");
     if (backlogBulkBtn) {
       const hasUnsized = _blBacklogAll.some((t) => !_smgmtTicketHasEstimate(t));

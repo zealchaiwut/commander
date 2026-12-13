@@ -141,6 +141,10 @@
         animation: spin 1s linear infinite;
       }
       @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        .loading-state .ti { animation: none; }
+        .nav-back, .nav-btn { transition: none; }
+      }
 
       .empty-state {
         display: flex;
@@ -210,13 +214,16 @@
         line-height: 1.4;
       }
       .item-row.completed {
-        border-left: 3px solid var(--green);
+        border-color: var(--green);
+        background: var(--green-bg);
       }
       .item-row.needs-review {
-        border-left: 3px solid var(--amber);
+        border-color: var(--amber);
+        background: var(--amber-bg);
       }
       .item-row.dead-letter {
-        border-left: 3px solid var(--red);
+        border-color: var(--red);
+        background: var(--red-bg);
         color: var(--text-muted);
       }
 

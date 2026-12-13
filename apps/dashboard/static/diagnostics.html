@@ -247,12 +247,13 @@
       display: flex;
       align-items: center;
       gap: 7px;
-      font-size: 13px;
+      font-size: 15px;
       font-weight: 600;
+      letter-spacing: -0.01em;
       color: var(--text);
       margin-bottom: 8px;
     }
-    .sec-hdr .ti { color: var(--text-muted); font-size: 15px; }
+    .sec-hdr .ti { color: var(--text-muted); font-size: 16px; }
     .sec-hdr .count {
       font-family: var(--mono);
       font-size: 12px;
@@ -577,6 +578,7 @@
     @media (prefers-reduced-motion: reduce) {
       .status-dot.down,
       #header-health-icon.health-down,
+      .btn-refresh.spinning .ti,
       .skel { animation: none; }
       .debug-toggle-chevron,
       .btn-refresh,

@@ -225,6 +225,24 @@ def collect_attention_rows() -> list[dict]:
     return [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
 
 
+def _last_run_stats(repo: str) -> dict:
+    """Newest finished dispatch run for *repo*: status, finished_at, passed/failed (#2862)."""
+    try:
+        from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+        from pathlib import Path as _P  # noqa: PLC0415
+        runs = list_dispatch_runs(_P(_project_root_path(repo)), statuses=None, repo=repo)
+    except Exception:
+        return {}
+    runs = [r for r in runs if r.get("finished_at")]
+    if not runs:
+        return {}
+    r = max(runs, key=lambda x: x.get("finished_at") or "")
+    outs = r.get("outcomes") or []
+    return {"run_status": r.get("status"), "finished_at": r.get("finished_at"),
+            "passed": sum(1 for o in outs if o.get("ok") and o.get("step") == "tester"),
+            "failed": sum(1 for o in outs if not o.get("ok"))}
+
+
 @router.get("/api/overview/attention")
 def get_overview_attention():
     rows = collect_attention_rows()
@@ -242,7 +260,8 @@ def get_overview_attention():
                 h = home_project_data(proj, [], getattr(srv, "_sprint_statuses", {}))
                 ls = h.get("last_sprint") or {}
                 last_results.append({"project": h.get("name") or proj["repo"],
-                                     "sprint": ls.get("sprint_num"), "status": ls.get("status")})
+                                     "sprint": ls.get("sprint_num"), "status": ls.get("status"),
+                                     **_last_run_stats(proj["repo"])})
             except Exception:
                 continue
     by_repo = _counts_service.attention_counts(rows)["by_repo"]

@@ -67,7 +67,35 @@ def _running(repo: str, project_root: Path) -> Optional[dict]:
         "current_issue": run.get("current_issue"),
         "current_step": run.get("current_step"),
         "elapsed": _elapsed_since(run.get("started_at")),
+        "total": done + failed + remaining,
+        "step_elapsed": _elapsed_since(run.get("step_started_at")),
+        "current_title": _issue_title(repo, run.get("current_issue")),
     }
+
+
+def _issue_title(repo: str, number) -> str:
+    """Mirror-backed ticket title ('' when unknown). Local only."""
+    if number is None:
+        return ""
+    try:
+        import db  # noqa: PLC0415
+        for i in db.get_mirrored_issues(repo, state="open"):
+            if i.get("number") == number:
+                return i.get("title", "")
+    except Exception:
+        pass
+    return ""
+
+
+def _uat_sprints(issues: list[dict]) -> list[dict]:
+    """Sprints whose every open ticket sits at UAT (ready to sign off)."""
+    by: dict[str, list[bool]] = {}
+    for i in issues:
+        names = _labels(i)
+        for n in names:
+            if n.startswith("sprint-") and "sprint-summary" not in names:
+                by.setdefault(n, []).append("uat" in names)
+    return [{"label": k} for k, v in sorted(by.items()) if v and all(v)]
 
 
 def _stalled_runs(repo: str, project_root: Path) -> list[dict]:
@@ -91,7 +119,8 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
     slug = repo.split("/")[-1]
     reasons = _failure_reasons(repo, project_root)
     failed, waiting_uat, needs_human = [], [], []
-    for issue in db.get_mirrored_issues(repo, state="open"):
+    open_issues = db.get_mirrored_issues(repo, state="open")
+    for issue in open_issues:
         names = _labels(issue)
         entry = {"issue": issue.get("number"), "title": issue.get("title", "")}
         if names & _NEEDS_HUMAN_LABELS:
@@ -118,6 +147,7 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
         "waiting_uat": sorted(waiting_uat, key=key),
         "needs_human": sorted(needs_human, key=key),
         "not_ready_drafts": drafts,
+        "uat_sprints": _uat_sprints(open_issues),
     }
 
 

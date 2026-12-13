@@ -6217,6 +6217,27 @@ ${listing}`
     }
     return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
   }
+  function planNewSprintTargetHtml() {
+    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> \u2014 drop a ticket here</span></div>`;
+  }
+  function planNextSprintLabel(labels) {
+    let max = 0;
+    for (const l of labels || []) {
+      const m = /^sprint-(\d+)/.exec(String(l));
+      if (m)
+        max = Math.max(max, Number(m[1]));
+    }
+    return `sprint-${max + 1}`;
+  }
+  async function planDropNewSprint({ issue, labels, fetch: f = globalThis.fetch }) {
+    const label = planNextSprintLabel(labels);
+    try {
+      await _post(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+    } catch (e) {
+      return { ok: false, error: `Could not create ${label}: ${e.message}` };
+    }
+    return { ok: true, label };
+  }
   async function _post(f, url, body) {
     const res = await f(url, {
       method: "POST",
@@ -6300,6 +6321,19 @@ ${listing}`
     } else {
       _refreshList();
     }
+  }
+  async function _handleNewSprintDrop(issue) {
+    const g = globalThis;
+    const res = await planDropNewSprint({ issue, labels: g._smgmtKnownSprintLabels || [] });
+    if (!res.ok) {
+      _showError(res.error);
+      return;
+    }
+    _showError("");
+    _state.tickets = _state.tickets.filter((t) => t.number !== issue);
+    _refreshList();
+    if (typeof g.loadSprintMgmt === "function")
+      g.loadSprintMgmt(true);
   }
   async function _handleDrop(issue, unit, y) {
     const g = globalThis;
@@ -6408,6 +6442,10 @@ ${listing}`
       e.dataTransfer.effectAllowed = "move";
     });
     doc.addEventListener("dragover", (e) => {
+      if (e.target.closest && e.target.closest(".plan-new-sprint")) {
+        e.preventDefault();
+        return;
+      }
       const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
       if (unit && planDropTarget(unit, e.clientY))
         e.preventDefault();
@@ -6420,6 +6458,10 @@ ${listing}`
       if (!raw)
         return;
       e.preventDefault();
+      if (unit.classList && unit.classList.contains("plan-new-sprint")) {
+        _handleNewSprintDrop(Number(raw));
+        return;
+      }
       _handleDrop(Number(raw), unit, e.clientY);
     });
   }
@@ -6807,6 +6849,7 @@ ${listing}`
       return !hasChild;
     });
     _smgmtOrderedLabels = orderedLabels;
+    globalThis._smgmtKnownSprintLabels = orderedLabelsRaw;
     _smgmtFinishedLabels = _finishedSet;
     const focusGuideEl = document.getElementById("smgmt-focus-guide");
     if (focusGuideEl) {
@@ -6885,7 +6928,7 @@ ${listing}`
         reworkLabels.push(lbl);
       else if (bucket === "running")
         runningLabels.push(lbl);
-      else
+      else if ((bySprint[lbl] || []).length > 0)
         draftLabels.push(lbl);
     }
     const sectionLabel = (text, cls) => `<div class="smgmt-section-label ${cls}">${text}</div>`;
@@ -6930,11 +6973,12 @@ ${listing}`
       cards += runningLabels.map(_buildCard).join("");
       cards += `</div>`;
     }
-    if (draftLabels.length > 0) {
+    {
       const draftLabel = draftLabels.length === 1 ? "Draft \u2014 1" : `Draft \u2014 ${draftLabels.length}`;
       cards += sectionLabel(draftLabel, "smgmt-section-draft");
       cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
       cards += draftLabels.map(_buildCard).join("");
+      cards += planNewSprintTargetHtml();
       cards += `</div>`;
     }
     planPatchHtml(listEl, cards || '<div class="loading-msg">No sprints found.</div>');
@@ -6943,7 +6987,7 @@ ${listing}`
       preflightPrime(_pfLabels, _smgmtRepo()).catch(() => {
       });
     for (const l of orderedLabels) {
-      if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l)) {
+      if (_smgmtCardBucket(l, _planStates) === "draft" && !_smgmtResolvedAncestors.has(l) && (bySprint[l] || []).length > 0) {
         planHydrateNotReady(l, sprintLabelDisplay(l), _smgmtRepo(), void 0, () => {
           const g = document.getElementById("smgmt-focus-guide");
           if (g && _lastGuideArgs)
@@ -8472,6 +8516,8 @@ ${listing}`
     }
     const draftLabel = (orderedLabels || []).find((l) => {
       if (_smgmtResolvedAncestors.has(l) || _smgmtRunningLabels.has(l))
+        return false;
+      if (finishedSet.has(l) || (bySprint[l] || []).length === 0)
         return false;
       const ps = (planStates[l] || "").toLowerCase();
       return ["draft", "planned", "planning"].includes(ps) || _smgmtCardBucket(l, planStates) === "draft";

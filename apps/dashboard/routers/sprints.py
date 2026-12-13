@@ -11,7 +11,7 @@ finish_sprint, set_sprint_status — plus get_sprint_management_issues,
 get_sprint_estimate_vs_actual, get_sprint_estimate_summary and
 get_sprint_branch_status.
 """
-from fastapi import Depends, APIRouter, HTTPException
+from fastapi import Depends, APIRouter, HTTPException, Request
 from github_client import require_local_only as _require_local_only
 from pydantic import BaseModel
 
@@ -285,8 +285,16 @@ def _reuse_or_refuse_active(repo_root, sprint_label, repo):
     )
 
 
+def _started_by(request: Request, body_value: str | None) -> str:
+    """``Claude Code`` when X-Commander-Client: claude-code (#2862); else the old value."""
+    client = (request.headers.get("x-commander-client") or "").strip().lower()
+    if client == "claude-code":
+        return "Claude Code"
+    return (body_value or "").strip() or "api"
+
+
 @router.post("/api/sprints/{sprint_label}/dispatch")
-def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
+def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Request):
     """Start a dispatch run for a sprint and return its handle (issue #2315).
 
     The privileged agent spawn happens inside this service, which is the point
@@ -358,7 +366,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         cwd=cwd,
         config=config,
         sprint_branch=sprint_branch,
-        started_by=(body.started_by or "").strip() or "api",
+        started_by=_started_by(request, body.started_by),
         pipeline=body.pipeline,
         **kwargs,
     )

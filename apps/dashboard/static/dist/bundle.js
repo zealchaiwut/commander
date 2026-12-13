@@ -9678,7 +9678,8 @@ ${log || ""}`;
     const v = run && run.started_by;
     if (v === void 0 || v === null || String(v).trim() === "")
       return "Started by unknown";
-    return `Started by ${String(v).trim()}`;
+    const t = String(v).trim();
+    return `Started by ${t.indexOf("claude-code") === 0 ? "Claude Code" : t}`;
   }
   function retriesCount(run) {
     const n = Number(run && run.overnight_retries);
@@ -10471,6 +10472,7 @@ ${log || ""}`;
     ageText: () => ageText,
     esc: () => esc,
     groupRows: () => groupRows2,
+    lastRunLine: () => lastRunLine,
     listHtml: () => listHtml,
     loadAttention: () => loadAttention,
     loadUsage: () => loadUsage,
@@ -10554,11 +10556,21 @@ ${log || ""}`;
     const acts = row.actions || [];
     return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) + '</span><span class="ov-meta">' + esc(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
+  function lastRunLine(r) {
+    const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
+    const status = r.run_status || r.status;
+    if (r.passed == null && r.failed == null && !r.finished_at) {
+      return head + (status ? " " + status : " \u2014 no runs yet");
+    }
+    const when = r.finished_at ? new Date(r.finished_at) : null;
+    const t = when && !isNaN(when.getTime()) ? " \xB7 finished " + when.toISOString().slice(0, 16).replace("T", " ") : "";
+    return head + (status ? " " + status : "") + t + " \xB7 " + (r.passed || 0) + " passed, " + (r.failed || 0) + " failed";
+  }
   function listHtml(rows, lastResults, now) {
     const ordered = orderRows(rows);
     if (!ordered.length) {
-      const last = (lastResults || []).filter((r) => r && r.project).map((r) => r.project + (r.sprint != null ? " sprint " + r.sprint : "") + (r.status ? " " + r.status : ""));
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">All clear' + (last.length ? " \u2014 last: " + esc(last.join("; ")) : "") + "</p>";
+      const last = (lastResults || []).filter((r) => r && r.project).map(lastRunLine);
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc(last.join("; ")) : "") + "</p>";
     }
     return '<ul class="ov-list">' + ordered.map((r) => rowHtml2(r, now)).join("") + "</ul>";
   }

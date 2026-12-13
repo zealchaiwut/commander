@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-DASH_DIR   = Path(__file__).parent.parent / "dashboard"
+DASH_DIR   = Path(__file__).parent.parent / "apps" / "dashboard"
 DB_PATH    = DASH_DIR / "dashboard.db"
 APP_JS     = DASH_DIR / "static" / "app.js"
 INDEX_HTML = DASH_DIR / "static" / "index.html"

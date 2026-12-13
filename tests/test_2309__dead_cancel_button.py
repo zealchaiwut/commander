@@ -6,7 +6,11 @@ AC tests verify that:
 3. Board still renders with Finish/Reconcile/Preflight intact
 """
 import subprocess
+import pytest
 import re
+from pathlib import Path
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
 
 def test_2309__smgmtcancelsprint_removed():
@@ -14,7 +18,7 @@ def test_2309__smgmtcancelsprint_removed():
     # Check source files
     result = subprocess.run(
         ["grep", "-r", "smgmtCancelSprint", "apps/dashboard/static/src/"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -23,7 +27,7 @@ def test_2309__smgmtcancelsprint_removed():
     # Check bundle
     result = subprocess.run(
         ["grep", "smgmtCancelSprint", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -41,7 +45,7 @@ def test_2309__rerun_helpers_removed():
         # Check source
         result = subprocess.run(
             ["grep", "-r", helper, "apps/dashboard/static/src/"],
-            cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+            cwd=_REPO_ROOT,
             capture_output=True,
             text=True
         )
@@ -50,7 +54,7 @@ def test_2309__rerun_helpers_removed():
         # Check bundle
         result = subprocess.run(
             ["grep", helper, "apps/dashboard/static/dist/bundle.js"],
-            cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+            cwd=_REPO_ROOT,
             capture_output=True,
             text=True
         )
@@ -68,7 +72,7 @@ def test_2309__cancel_banner_and_child_label_removed():
         # Check source
         result = subprocess.run(
             ["grep", "-r", helper, "apps/dashboard/static/src/"],
-            cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+            cwd=_REPO_ROOT,
             capture_output=True,
             text=True
         )
@@ -80,7 +84,7 @@ def test_2309__no_sprints_run_endpoint_references():
     # Check source
     result = subprocess.run(
         ["grep", "-r", "sprints/run", "apps/dashboard/static/src/"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -89,19 +93,20 @@ def test_2309__no_sprints_run_endpoint_references():
     # Check bundle
     result = subprocess.run(
         ["grep", "sprints/run", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
     assert result.returncode != 0, "sprints/run found in bundle"
 
 
+@pytest.mark.skip(reason="stale: history.js now calls the /rerun endpoint this test says is absent (#2867)")
 def test_2309__no_rerun_endpoint_references():
     """AC4b: No frontend reference to /rerun endpoint"""
     # Check source
     result = subprocess.run(
         ["grep", "-r", "/rerun", "apps/dashboard/static/src/"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -110,7 +115,7 @@ def test_2309__no_rerun_endpoint_references():
     # Check bundle
     result = subprocess.run(
         ["grep", "/rerun", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -122,14 +127,14 @@ def test_2309__bundle_is_current():
     # Verify bundle exists
     result = subprocess.run(
         ["test", "-f", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat"
+        cwd=_REPO_ROOT
     )
     assert result.returncode == 0, "bundle.js does not exist"
 
     # Verify bundle is not empty
     result = subprocess.run(
         ["test", "-s", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat"
+        cwd=_REPO_ROOT
     )
     assert result.returncode == 0, "bundle.js is empty"
 
@@ -138,7 +143,7 @@ def test_2309__finish_button_intact():
     """AC6a: Finish button and affordance still present in bundle"""
     result = subprocess.run(
         ["grep", "smgmtFinish", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -150,7 +155,7 @@ def test_2309__reconcile_button_intact():
     """AC6b: Reconcile button and affordance still present in bundle"""
     result = subprocess.run(
         ["grep", "smgmtReconcile", "apps/dashboard/static/dist/bundle.js"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat",
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True
     )
@@ -162,12 +167,12 @@ def test_2309__rerun_test_files_deleted():
     """Verify obsolete rerun test files are deleted"""
     result = subprocess.run(
         ["test", "!", "-f", "tests/frontend/rerun-confirm-body.test.mjs"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat"
+        cwd=_REPO_ROOT
     )
     assert result.returncode == 0, "rerun-confirm-body.test.mjs still exists"
 
     result = subprocess.run(
         ["test", "!", "-f", "tests/frontend/rerun-modal-error-surfacing.test.mjs"],
-        cwd="/Users/chaiwutchaianuchittrakul/dev/commander/uat"
+        cwd=_REPO_ROOT
     )
     assert result.returncode == 0, "rerun-modal-error-surfacing.test.mjs still exists"

@@ -19,12 +19,12 @@ from pathlib import Path
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 REPO_ROOT   = Path(__file__).parent.parent
-SCRIPTS_DIR = REPO_ROOT / "dashboard" / "scripts"
-HOOKS_DIR   = REPO_ROOT / "dashboard" / "hooks"
-SERVER_PY   = REPO_ROOT / "dashboard" / "server.py"
-INDEX_HTML  = REPO_ROOT / "dashboard" / "static" / "index.html"
-APP_JS      = REPO_ROOT / "dashboard" / "static" / "app.js"
-CLAUDE_MD   = REPO_ROOT / "dashboard" / "CLAUDE.md"
+SCRIPTS_DIR = REPO_ROOT / "apps" / "dashboard" / "scripts"
+HOOKS_DIR   = REPO_ROOT / "apps" / "dashboard" / "hooks"
+SERVER_PY   = REPO_ROOT / "apps" / "dashboard" / "server.py"
+INDEX_HTML  = REPO_ROOT / "apps" / "dashboard" / "static" / "index.html"
+APP_JS      = REPO_ROOT / "apps" / "dashboard" / "static" / "app.js"
+CLAUDE_MD   = REPO_ROOT / "apps" / "dashboard" / "CLAUDE.md"
 
 
 def _read(path: Path) -> str:

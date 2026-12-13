@@ -93,3 +93,7 @@ apps/dashboard/.commander/
 !.commander/baselines/zealchaiwut-commander.json
 .commander/pending/
 .commander/regen-locks/
+
+# Materialised at test time from apps/dashboard/tests/fixtures/legacy_static (#2867)
+apps/dashboard/static/index.html
+apps/dashboard/static/app.js

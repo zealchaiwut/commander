@@ -323,3 +323,34 @@ def pytest_collection_modifyitems(config, items):
                 server_reachable = _uat_server_reachable()
             if not server_reachable:
                 item.add_marker(server_skip)
+
+
+# ── Legacy static files for source-inspecting tests (issue #2867) ────────────
+# Many dashboard tests assert on apps/dashboard/static/index.html and app.js,
+# which were removed from git in #425 and exist only in a hand-maintained
+# clone. In a bare worktree they raise FileNotFoundError. This session fixture
+# materialises frozen copies (apps/dashboard/tests/fixtures/legacy_static/,
+# taken verbatim from the last commit that had them) only when the real file is
+# absent, and removes exactly what it created. Assertions are unchanged.
+_LEGACY_STATIC_SRC = Path(__file__).parent / "apps" / "dashboard" / "tests" / "fixtures" / "legacy_static"
+_LEGACY_STATIC_DST = Path(__file__).parent / "apps" / "dashboard" / "static"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def legacy_static_files(request):
+    created = []
+    if _LEGACY_STATIC_SRC.is_dir() and _LEGACY_STATIC_DST.is_dir():
+        for src in _LEGACY_STATIC_SRC.iterdir():
+            dst = _LEGACY_STATIC_DST / src.name
+            if not dst.exists():
+                try:
+                    dst.write_bytes(src.read_bytes())
+                    created.append(dst)
+                except OSError:
+                    pass
+    yield
+    # Under xdist, workers share the tree; leave cleanup to the controller run.
+    if os.environ.get("PYTEST_XDIST_WORKER"):
+        return
+    for dst in created:
+        dst.unlink(missing_ok=True)

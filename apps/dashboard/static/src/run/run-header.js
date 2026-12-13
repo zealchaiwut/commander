@@ -17,7 +17,7 @@ const STATUS_TEXT = {
   done: "Completed", failed: "Failed", interrupted: "Interrupted",
 };
 const SEG_COLOR = {
-  done: "#16A34A", failed: "#DC2626", running: "#2563EB", skipped: "#A1A1AA", queued: "#E4E4E7",
+  done: "var(--green)", failed: "var(--red)", running: "var(--blue)", skipped: "var(--text-sub)", queued: "var(--border)",
 };
 
 /** Status text; "Stopping" while a stop is in flight is the caller's `stopping`. */

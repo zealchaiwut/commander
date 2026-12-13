@@ -42,10 +42,10 @@ export function rowHref(row) {
 export const TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
 const KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
 const TYPE_COLOR = {
-  failed: "background:#FEE2E2;color:#991B1B",
-  merge: "background:#DCFCE7;color:#166534",
-  uat: "background:#DBEAFE;color:#1E40AF",
-  not_ready: "background:#FEF3C7;color:#92400E",
+  failed: "background:var(--red-bg);color:var(--red)",
+  merge: "background:var(--green-bg);color:var(--green)",
+  uat: "background:var(--blue-bg);color:var(--blue)",
+  not_ready: "background:var(--amber-bg);color:var(--amber)",
 };
 
 export function rowType(row) {
@@ -152,8 +152,8 @@ export function usageChipsHtml(summary) {
       if (win) text += " · " + win;
     }
     let style = "";
-    if (pct != null && pct >= 90) style = ' style="background:#FEE2E2;color:#991B1B;border-color:#FCA5A5"';
-    else if (pct != null && pct >= 80) style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
+    if (pct != null && pct >= 90) style = ' style="background:var(--red-bg);color:var(--red);border-color:var(--red)"';
+    else if (pct != null && pct >= 80) style = ' style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber)"';
     const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
     const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
     const tip = what + ": " + total.toLocaleString() + " tokens" +

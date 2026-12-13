@@ -43,11 +43,11 @@ export function fullLogUrl(t) { return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}
 
 const EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", heartbeat_expired: "Heartbeat expired", timeout: "Timed out", failure: "Failure" };
 const EVENT_STYLE = {
-  dispatched: "background:#DBEAFE;color:#1E40AF",
-  babysitter_reset: "background:#FEF3C7;color:#92400E",
-  heartbeat_expired: "background:#FEF3C7;color:#92400E",
-  timeout: "background:#FEE2E2;color:#991B1B",
-  failure: "background:#FEE2E2;color:#991B1B",
+  dispatched: "background:var(--blue-bg);color:var(--blue)",
+  babysitter_reset: "background:var(--amber-bg);color:var(--amber)",
+  heartbeat_expired: "background:var(--amber-bg);color:var(--amber)",
+  timeout: "background:var(--red-bg);color:var(--red)",
+  failure: "background:var(--red-bg);color:var(--red)",
 };
 
 export function fmtEventTime(iso) {
@@ -62,7 +62,7 @@ export function eventRowHtml(e) {
   const type = EVENT_LABEL[e.type] ? e.type : "failure";
   const detail = type === "dispatched" ? (e.dispatcher || "unknown") : (e.message || "");
   return `<div class="row run-ev-row" data-event-type="${_esc(type)}" style="display:flex;align-items:center;gap:10px;padding:6px 16px">` +
-    `<span class="mono run-ev-time" style="color:#71717A">${_esc(fmtEventTime(e.at))}</span>` +
+    `<span class="mono run-ev-time" style="color:var(--text-sub)">${_esc(fmtEventTime(e.at))}</span>` +
     `<span class="st run-ev-type" style="${EVENT_STYLE[type]}">${_esc(EVENT_LABEL[type])}</span>` +
     `<span class="run-ev-detail" style="min-width:0;overflow-wrap:anywhere">${_esc(detail)}</span></div>`;
 }
@@ -70,18 +70,18 @@ export function eventRowHtml(e) {
 export function eventsHtml(events) {
   const list = events && events.length
     ? events.map(eventRowHtml).join("")
-    : `<div class="row run-ev-empty" style="padding:12px 16px;color:#71717A">No events yet</div>`;
-  return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">` +
+    : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
+  return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
 }
 
 /** Shell for the log panel. Log text is set via textContent, never innerHTML. */
 export function logTailShellHtml(target) {
-  return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">` +
+  return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b>` +
-    `<span class="mono" style="color:#71717A;font-size:12px">#${_esc(target.issue)} · ${_esc(target.agent)}</span>` +
+    `<span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc(target.issue)} · ${_esc(target.agent)}</span>` +
     `<a class="btn sm run-log-full" style="margin-left:auto" href="${_esc(fullLogUrl(target))}" data-fd-log="${_esc(target.issue)}" data-fd-sprint="${_esc(target.sprint)}" data-fd-project="${_esc(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div>` +
-    `<pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:#18181B;color:#E4E4E7;` +
+    `<pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);` +
     `font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
 }
 
@@ -113,15 +113,15 @@ export function idleHtml(idle, now = Date.now()) {
     const when = fmtLastRun(last.finished_at, now);
     lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc(last.status)}">${_esc(last.status)}</span> ` +
       `<span class="mono">${_esc(last.sprint_label || "")}</span> ` +
-      `<span style="color:#71717A">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
+      `<span style="color:var(--text-sub)">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
       `<a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc(last.sprint_label || "")}">View in History</a></div>`;
   }
   const nextHtml = next
     ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc(next.label)}</span> ` +
-      `<span style="color:#71717A">${_esc(next.ticket_count)} tickets</span> ` +
+      `<span style="color:var(--text-sub)">${_esc(next.ticket_count)} tickets</span> ` +
       `<button class="btn sm pri run-idle-run" type="button" data-label="${_esc(next.label)}">Run</button></div>`
     : "";
-  return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px">` +
+  return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
 }
 

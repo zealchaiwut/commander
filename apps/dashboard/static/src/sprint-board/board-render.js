@@ -341,7 +341,7 @@ export async function loadSprintMgmt(silent, optimisticRunningLabel) {
       const d = await aggResp.json().catch(() => null);
       const detail = d && typeof d.detail === "string" ? d.detail : "";
       if (aggResp.status === 429 || /rate limit/i.test(detail)) {
-        msg = detail || "GitHub API rate limit reached — retry shortly.";
+        msg = detail || "GitHub API rate limit reached. Retry shortly.";
       }
       throw new Error(msg);
     }
@@ -741,8 +741,8 @@ export function _smgmtRender(data) {
   if (mergeLabels.length > 0) {
     const mergeLabel =
       mergeLabels.length === 1
-        ? "Ready to merge — 1"
-        : `Ready to merge — ${mergeLabels.length}`;
+        ? "Ready to merge: 1"
+        : `Ready to merge: ${mergeLabels.length}`;
     cards += sectionLabel(mergeLabel, "smgmt-section-merge");
     cards += `<div class="smgmt-board-section smgmt-board-section--merge">`;
     cards += mergeLabels.map(_buildCard).join("");
@@ -753,8 +753,8 @@ export function _smgmtRender(data) {
   if (reworkLabels.length > 0) {
     const reworkLabel =
       reworkLabels.length === 1
-        ? "Needs rework — 1"
-        : `Needs rework — ${reworkLabels.length}`;
+        ? "Needs rework: 1"
+        : `Needs rework: ${reworkLabels.length}`;
     cards += sectionLabel(reworkLabel, "smgmt-section-rework");
     cards += `<div class="smgmt-board-section smgmt-board-section--rework">`;
     cards += reworkLabels.map(_buildCard).join("");
@@ -765,8 +765,8 @@ export function _smgmtRender(data) {
   if (runningLabels.length > 0) {
     const runLabel =
       runningLabels.length === 1
-        ? "Running — 1"
-        : `Running — ${runningLabels.length}`;
+        ? "Running: 1"
+        : `Running: ${runningLabels.length}`;
     cards += sectionLabel(runLabel, "smgmt-section-running");
     cards += `<div class="smgmt-board-section smgmt-board-section--running">`;
     cards += runningLabels.map(_buildCard).join("");
@@ -776,7 +776,7 @@ export function _smgmtRender(data) {
   // Section: Draft — pending to run + active planning (single blue frame)
   {
     const draftLabel =
-      draftLabels.length === 1 ? "Draft — 1" : `Draft — ${draftLabels.length}`;
+      draftLabels.length === 1 ? "Draft: 1" : `Draft: ${draftLabels.length}`;
     cards += sectionLabel(draftLabel, "smgmt-section-draft");
     cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
     cards += draftLabels.map(_buildCard).join("");
@@ -1269,7 +1269,7 @@ export function _smgmtOutcomeTicketListHtml(issues, label, repo) {
 
       const viewLogBtn =
         safeLabel && safeRepo
-          ? `<button class="btn-view-log" title="View issue log"
+          ? `<button class="btn-view-log" title="View issue log" aria-label="View issue log"
               onclick="event.stopPropagation();openLvIssueLog(${iss.number},'${safeLabel}','${safeRepo}')">
            <i class="ti ti-file-text"></i></button>`
           : "";
@@ -1288,11 +1288,11 @@ export function _smgmtOutcomeTicketListHtml(issues, label, repo) {
     <div class="ticket-expand" id="ex-${safeLabel}-${iss.number}" style="display:none">
       <div class="ex-row">
         <span class="ex-label">Conflicts</span>
-        <span class="ex-conflicts-val">—</span>
+        <span class="ex-conflicts-val">-</span>
       </div>
       <div class="ex-row">
         <span class="ex-label">Execution</span>
-        <span class="ex-exec-val">—</span>
+        <span class="ex-exec-val">-</span>
       </div>
       <div class="ex-actions">
         <button class="ex-btn" onclick="event.stopPropagation();_smgmtReEstimate(${iss.number},this)"><i class="ti ti-sparkles" style="font-size:12px"></i> Re-estimate</button>
@@ -1450,7 +1450,7 @@ export function _smgmtCardActionBtnHtml(label, {
   }
   const runDisabled = !canRun ? "disabled" : "";
   const runTitle = !canRun
-    ? 'title="No dispatchable tickets — remaining items are already SIT/UAT or in progress"'
+    ? 'title="No dispatchable tickets. Remaining items are already SIT/UAT or in progress"'
     : "";
   return `<button class="smgmt-run-btn" ${runDisabled} ${runTitle}
                   onclick="smgmtRunSprint('${escHtml(label)}')">
@@ -1689,7 +1689,7 @@ export function _smgmtCardHtml(
     ? live.total_count || tickets.length
     : tickets.length;
   const runningRatio =
-    runningTotal > 0 ? `${runningComplete}/${runningTotal}` : "—";
+    runningTotal > 0 ? `${runningComplete}/${runningTotal}` : "-";
   const runningElapsed =
     live && live.time_spent_sec > 0
       ? `<span class="smgmt-sprint-meta" id="smgmt-elapsed-${escHtml(label)}">elapsed ${_fmtRunningTime(live.time_spent_sec)}</span>`
@@ -1726,11 +1726,11 @@ export function _smgmtCardHtml(
   const dagHasCycles = cachedDagData && (cachedDagData.cycles || []).length > 0;
   const dagOrderBtnDisabled = !dagHasLevels || dagHasCycles ? "disabled" : "";
   const dagOrderBtnTitle = dagHasCycles
-    ? "Apply DAG Order — disabled: circular dependencies detected"
+    ? "Apply DAG Order (disabled: circular dependencies detected)"
     : !dagHasLevels
-      ? "Apply DAG Order — loading DAG preview…"
+      ? "Apply DAG Order (loading DAG preview…)"
       : cachedDagData && cachedDagData.partial
-        ? "Apply DAG Order (partial preview — some tickets unestimated)"
+        ? "Apply DAG Order (partial preview: some tickets unestimated)"
         : "Apply DAG Order";
   const dagOrderBtn = showDagOrderBtn
     ? `<button class="smgmt-dag-order-btn" id="dag-order-btn-${escHtml(label)}"
@@ -1749,7 +1749,7 @@ export function _smgmtCardHtml(
       _smgmtData._staleNoTicketLabels.has(label)
     );
   const staleNoticeHtml = isStaleNoTickets
-    ? `<span class="smgmt-stale-no-tickets-notice" title="No open tickets remain on this sprint"><i class="ti ti-alert-circle"></i> stale — no tickets</span>`
+    ? `<span class="smgmt-stale-no-tickets-notice" title="No open tickets remain on this sprint"><i class="ti ti-alert-circle"></i> stale: no tickets</span>`
     : "";
 
   return `
@@ -2091,7 +2091,7 @@ export function _smgmtRunningCardHtml(label, n, tickets) {
           <i class="ti ti-layout-kanban" style="font-size:14px;color:var(--green)"></i>
           <span class="smgmt-sprint-name">${escHtml(sprintLabelDisplay(label))}</span>
           <span class="smgmt-running-badge" id="smgmt-running-badge-${escHtml(label)}">
-            <span class="smgmt-running-badge-dot"></span>${totalCount > 0 ? `${completeCount}/${totalCount}` : "—"}
+            <span class="smgmt-running-badge-dot"></span>${totalCount > 0 ? `${completeCount}/${totalCount}` : "-"}
           </span>
         </div>
         <div class="smgmt-sprint-header-right">
@@ -2206,11 +2206,11 @@ export function _smgmtCardStatusSentence(label, opts) {
     const total =
       outcome && Array.isArray(outcome.issues) ? outcome.issues.length : 0;
     if (total > 0 && failed > 0) {
-      return `${done} of ${total} passed, ${failed} need${failed === 1 ? "s" : ""} rework — re-run or merge what passed.`;
+      return `${done} of ${total} passed, ${failed} need${failed === 1 ? "s" : ""} rework. Re-run or merge what passed.`;
     }
-    return "Some tickets need rework — re-run or merge what passed.";
+    return "Some tickets need rework. Re-run or merge what passed.";
   }
-  if (isLinger) return "Sprint finished — snapshot kept 1 hour.";
+  if (isLinger) return "Sprint finished. Snapshot kept 1 hour.";
   if (isReadyToMerge || isAwaitingMerge) {
     return "All tickets passed. Ready to merge.";
   }
@@ -2234,7 +2234,7 @@ export function _smgmtCardStatusSentence(label, opts) {
     }
     if (!planState || planState === "draft" || planState === "planning") {
       return tickets.length === 0
-        ? "No tickets yet — drag some from the backlog."
+        ? "No tickets yet. Drag some from the backlog."
         : _smgmtGoalRequired()
           ? "Set a sprint goal to enable the run."
           : "Ready to run.";
@@ -2245,7 +2245,7 @@ export function _smgmtCardStatusSentence(label, opts) {
     return "Blocked: another sprint is running.";
   }
   return tickets.length === 0
-    ? "No tickets — add some from the backlog."
+    ? "No tickets. Add some from the backlog."
     : "Ready to run.";
 }
 
@@ -2331,7 +2331,7 @@ export function _smgmtTicketRowHtml(ticket, label, elapsedSecs = null) {
   const staleBadgeHtml =
     ticket.estimate_stale && hasEstimate
       ? `<button class="smgmt-stale-badge" data-stale="true" tabindex="0"
-         title="Estimate may be outdated — issue body changed since last estimate"
+         title="Estimate may be outdated. Issue body changed since last estimate"
          onclick="event.stopPropagation();_smgmtReEstimate(${ticket.number},this)"
          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtReEstimate(${ticket.number},this);}">stale</button>`
       : "";
@@ -2375,10 +2375,10 @@ export function _smgmtTicketRowHtml(ticket, label, elapsedSecs = null) {
       ${_smgmtTicketEstHtml(ticket)}
       ${planningAgentHtml}
       <span class="smgmt-ticket-status ${statusClass}">${escHtml(statusLabel)}</span>
-      <button class="btn-view-log" tabindex="0" title="View issue log"
+      <button class="btn-view-log" tabindex="0" title="View issue log" aria-label="View issue log"
               onclick="event.stopPropagation();openLvIssueLog(${ticket.number},'${sk}',_smgmtRepo()||'')">
         <i class="ti ti-file-text"></i></button>
-      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-haspopup="true" aria-expanded="false"
+      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-label="Ticket actions" aria-haspopup="true" aria-expanded="false"
               onclick="event.stopPropagation();_smgmtRowMenuOpen(event, ${ticket.number}, '${sk}', ${hasEstimate})"
               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtRowMenuOpen(event,${ticket.number},'${sk}',${hasEstimate});}">
         <i class="ti ti-menu-2"></i></button>
@@ -2389,11 +2389,11 @@ export function _smgmtTicketRowHtml(ticket, label, elapsedSecs = null) {
     <div class="ticket-expand" id="ex-${sk}-${ticket.number}" style="display:none">
       <div class="ex-row">
         <span class="ex-label">Conflicts</span>
-        <span class="ex-conflicts-val">—</span>
+        <span class="ex-conflicts-val">-</span>
       </div>
       <div class="ex-row">
         <span class="ex-label">Execution</span>
-        <span class="ex-exec-val">—</span>
+        <span class="ex-exec-val">-</span>
       </div>
       <div class="ex-actions">
         <button class="ex-btn" onclick="event.stopPropagation();_smgmtReEstimate(${ticket.number},this)"><i class="ti ti-sparkles" style="font-size:12px"></i> Re-estimate</button>
@@ -2443,7 +2443,7 @@ export function _smgmtRenderBacklog(tickets) {
     if (sorted.length === 0) {
       const msg =
         _blBacklogAll.length === 0
-          ? "No backlog tickets — all caught up"
+          ? "No backlog tickets. All caught up"
           : "No tickets match the active filters";
       ticketsEl.innerHTML = `<div style="padding:var(--space-3) var(--space-4);text-align:center;color:var(--text-sub);font-size:12px;">${msg}</div>`;
     } else {
@@ -2548,7 +2548,7 @@ export function _smgmtBacklogTicketHtml(ticket, _sprintNums) {
       <span class="smgmt-ticket-title" title="${escHtml(ticket.title)}">${escHtml(ticket.title)}</span>
       ${schedDepHtml}${sizePillHtml}${estHtml}${labelChipsHtml}
       ${addToSprintBtn}
-      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-haspopup="true" aria-expanded="false"
+      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-label="Ticket actions" aria-haspopup="true" aria-expanded="false"
               onclick="event.stopPropagation();_smgmtRowMenuOpen(event, ${ticket.number}, null, ${hasEstimate})"
               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtRowMenuOpen(event,${ticket.number},null,${hasEstimate});}">
         <i class="ti ti-menu-2"></i></button>
@@ -2739,7 +2739,7 @@ export function _smgmtAncestorRowHtml(label, outcome, childLabel) {
     ticketsHtml = '<div class="slp-no-tickets">Loading outcome data…</div>';
   } else if (!outcome) {
     ticketsHtml =
-      '<div class="slp-no-tickets">No run data for this sprint — tickets may have moved to a child sprint.</div>';
+      '<div class="slp-no-tickets">No run data for this sprint. Tickets may have moved to a child sprint.</div>';
   } else {
     const statsLine = _smgmtAncestorStatsLine(outcome);
     const statsHtml = statsLine
@@ -2838,7 +2838,7 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
       const done = c.done || 0;
       const carried = (c.failed || 0) + (c.skipped || 0);
       steps.push({
-        text: `${escHtml(display)} needs a merge decision — ${done} merged, ${carried} reworked`,
+        text: `${escHtml(display)} needs a merge decision: ${done} merged, ${carried} reworked`,
         priority: "high",
       });
     }
@@ -2877,7 +2877,7 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
     steps.push({
       text:
         blocker && nextRd && nextRd.ready
-          ? `${escHtml(sentence)} — blocked: ${escHtml(blocker)} running`
+          ? `${escHtml(sentence)}, blocked: ${escHtml(blocker)} running`
           : escHtml(sentence),
       priority: "med",
     });
@@ -2897,12 +2897,12 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
       text:
         draftRd && !draftRd.ready
           ? escHtml(planReadinessSentence(draftDisplay, draftRd))
-          : `Finish planning ${escHtml(draftDisplay)} — ${goalNote} · ${headroomH}h headroom left`,
+          : `Finish planning ${escHtml(draftDisplay)}: ${goalNote} · ${headroomH}h headroom left`,
       priority: "low",
     });
   } else {
     steps.push({
-      text: "No draft sprint yet — create one to start planning.",
+      text: "No draft sprint yet. Create one to start planning.",
       priority: "low",
     });
   }
@@ -2922,7 +2922,7 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
       const carried = ((outcome && outcome.counts) || {}).failed || 0;
       text = `${escHtml(display)} merged · ${escHtml(childShort)} failed (${carried} carried into ${escHtml(childShort)})`;
     }
-    resolved.push({ text: `${text} — resolved`, resolved: true });
+    resolved.push({ text: `${text}: resolved`, resolved: true });
   }
 
   if (steps.length === 0) {
@@ -3013,7 +3013,7 @@ export function _smgmtBudgetBarHtml(tickets, capHours = 3) {
     headroomText = `${headroomMin}m headroom`;
   }
 
-  const subLine = breakdown ? `${breakdown} — ${headroomText}` : headroomText;
+  const subLine = breakdown ? `${breakdown}, ${headroomText}` : headroomText;
 
   return (
     `<div class="smgmt-budget-bar">` +

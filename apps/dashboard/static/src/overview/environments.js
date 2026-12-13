@@ -9,9 +9,9 @@ export const EMPTY = "—";
 export const COLUMNS = ["Project", "Env", "Branch", "Commit", "Status", "Port", "Drift vs develop"];
 const ENV_ORDER = { prd: 0, uat: 1 };
 const STATUS = {
-  running: { label: "Running", bg: "#DCFCE7", fg: "#166534" },
-  stopped: { label: "Stopped", bg: "#FEE2E2", fg: "#991B1B" },
-  unknown: { label: "Unknown", title: "Status unknown: this environment is not hosted on this machine, so its run state cannot be checked.", bg: "#F4F4F5", fg: "#52525B" },
+  running: { label: "Running", bg: "var(--green-bg)", fg: "var(--green)" },
+  stopped: { label: "Stopped", bg: "var(--red-bg)", fg: "var(--red)" },
+  unknown: { label: "Unknown", title: "Status unknown: this environment is not hosted on this machine, so its run state cannot be checked.", bg: "var(--surface-2)", fg: "var(--text-muted)" },
 };
 
 export function statusKey(state) {
@@ -34,7 +34,7 @@ export function rowHtml(card, state) {
   const s = STATUS[k];
   const d = driftInfo(card.commits_behind);
   const driftCell = d.behind
-    ? '<span class="ov-chip" style="background:#FEF3C7;color:#92400E">' + esc(d.text) + "</span>"
+    ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc(d.text) + "</span>"
     : esc(d.text);
   return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '">' +
     "<td><strong>" + esc(card.project) + "</strong></td>" +

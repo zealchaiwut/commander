@@ -97,9 +97,9 @@ export function progressHtml(counts, opts) {
   const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w +
     '%;background:' + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
   return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' +
-    seg("done", s.done, "#16A34A", s.doneCount + " done") +
-    seg("failed", s.failed, "#DC2626", s.failedCount + " failed") +
-    seg("running", s.running, "#2563EB", s.runningCount + " running") +
+    seg("done", s.done, "var(--green)", s.doneCount + " done") +
+    seg("failed", s.failed, "var(--red)", s.failedCount + " failed") +
+    seg("running", s.running, "var(--blue)", s.runningCount + " running") +
     '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" +
     (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
 }

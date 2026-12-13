@@ -3,10 +3,10 @@
  *
  * AC2/AC3 – Regression: switchTab('deploy') fires deployTabInit regardless of
  *           entry path (direct click or Manage ▾ dropdown).
- * AC5     – .deploy-grid is single-column (grid-template-columns: 1fr) at ≤430px.
- * AC6     – .deploy-btn has min-height ≥44px and width:100% at ≤430px.
- * AC6     – .deploy-card__actions stacks buttons vertically at ≤430px.
- * Bug-fix – toggleStabDropdown positions dropdown as position:fixed at ≤430px
+ * AC5     – .deploy-grid is single-column (grid-template-columns: 1fr) at ≤600px.
+ * AC6     – .deploy-btn has min-height ≥44px and width:100% at ≤600px.
+ * AC6     – .deploy-card__actions stacks buttons vertically at ≤600px.
+ * Bug-fix – toggleStabDropdown positions dropdown as position:fixed at ≤600px
  *           so overflow-x:auto on .sub-tabs (which forces overflow-y:auto) cannot
  *           clip the dropdown items, making Deploy reachable via the dropdown.
  *
@@ -37,7 +37,7 @@ function getAllCss() {
 }
 
 /**
- * Extract declarations for `selector` from inside a `@media (max-width: 430px)`
+ * Extract declarations for `selector` from inside a `@media (max-width: 600px)`
  * block. Multiple rule blocks for the same selector are merged.
  */
 function cssIn430(selector) {
@@ -49,7 +49,7 @@ function cssIn430(selector) {
 
   for (const line of lines) {
     if (!inMedia) {
-      if (/^\s*@media\s*\(\s*max-width:\s*430px\s*\)/.test(line)) {
+      if (/^\s*@media\s*\(\s*max-width:\s*600px\s*\)/.test(line)) {
         inMedia = true;
         const opens = (line.match(/{/g) || []).length;
         const closes = (line.match(/}/g) || []).length;
@@ -91,23 +91,23 @@ function css430(selector) {
   return parseDecls(cssIn430(selector));
 }
 
-// ── AC5: single-column deploy grid at ≤430px ─────────────────────────────────
+// ── AC5: single-column deploy grid at ≤600px ─────────────────────────────────
 
-test('AC5: .deploy-grid has grid-template-columns: 1fr inside @media (max-width: 430px)', () => {
+test('AC5: .deploy-grid has grid-template-columns: 1fr inside @media (max-width: 600px)', () => {
   const props = css430('.deploy-grid');
   assert.equal(
     props['grid-template-columns'],
     '1fr',
-    '.deploy-grid must be single-column (1fr) at ≤430px so cards do not overflow a 390px viewport',
+    '.deploy-grid must be single-column (1fr) at ≤600px so cards do not overflow a 390px viewport',
   );
 });
 
-// ── AC6: touch-friendly action buttons at ≤430px ─────────────────────────────
+// ── AC6: touch-friendly action buttons at ≤600px ─────────────────────────────
 
-test('AC6: .deploy-btn has min-height ≥44px inside @media (max-width: 430px)', () => {
+test('AC6: .deploy-btn has min-height ≥44px inside @media (max-width: 600px)', () => {
   const props = css430('.deploy-btn');
   const minH = props['min-height'];
-  assert.ok(minH, '.deploy-btn must declare min-height inside @media (max-width: 430px)');
+  assert.ok(minH, '.deploy-btn must declare min-height inside @media (max-width: 600px)');
   const px = parseFloat(minH);
   assert.ok(
     !isNaN(px) && px >= 44,
@@ -115,21 +115,21 @@ test('AC6: .deploy-btn has min-height ≥44px inside @media (max-width: 430px)',
   );
 });
 
-test('AC6: .deploy-btn has width: 100% inside @media (max-width: 430px)', () => {
+test('AC6: .deploy-btn has width: 100% inside @media (max-width: 600px)', () => {
   const props = css430('.deploy-btn');
   assert.equal(
     props['width'],
     '100%',
-    '.deploy-btn must be full-width at ≤430px so buttons fill the card',
+    '.deploy-btn must be full-width at ≤600px so buttons fill the card',
   );
 });
 
-test('AC6: .deploy-card__actions has flex-direction: column inside @media (max-width: 430px)', () => {
+test('AC6: .deploy-card__actions has flex-direction: column inside @media (max-width: 600px)', () => {
   const props = css430('.deploy-card__actions');
   assert.equal(
     props['flex-direction'],
     'column',
-    '.deploy-card__actions must stack buttons vertically at ≤430px',
+    '.deploy-card__actions must stack buttons vertically at ≤600px',
   );
 });
 
@@ -222,9 +222,9 @@ test('AC3: repeated switchTab("deploy") calls each trigger deployTabInit', () =>
   );
 });
 
-// ── Bug-fix: toggleStabDropdown uses position:fixed at ≤430px ─────────────────
+// ── Bug-fix: toggleStabDropdown uses position:fixed at ≤600px ─────────────────
 //
-// At ≤430px, .sub-tabs { overflow-x: auto } forces overflow-y:auto, which clips
+// At ≤600px, .sub-tabs { overflow-x: auto } forces overflow-y:auto, which clips
 // the absolutely-positioned .stab-dropdown (a DOM descendant of .sub-tabs even
 // though its containing block is .sub-tabs-row). Fix: position the dropdown as
 // fixed using the trigger's getBoundingClientRect so it escapes the clip edge.
@@ -277,11 +277,11 @@ test('Bug-fix: toggleStabDropdown sets position:fixed on dropdown when innerWidt
   assert.equal(
     dropdownProps['position'],
     'fixed',
-    'At ≤430px, toggleStabDropdown must set position:fixed on the dropdown to escape overflow clipping by .sub-tabs',
+    'At ≤600px, toggleStabDropdown must set position:fixed on the dropdown to escape overflow clipping by .sub-tabs',
   );
   assert.ok(
     dropdownProps['top'],
-    'At ≤430px, toggleStabDropdown must set a top value on the dropdown',
+    'At ≤600px, toggleStabDropdown must set a top value on the dropdown',
   );
 });
 

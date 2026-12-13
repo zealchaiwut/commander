@@ -128,7 +128,7 @@ function _histIsChild(label) {
 
 // Whole seconds → compact "Xs" / "Xm Ys" / "Xh Ym"; missing time reads as a dash.
 function _histFmtSecs(secs) {
-  if (secs == null || isNaN(secs)) return "—";
+  if (secs == null || isNaN(secs)) return "-";
   secs = Math.round(secs);
   if (secs < 60) return secs + "s";
   const m = Math.floor(secs / 60),
@@ -1158,7 +1158,7 @@ function _histPostSprintHtml(s) {
   if (doc) {
     let body = "";
     if (doc.status === "skipped") {
-      body = '<span class="ps-skipped">Skipped — nothing merged</span>';
+      body = '<span class="ps-skipped">Skipped: nothing merged</span>';
     } else if (doc.status === "failed") {
       body = '<span class="ps-skipped">Documenter failed</span>';
     } else if ((doc.files_touched || []).length) {
@@ -1245,7 +1245,7 @@ function _histReconcileHtml(s) {
     .join("");
   const failed = r.checks.filter((c) => !c.ok).length;
   const summary = allClear
-    ? "All clear — no loose ends"
+    ? "All clear: no loose ends"
     : failed + (failed === 1 ? " item unresolved" : " items unresolved");
   return `<div class="recon">
     <div class="recon-head ${allClear ? "clear" : "flagged"}">
@@ -1573,7 +1573,8 @@ function _histChildMetricsHtml(s) {
       </div>`
     : "";
   return `<div class="hist-metrics-v2${metricsOpen ? " open" : ""}">
-    <div class="hist-metrics-head" onclick="event.stopPropagation();_histToggleAgentTime('${lbl}')">
+    <div class="hist-metrics-head" role="button" tabindex="0" aria-expanded="${metricsOpen}" onclick="event.stopPropagation();_histToggleAgentTime('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();_histToggleAgentTime('${lbl}');}">
       <i class="ti ${chev} hist-chev"></i>
       <span class="hist-metrics-label">Agent time</span>
       ${barHtml}
@@ -1637,7 +1638,8 @@ function _histChildCardHtml(s, group, opts) {
 
   return (
     `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
-    <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
+    <div class="hist-child-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
       <div class="hist-child-head-left">
         <i class="ti ${chev} hist-chev"></i>
         <span class="hist-child-title">${escHtml(display)}` +
@@ -1766,7 +1768,8 @@ function _histDetailsHtml(s) {
     </div>`
     : "";
   return `<div class="hist-details${expanded ? " expanded" : ""}">
-    <div class="hist-details-head" onclick="event.stopPropagation();_histToggleMetrics('${lbl}')">
+    <div class="hist-details-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="event.stopPropagation();_histToggleMetrics('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();_histToggleMetrics('${lbl}');}">
       <i class="ti ti-chart-bar hist-details-icon" aria-hidden="true"></i>
       <span class="hist-details-label">Metrics &amp; reconciliation</span>
       <i class="ti ${chev} hist-chev hist-details-chev" aria-hidden="true"></i>
@@ -1822,7 +1825,7 @@ function _histRecoveryBtnHtml(s, opts) {
   if (state === "ready_to_merge") {
     return `${reconcileBtn}<button type="button" class="hist-head-btn hist-head-btn--bulk"
       onclick="event.stopPropagation();smgmtFinishSprint('${lbl}')"
-      title="Complete sprint — merge to develop">
+      title="Complete sprint: merge to develop">
       <i class="ti ti-circle-check"></i> Complete</button>`;
   }
   if (state === "draft" && s.parent) {
@@ -1858,7 +1861,7 @@ function _histDeleteBtnHtml(s, opts) {
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i> Delete</button>`;
   }
-  return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon"
+  return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon" aria-label="Delete sprint"
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i></button>`;
 }
@@ -2004,7 +2007,8 @@ function _histCardHtml(s, opts) {
     : "";
 
   return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
-    <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
+    <div class="hist-card-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
       <div class="hist-card-head-left">
         <i class="ti ${chev} hist-chev"></i>
         ${child ? '<span class="hist-child-arrow">↳</span>' : ""}
@@ -2301,7 +2305,7 @@ function _histFoldAgg(group) {
 
 function _histFoldAggHtml(group) {
   const a = _histFoldAgg(group);
-  const acc = a.avgAcc != null ? Number(a.avgAcc).toFixed(2) + "×" : "—";
+  const acc = a.avgAcc != null ? Number(a.avgAcc).toFixed(2) + "×" : "-";
   return `<div class="fold-agg">
     <span class="fold-stat"><i class="ti ti-checks"></i> ${a.done} done</span>
     <span class="fold-stat"><i class="ti ti-gauge"></i> ${escHtml(acc)} avg est</span>
@@ -2336,7 +2340,8 @@ function _histFoldHtml(fold) {
     ? `<div class="fold-body">${(fold.groups || []).map(_histGroupHtml).join("")}</div>`
     : "";
   return `<div class="fold ${open ? "expanded" : ""}" data-fold="${fid}">
-    <div class="fold-head" onclick="_histToggleFold('${fid}')">
+    <div class="fold-head" role="button" tabindex="0" aria-expanded="${open}" onclick="_histToggleFold('${fid}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleFold('${fid}');}">
       <i class="ti ${chev} fold-chev"></i>
       <span class="fold-title">${open ? escHtml(range) : "Older sprints"}</span>
       ${open ? `<span class="fold-count">${fold.sprints.length} sprints</span>` : ""}
@@ -2483,7 +2488,7 @@ export async function _histCleanupStale(label) {
       toDelete.join("\n")
     : "No merged branches to delete for this sprint.";
   if (skipped.length) {
-    msg += "\n\nSkipped (unmerged — never deleted):\n" + skipped.join("\n");
+    msg += "\n\nSkipped (unmerged, never deleted):\n" + skipped.join("\n");
   }
   if (!confirm(msg)) return;
   if (!toDelete.length) return; // dialog already surfaced the skipped list
@@ -2624,7 +2629,7 @@ function _histTidyHtml(sprints) {
           const clean = (_histStaleBySprint[s.label] || {}).count
             ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>`
             : "";
-          return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a> — ${n} to tidy${clear}${clean}</li>`;
+          return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a>: ${n} to tidy${clear}${clean}</li>`;
         })
         .join("")}</ul>`
     : "";
@@ -2778,8 +2783,8 @@ export function _histRenderLedger(sprints) {
   if (!el) return;
   if (!sprints || !sprints.length) {
     const emptyMsg = _histShowClosed
-      ? "No sprint history yet — finished and deleted sprints appear here."
-      : "Inbox clear — no sprints need action. Toggle Show completed for the archive.";
+      ? "No sprint history yet. Finished and deleted sprints appear here."
+      : "Inbox clear. No sprints need action. Toggle Show completed for the archive.";
     el.innerHTML = `<div class="hist-ledger-empty" role="status">
       <i class="ti ti-inbox-off" aria-hidden="true"></i>
       <span>${emptyMsg}</span>
@@ -3084,7 +3089,7 @@ export async function _histBulkSignOff() {
     return;
   }
   if (typeof finishSprintAndWait !== "function") {
-    alert("Finish helper unavailable — refresh the page.");
+    alert("Finish helper unavailable. Refresh the page.");
     return;
   }
   const total = targets.length;
@@ -3108,7 +3113,7 @@ export async function _histBulkSignOff() {
       if (kind === "bulk") {
         if (typeof bulkCompleteLineageAndWait !== "function") {
           throw new Error(
-            "Bulk complete helper unavailable — refresh the page.",
+            "Bulk complete helper unavailable. Refresh the page.",
           );
         }
         await bulkCompleteLineageAndWait(label);

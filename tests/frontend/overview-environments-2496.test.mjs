@@ -34,8 +34,9 @@ test("drift: 0 in sync, uncomputable -> dash and row renders", async () => {
 test("status text label with distinct styling", async () => {
   const run = rowHtml(card("a", "prd"), "running"), stop = rowHtml(card("a", "prd"), "stopped"), unk = rowHtml(card("a", "prd"), undefined);
   assert.ok(run.includes("Running") && stop.includes("Stopped") && unk.includes("Unknown"));
-  assert.notEqual(run.match(/background:#\w+/)[0], stop.match(/background:#\w+/)[0]);
-  assert.notEqual(stop.match(/background:#\w+/)[0], unk.match(/background:#\w+/)[0]);
+  const bg = (h) => h.match(/background:(#\w+|var\(--[\w-]+\))/)[0];
+  assert.notEqual(bg(run), bg(stop));
+  assert.notEqual(bg(stop), bg(unk));
 });
 test("loading state shown first, empty state, error state", async () => {
   const r = root(); let seen;

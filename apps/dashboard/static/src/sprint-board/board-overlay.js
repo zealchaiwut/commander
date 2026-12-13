@@ -164,7 +164,7 @@ export function _smgmtBoardFinish(opts) {
     if (errEl) {
       errEl.textContent = message;
       errEl.hidden = false;
-      errEl.style.cssText = 'color:var(--red,#e5484d);font-size:13px;margin-top:10px;text-align:left;white-space:pre-wrap;max-height:160px;overflow:auto';
+      errEl.style.cssText = 'color:var(--red);font-size:13px;margin-top:10px;text-align:left;white-space:pre-wrap;max-height:160px;overflow:auto';
     }
   }
 

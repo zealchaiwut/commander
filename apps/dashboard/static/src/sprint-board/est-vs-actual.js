@@ -12,13 +12,13 @@
 /* global _smgmtRepo, _smgmtFinishedLabels, _smgmtRunningLabels, escHtml */
 
 function _fmtMin(minutes) {
-  if (minutes == null) return '—';
+  if (minutes == null) return '-';
   const m = Math.round(minutes);
   return m >= 60 ? `${(Math.abs(minutes) / 60).toFixed(1)}h` : `${m}m`;
 }
 
 function _fmtDelta(delta) {
-  if (delta == null) return { text: '—', cls: '' };
+  if (delta == null) return { text: '-', cls: '' };
   const abs = Math.abs(delta);
   const sign = delta < 0 ? '-' : '+';
   const text = `${sign}${abs >= 60 ? (abs / 60).toFixed(1) + 'h' : Math.round(abs) + 'm'}`;
@@ -51,7 +51,7 @@ export function _smgmtEstVsActualSectionHtml(label, data) {
       <span class="pi-ev-est">${estStr}</span>
       <span class="pi-ev-act">${actStr}</span>
       <span class="pi-ev-delta ${deltaCls}">${escHtml(deltaText)}</span>
-      <span class="pi-ev-status ${statusCls}">${escHtml(t.status || '—')}</span>
+      <span class="pi-ev-status ${statusCls}">${escHtml(t.status || '-')}</span>
     </div>`;
   }).join('');
 

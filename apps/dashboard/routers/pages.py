@@ -200,10 +200,16 @@ async def project_slug_status(slug: str):
     return RedirectResponse(url=_HISTORY_FAILED.format(slug=slug), status_code=302)
 
 
+@router.get("/settings/dev-report")
+async def settings_dev_report_page():
+    """Dev Report, now a Global settings sub-section (#2860)."""
+    return _serve_html(_STATIC_DIR / "report.html")
+
+
 @router.get("/report")
 async def report_page():
-    """Serve the standalone Dev Report page (issue #2290)."""
-    return _serve_html(_STATIC_DIR / "report.html")
+    """Old Dev Report URL — redirects to its Global settings home (#2860)."""
+    return RedirectResponse(url="/settings/dev-report", status_code=302)
 
 
 @router.get("/project/{slug}/{tab}")

@@ -63,7 +63,7 @@ function tbl(rows, states) {
 }
 
 
-/** Grouped by project; drift/problem rows first, the rest behind an expander. */
+/** Grouped by project; prd then uat, all rows visible (no collapse). */
 export function tableHtml(cards, states) {
   const rows = sortCards(Array.isArray(cards) ? cards : []);
   const st = states || {};
@@ -75,13 +75,9 @@ export function tableHtml(cards, states) {
     g.rows.push(c);
   });
   const out = groups.map((g) => {
-    const bad = g.rows.filter((c) => isProblem(c, st[c.project + "/" + c.env]));
-    const ok = g.rows.filter((c) => !bad.includes(c));
+    // prd first, then uat; every row always visible (rows are pre-sorted by sortCards).
     return '<div data-ref="overview.environments.group" data-project="' + esc(g.project) + '" style="padding:8px 10px">' +
-      '<div style="font-weight:600;margin-bottom:4px">' + esc(g.project) + "</div>" +
-      (bad.length ? tbl(bad, st) : '<div class="ov-empty" data-ref="overview.environments.all-clear">All environments in sync</div>') +
-      (ok.length ? '<details data-ref="overview.environments.expander"><summary>' + ok.length + " more environment" +
-        (ok.length === 1 ? "" : "s") + "</summary>" + tbl(ok, st) + "</details>" : "") + "</div>";
+      '<div style="font-weight:600;margin-bottom:4px">' + esc(g.project) + "</div>" + tbl(g.rows, st) + "</div>";
   }).join("");
   return out + manageLink(groups[0].project);
 }

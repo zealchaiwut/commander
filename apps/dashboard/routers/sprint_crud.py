@@ -7,7 +7,6 @@ Routes owned by this module:
   POST   /api/sprints/{sprint_label}/plan            — persist ticket execution order
   DELETE /api/sprints/{sprint_label}                 — remove a sprint label and unlabel tickets
   POST   /api/sprints/delete-empty                   — delete empty sprint labels (explicit list)
-  POST   /api/sprints/cleanup-empty                  — delete leading consecutive empty sprint labels
 
 Shared server.py helpers (_SPRINT_LABEL_RE, _project_root_path, _commander_dir, etc.)
 are accessed via the deferred ``_server()`` import to keep the circular-import guard intact.
@@ -62,10 +61,6 @@ class SprintTicketReorderBody(BaseModel):
 
 class SprintDeleteBody(BaseModel):
     labels: list[str]  # list of sprint-N label names to delete
-    project: str
-
-
-class SprintCleanupBody(BaseModel):
     project: str
 
 
@@ -292,72 +287,6 @@ async def delete_empty_sprints(body: SprintDeleteBody):
     deleted = []
     errors = []
     for label in body.labels:
-        try:
-            github_client.delete_label(label, repo_name=body.project)
-            deleted.append(label)
-        except subprocess.CalledProcessError as e:
-            errors.append(f"{label}: {e.stderr.strip() if e.stderr else str(e)}")
-
-    github_client.invalidate("sprints:")
-    invalidate_board(body.project)
-    result: dict = {"ok": True, "deleted": deleted}
-    if errors:
-        result["errors"] = errors
-    return result
-
-
-@router.post("/api/sprints/cleanup-empty")
-async def cleanup_empty_sprints(body: SprintCleanupBody):
-    """Delete leading consecutive empty sprint labels from GitHub (issue #658).
-
-    Only removes sprint-N labels that appear before the first sprint with ≥ 1 open
-    ticket (in ascending number order). Trailing empty sprints — those after any
-    sprint that has tickets — are preserved. If no sprint has tickets, nothing is
-    deleted.
-    """
-    try:
-        all_sprint_labels = github_client.list_sprint_labels(repo_name=body.project)
-    except subprocess.CalledProcessError as e:
-        raise _server()._gh_error(e)
-
-    try:
-        issues = github_client.list_open_issues_with_body(repo_name=body.project, limit=200)
-    except subprocess.CalledProcessError as e:
-        raise _server()._gh_error(e)
-
-    sprint_re_any = re.compile(r"^sprint-(\d+)(?:\.\d+)?$")
-    sprint_re_plain = re.compile(r"^sprint-(\d+)$")
-
-    # Collect base sprint numbers that have ≥ 1 open ticket (plain or dotted sub-labels)
-    active_base_nums: set[int] = set()
-    for iss in issues:
-        for lbl in iss.get("labels", []):
-            m = sprint_re_any.match(lbl["name"])
-            if m:
-                active_base_nums.add(int(m.group(1)))
-
-    # Iterate plain sprint-N labels in ascending order; collect consecutive leading empties
-    plain_labels = sorted(
-        [lbl for lbl in all_sprint_labels if sprint_re_plain.match(lbl)],
-        key=lambda lbl: int(sprint_re_plain.match(lbl).group(1)),  # type: ignore[union-attr]
-    )
-
-    leading_empty: list[str] = []
-    found_active = False
-    for label in plain_labels:
-        base_num = int(sprint_re_plain.match(label).group(1))  # type: ignore[union-attr]
-        if base_num in active_base_nums:
-            found_active = True
-            break
-        leading_empty.append(label)
-
-    # AC3: if no sprint has tickets, nothing is eligible for cleanup
-    if not found_active:
-        leading_empty = []
-
-    deleted = []
-    errors = []
-    for label in leading_empty:
         try:
             github_client.delete_label(label, repo_name=body.project)
             deleted.append(label)

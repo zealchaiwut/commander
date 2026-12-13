@@ -2,13 +2,13 @@
  *
  * Pure helpers (exported for node --test) plus thin DOM glue. Plan, Run and
  * History are views of the existing sprint-mgmt pane (board/running/history
- * sub-views); More groups Issues, Brain, Deploy and Settings. There is no
+ * sub-views); More groups Issues, Deploy and Settings. There is no
  * Failures tab: failures are History filtered to failed tickets.
  */
 /* global _deepLinkView, _deepLinkFilter, _slug, _activeTab, _smgmtSubView, _projectData, _cachedFullRepo,
           switchTab, _smgmtShowSubView, histFilterChange */
 
-export const MORE_TABS = ["tickets", "brain", "deploy", "bulk-create", "settings"];
+export const MORE_TABS = ["tickets", "deploy", "bulk-create", "settings"];
 const SUBVIEW_TO_TOP = { board: "plan", running: "run", history: "history" };
 const TOP_TO_SUBVIEW = { plan: "board", run: "running", history: "history" };
 export const TOP_TABS = ["plan", "run", "history", "more"];

@@ -259,22 +259,6 @@ root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
 import { connectBulkSse } from "./bulk-create/sse-connect.js";
 root.connectBulkSse = connectBulkSse;
 
-// Brain search tab (issue #2028)
-import {
-  fetchBrainSearch,
-  fetchBrainPanels,
-  brainInit,
-  brainSearch,
-} from "./brain/brain.js";
-root.fetchBrainSearch = fetchBrainSearch;
-root.fetchBrainPanels = fetchBrainPanels;
-root.brainInit = brainInit;
-root.brainSearch = brainSearch;
-globalThis.fetchBrainSearch = fetchBrainSearch;
-globalThis.fetchBrainPanels = fetchBrainPanels;
-globalThis.brainInit = brainInit;
-globalThis.brainSearch = brainSearch;
-
 import * as _overview from "./overview/needs-attention.js";
 globalThis.commanderOverview = _overview;
 import * as _overviewTable from "./overview/projects-table.js";

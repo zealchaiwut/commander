@@ -11,14 +11,14 @@
           globalSettingsLoad, _bcInitTab, _lpRenderBc, _deepLinkSprintSubView,
           _applyDeepLinkSubView, _smgmtSavedSubView, _smgmtShowSubView, _histLoadLedger,
           _globalSettingsLinkActive, _evlState, parseUrl, _arTickerId, _arInterval,
-          brainInit, _deepLinkView, _deepLinkFilter */
+          _deepLinkView, _deepLinkFilter */
 import { syncTopTabs, projNavTop, setDeepLink } from "./nav.js";
 
 // Maps each dropdown group to its child tab ids so the roving tabindex
 // can assign tabIndex=0 to the group trigger without relying on .active class
 // state being set first (fixes issue #1175).
 const _GROUP_CHILDREN = {
-  more: ["tickets", "brain", "deploy", "bulk-create", "settings"],
+  more: ["tickets", "deploy", "bulk-create", "settings"],
 };
 
 /**
@@ -88,7 +88,6 @@ export function switchTab(tab, pushHistory) {
     "tickets",
     "deploy",
     "bulk-create",
-    "brain",
     "settings",
     "global-settings",
   ].forEach((t) => {
@@ -124,7 +123,6 @@ export function switchTab(tab, pushHistory) {
     _lpRenderBc();
   }
   if (tab === "deploy") deployTabInit();
-  if (tab === "brain") brainInit();
   if (tab === "settings") projSettingsInit();
   if (tab === "global-settings") {
     settingsInitValues();

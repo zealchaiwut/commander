@@ -184,6 +184,12 @@ for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge"
   globalThis[k] = projNav[k];
 }
 
+// Shell cache + health tracker (issue #2854)
+import * as shellCache from "./shell/shell-cache.js";
+import { setLiveState as _setLive } from "./shell/nav.js";
+globalThis.commanderShellCache = shellCache;
+globalThis.commanderHealth = shellCache.createHealthTracker((ok) => _setLive(ok));
+
 // Run view live header (issue #2500)
 import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
 globalThis.runHeaderUpdate = runHeaderUpdate;

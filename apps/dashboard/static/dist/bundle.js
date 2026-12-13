@@ -9192,6 +9192,138 @@ ${log || ""}`;
     failuresInit();
   }
 
+  // apps/dashboard/static/src/shell/shell-cache.js
+  var shell_cache_exports = {};
+  __export(shell_cache_exports, {
+    CACHE_KEYS: () => CACHE_KEYS,
+    OFFLINE_THRESHOLD: () => OFFLINE_THRESHOLD,
+    cacheRead: () => cacheRead,
+    cacheWrite: () => cacheWrite,
+    createHealthTracker: () => createHealthTracker,
+    refreshShell: () => refreshShell,
+    renderFromCache: () => renderFromCache,
+    setStaleHint: () => setStaleHint,
+    staleHintText: () => staleHintText
+  });
+  var CACHE_KEYS = {
+    sidebar: "commander.shell.sidebar",
+    header: "commander.shell.header",
+    tabs: "commander.shell.tabs"
+  };
+  var OFFLINE_THRESHOLD = 2;
+  function _store2(storage) {
+    if (storage)
+      return storage;
+    try {
+      return globalThis.localStorage || null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function cacheRead(key, storage) {
+    const s = _store2(storage);
+    if (!s)
+      return null;
+    try {
+      const raw = s.getItem(key);
+      if (!raw)
+        return null;
+      const v = JSON.parse(raw);
+      return v && typeof v === "object" && "data" in v ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function cacheWrite(key, data, ts, storage) {
+    const s = _store2(storage);
+    if (!s)
+      return;
+    try {
+      s.setItem(key, JSON.stringify({ data, ts: ts == null ? Date.now() : ts }));
+    } catch (_) {
+    }
+  }
+  function renderFromCache(render, storage) {
+    const sidebar = cacheRead(CACHE_KEYS.sidebar, storage);
+    const header = cacheRead(CACHE_KEYS.header, storage);
+    const tabs = cacheRead(CACHE_KEYS.tabs, storage);
+    if (sidebar && render.sidebar)
+      render.sidebar(sidebar.data);
+    if (header && header.data && render.header)
+      render.header(header.data);
+    if (tabs && render.tabs)
+      render.tabs(tabs.data);
+    return !!(sidebar || header || tabs);
+  }
+  function staleHintText(ts, now) {
+    if (!ts)
+      return "";
+    const mins = Math.max(0, Math.round(((now == null ? Date.now() : now) - ts) / 6e4));
+    return mins < 1 ? "Showing last known data" : "Showing data from " + mins + " min ago";
+  }
+  function setStaleHint(text) {
+    if (typeof document === "undefined")
+      return;
+    const el = document.getElementById("shell-stale-hint");
+    if (!el)
+      return;
+    el.textContent = text || "";
+    el.hidden = !text;
+  }
+  async function refreshShell({ fetchHome, slug, render, storage, now, onHealth }) {
+    try {
+      const data = await fetchHome();
+      const projects = data.projects || [];
+      const proj = projects.find((p) => p.slug === slug) || null;
+      cacheWrite(CACHE_KEYS.sidebar, projects, now, storage);
+      if (proj)
+        cacheWrite(CACHE_KEYS.header, proj, now, storage);
+      cacheWrite(CACHE_KEYS.tabs, { ok: true }, now, storage);
+      render.sidebar(projects);
+      if (proj)
+        render.header(proj);
+      setStaleHint("");
+      if (onHealth)
+        onHealth(true);
+      return true;
+    } catch (_) {
+      const cached = cacheRead(CACHE_KEYS.sidebar, storage);
+      setStaleHint(cached ? staleHintText(cached.ts, now) : "");
+      if (onHealth)
+        onHealth(false);
+      return false;
+    }
+  }
+  function createHealthTracker(onChange, threshold = OFFLINE_THRESHOLD) {
+    let failures = 0;
+    let state = null;
+    const set = (s) => {
+      if (s === state)
+        return;
+      state = s;
+      onChange(s);
+    };
+    return {
+      report(ok) {
+        if (ok) {
+          failures = 0;
+          set(true);
+        } else {
+          failures += 1;
+          if (failures >= threshold)
+            set(false);
+        }
+        return state;
+      },
+      get failures() {
+        return failures;
+      },
+      get state() {
+        return state;
+      }
+    };
+  }
+
   // apps/dashboard/static/src/run/run-tickets.js
   var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS2 = ["coder", "tester"];
@@ -11069,6 +11201,8 @@ ${log || ""}`;
     root[k] = nav_exports[k];
     globalThis[k] = nav_exports[k];
   }
+  globalThis.commanderShellCache = shell_cache_exports;
+  globalThis.commanderHealth = createHealthTracker((ok) => setLiveState(ok));
   globalThis.runHeaderUpdate = runHeaderUpdate;
   globalThis.runHeaderInit = runHeaderInit;
   runHeaderInit();

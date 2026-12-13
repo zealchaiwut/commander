@@ -8507,6 +8507,8 @@
     .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
+    .shell-stale-hint { font-size: 11px; color: var(--text-muted); margin-right: 6px; }
+    .shell-stale-hint[hidden] { display: none; }
     .proj-live[hidden], .env-chip[hidden] { display: none; }
     .proj-skel { display: inline-block; height: 12px; border-radius: 6px; background: var(--surface-2, #e4e4e7); }
     .proj-live-skel { width: 44px; margin-right: 6px; }
@@ -9538,6 +9540,7 @@
             </div>
           </div>
           <span class="proj-skel proj-live-skel" id="proj-live-skel" aria-hidden="true"></span>
+          <span class="shell-stale-hint" id="shell-stale-hint" role="status" hidden></span>
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
@@ -11691,26 +11694,34 @@ async function _retryDashboardLoad() {
 }
 
 async function loadHomeData(silent) {
-  try {
-    const resp = await fetch('/api/home');
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const data = await resp.json();
-    _homeData = data;
-
-    const projects = data.projects || [];
-    _projectData = projects.find(p => p.slug === _slug) || null;
-
-    buildSidebar(projects);
-    updateProjectHeader(_projectData);
+  const sc = window.commanderShellCache;
+  const render = {
+    sidebar: (projects) => {
+      buildSidebar(projects);
+      // Re-apply all sprint status badges after sidebar rebuild
+      if (_snavState) _snavUpdateSidebarBadge();
+      Object.entries(_snavStateBySlug).forEach(([slug, state]) => _snavRenderSidebarBadge(slug, state));
+    },
+    header: (proj) => { _projectData = proj; updateProjectHeader(proj); },
+  };
+  const ok = await sc.refreshShell({
+    fetchHome: async () => {
+      const resp = await fetch('/api/home');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      _homeData = data;
+      _projectData = (data.projects || []).find(p => p.slug === _slug) || null;
+      return data;
+    },
+    slug: _slug,
+    render,
+    onHealth: (healthy) => _reportHealth(healthy),
+  });
+  if (ok) {
     _hideDashboardUnreachable();
-    // Re-apply all sprint status badges after sidebar rebuild
-    if (_snavState) _snavUpdateSidebarBadge();
-    Object.entries(_snavStateBySlug).forEach(([slug, state]) => _snavRenderSidebarBadge(slug, state));
-  } catch (err) {
-    if (!silent) {
-      console.warn('Home data unavailable:', err);
-      _renderDashboardLoadError('Home data unavailable — is the server running?');
-    }
+  } else if (!silent && !sc.cacheRead(sc.CACHE_KEYS.sidebar)) {
+    console.warn('Home data unavailable');
+    _renderDashboardLoadError('Home data unavailable — is the server running?');
   }
 }
 
@@ -12667,6 +12678,15 @@ async function init() {
   }
 
   // Start API loads before tab wiring so a bundle hiccup can't block data fetch.
+  // Paint sidebar/header/tabs from localStorage before any network response (#2854).
+  try {
+    const _sc = window.commanderShellCache;
+    if (_sc) _sc.renderFromCache({
+      sidebar: (projects) => { buildSidebar(projects); },
+      header: (proj) => { _projectData = proj; updateProjectHeader(proj); },
+      tabs: () => { if (typeof syncTopTabs === 'function') syncTopTabs(); },
+    });
+  } catch (_) { /* cache is best-effort */ }
   const homePromise = loadHomeData(false);
   // Populate _cachedFullRepo from /api/home (already has repo field) so we
   // avoid the duplicate /api/projects prefetch (issue #1778 AC6). Fall back to
@@ -12969,6 +12989,12 @@ async function _smgmtLoadSummaries(repo) {
 // completes — stale badges self-heal without a manual reload (P4).
 let _projEventSource = null;
 
+// Offline only after 2 consecutive failed health checks (#2854).
+function _reportHealth(ok) {
+  if (window.commanderHealth) window.commanderHealth.report(ok);
+  else if (typeof setLiveState === 'function' && ok) setLiveState(true);
+}
+
 function _projConnectSse() {
   if (_projEventSource) {
     try { _projEventSource.close(); } catch (_) {}
@@ -12979,9 +13005,9 @@ function _projConnectSse() {
   // Events pushed while the stream was down are lost; EventSource reconnects on
   // its own, so catch up with a refresh on the open that follows an error.
   let _wasDisconnected = false;
-  es.onerror = () => { _wasDisconnected = true; if (typeof setLiveState === 'function') setLiveState(false); };
+  es.onerror = () => { _wasDisconnected = true; _reportHealth(false); };
   es.onopen = () => {
-    if (typeof setLiveState === 'function') setLiveState(true);
+    _reportHealth(true);
     if (!_wasDisconnected) return;
     _wasDisconnected = false;
     try {

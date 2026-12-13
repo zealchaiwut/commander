@@ -37,6 +37,8 @@ from home_service import _project_identity  # noqa: E402
 from services.sprint_manager.readiness import compute_readiness, size_letter  # noqa: E402
 from project_resolver import resolve_project_path as _project_root_path  # noqa: E402
 
+from routers import counts_service as _counts_service  # noqa: E402
+
 router = APIRouter(tags=["overview"])
 
 KIND_ORDER = ("failed", "ready_to_merge", "uat_waiting", "not_ready")
@@ -243,7 +245,9 @@ def get_overview_attention():
                                      "sprint": ls.get("sprint_num"), "status": ls.get("status")})
             except Exception:
                 continue
-    return {"count": len(rows), "rows": rows, "last_results": last_results,
+    by_repo = _counts_service.attention_counts(rows)["by_repo"]
+    return {"count": len(rows), "needs_attention_count": len(rows),
+            "needs_attention_by_repo": by_repo, "rows": rows, "last_results": last_results,
             "summary": {"projects": len(projs), "running": running, "attention": len(rows)}}
 
 
@@ -347,6 +351,7 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
         "uat_sprint": uat_sprint, "last_sprint": last_done,
         "last_run_duration_sec": _run_duration(run),
         "sprint": sprint, "counts": _sprint_counts(issues, sprint),
+        "progress": _counts_service.sprint_progress(issues, sprint),
         "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
                    if active and run.get("current_step") else None),
         "started_by": (run or {}).get("started_by") or ("unknown" if run else None),

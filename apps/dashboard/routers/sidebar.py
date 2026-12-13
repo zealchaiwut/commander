@@ -24,6 +24,7 @@ import projects as projects_module  # noqa: E402
 from home_service import _project_identity  # noqa: E402
 
 from routers.mirror_staleness import add_stale  # noqa: E402
+from routers import counts_service  # noqa: E402
 
 router = APIRouter(tags=["sidebar"])
 
@@ -53,8 +54,7 @@ def _attention_count(issues: list[dict]) -> int:
 
 def _progress(repo: str, label: str) -> dict | None:
     """Return {done, total} for a base sprint label, else None. UAT counts as done."""
-    m = _BASE_SPRINT_RE.match(label or "")
-    if not m:
+    if not _BASE_SPRINT_RE.match(label or ""):
         return None
     # Mirror only (issue #2850): github_client.list_issues falls back to a live
     # `gh issue list` when the mirror is empty, which stalls this polled endpoint.
@@ -63,17 +63,7 @@ def _progress(repo: str, label: str) -> dict | None:
         rows = db.get_mirrored_issues(repo)
     except Exception:
         return None
-    issues = [
-        {"column": github_client.classify_issue(i), **i} for i in rows
-        if label in {(lbl.get("name") if isinstance(lbl, dict) else lbl) for lbl in i.get("labels", [])}
-    ]
-    work = [
-        i for i in issues
-        if not {"sprint-summary", "docs", "documentation"}
-        & {lbl.get("name", "") for lbl in i.get("labels", [])}
-    ]
-    done = sum(1 for i in work if i.get("column") in ("done", "uat"))
-    return {"done": done, "total": len(work)}
+    return counts_service.sprint_progress(rows, label)  # same helper as Overview (#2856)
 
 
 def _uat_pending_repos(projs: list[dict]) -> set[str]:
@@ -103,9 +93,10 @@ def get_sidebar():
 
     out_projects: list[dict] = []
     try:
-        attention = len(_collect_attention_rows())  # same source as the Overview list
+        counts = counts_service.attention_counts(_collect_attention_rows())  # Overview list source
     except Exception:
-        attention = 0
+        counts = {"total": 0, "by_repo": {}}
+    attention = counts["total"]
     uat_repos = _uat_pending_repos(projs)
     for proj in projs:
         repo = proj["repo"]
@@ -115,6 +106,7 @@ def get_sidebar():
             "name": ident["name"], "slug": slug, "repo": repo,
             "color": ident["color"], "sprint_running": None,
             "status": "idle", "uat_sprint": None,
+            "needs_attention_count": counts["by_repo"].get(repo, 0),
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
         if r0:

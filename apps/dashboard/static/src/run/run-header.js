@@ -32,7 +32,8 @@ export function runStatusLabel(run, stopping = false) {
 export function startedByLabel(run) {
   const v = run && run.started_by;
   if (v === undefined || v === null || String(v).trim() === "") return "Started by unknown";
-  return `Started by ${String(v).trim()}`;
+  const t = String(v).trim();
+  return `Started by ${t.indexOf("claude-code") === 0 ? "Claude Code" : t}`;
 }
 
 /** Overnight retries as a number; 0 stays 0. */

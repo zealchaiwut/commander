@@ -40,10 +40,10 @@ test('failures → History view with failed filter (#2493)', () => {
   assert.equal(result.slug, 'commander');
 });
 
-test('brain → "brain"', () => {
+test('brain (tab removed in #2859) falls back to sprint-mgmt', () => {
   const result = _parseUrlImpl('/project/commander/brain', '');
-  assert.equal(result.tab, 'brain',
-    'brain must map to "brain", not fall through to sprint-mgmt');
+  assert.equal(result.tab, 'sprint-mgmt',
+    'the Brain tab is gone, so the old URL must land on the sprint pane');
   assert.equal(result.slug, 'commander');
 });
 

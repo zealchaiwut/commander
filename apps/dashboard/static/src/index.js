@@ -38,6 +38,7 @@ import {
 } from "./shell/tabs.js";
 import { loadCommanderFeatures } from "./shell/features.js";
 import { parseUrl } from "./shell/url-parser.js";
+import { renderFirstView } from "./shell/router.js";
 import {
   buildProjectSwitcherOptions,
   navigateToProject,
@@ -104,6 +105,7 @@ root.switchTab = switchTab;
 root.toggleStabDropdown = toggleStabDropdown;
 root.closeAllStabDropdowns = closeAllStabDropdowns;
 root.parseUrl = parseUrl;
+root.renderFirstView = renderFirstView;
 root.buildProjectSwitcherOptions = buildProjectSwitcherOptions;
 root.navigateToProject = navigateToProject;
 root.loadCommanderFeatures = loadCommanderFeatures;
@@ -184,6 +186,12 @@ for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge"
   globalThis[k] = projNav[k];
 }
 
+// Shell cache + health tracker (issue #2854)
+import * as shellCache from "./shell/shell-cache.js";
+import { setLiveState as _setLive } from "./shell/nav.js";
+globalThis.commanderShellCache = shellCache;
+globalThis.commanderHealth = shellCache.createHealthTracker((ok) => _setLive(ok));
+
 // Run view live header (issue #2500)
 import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
 globalThis.runHeaderUpdate = runHeaderUpdate;
@@ -250,22 +258,6 @@ root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
 // Bulk-create SSE connection (issue #2483)
 import { connectBulkSse } from "./bulk-create/sse-connect.js";
 root.connectBulkSse = connectBulkSse;
-
-// Brain search tab (issue #2028)
-import {
-  fetchBrainSearch,
-  fetchBrainPanels,
-  brainInit,
-  brainSearch,
-} from "./brain/brain.js";
-root.fetchBrainSearch = fetchBrainSearch;
-root.fetchBrainPanels = fetchBrainPanels;
-root.brainInit = brainInit;
-root.brainSearch = brainSearch;
-globalThis.fetchBrainSearch = fetchBrainSearch;
-globalThis.fetchBrainPanels = fetchBrainPanels;
-globalThis.brainInit = brainInit;
-globalThis.brainSearch = brainSearch;
 
 import * as _overview from "./overview/needs-attention.js";
 globalThis.commanderOverview = _overview;

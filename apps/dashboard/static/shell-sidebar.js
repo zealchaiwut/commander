@@ -21,7 +21,7 @@
   }
 
   function isSettingsPath(pathname) {
-    return /^\/project\/[^/]+\/global-settings\/?$/.test(pathname || "");
+    return /^\/project\/[^/]+\/global-settings\/?$/.test(pathname || "") || /^\/settings\/(diagnostics|dev-report)\/?$/.test(pathname || "");
   }
 
   function sprintPillText(sr) {
@@ -116,15 +116,6 @@
         '"' + (si.status === "idle" ? ' style="color:#52525B;background:#F4F4F5"' : si.status === "uat-pending"
           ? ' style="color:#92400E;background:#FEF3C7"' : "") + ">" + esc(si.tag) + "</span></a>";
     });
-    h += "</div>";
-    /* Utility pages the old top nav linked to (#2263 diagnostics, #2290 dev report). */
-    h += '<div class="ss-tools" data-ref="shell.sidebar.tools">';
-    [["/report", "Dev report", "shell.sidebar.dev-report"], ["/diagnostics", "Diagnostics", "shell.sidebar.diagnostics"]]
-      .forEach(function (t) {
-        var on = pathname === t[0];
-        h += '<a class="ss-item' + (on ? " ss-on" : "") + '" href="' + t[0] + '" data-ref="' + t[2] + '"' +
-          (on ? ' aria-current="page"' : "") + ">" + t[1] + "</a>";
-      });
     h += "</div>";
     var settingsSlug = slug || (projects[0] && projects[0].slug) || "";
     h += '<a class="ss-item ss-settings' + (onSettings ? " ss-on" : "") + '" data-ref="shell.sidebar.global-settings" href="' +

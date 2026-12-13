@@ -177,6 +177,8 @@ async def lifespan(app: FastAPI):
         environment=ENVIRONMENT, git_sha=_GIT_SHA, git_branch=_GIT_BRANCH,
     )
     db.init_db()
+    from threadpool import setup_threadpool  # noqa: PLC0415
+    setup_threadpool()
     try:
         from routers.board_cache import set_main_loop as _set_board_cache_loop  # noqa: PLC0415
         _set_board_cache_loop(asyncio.get_event_loop())
@@ -258,7 +260,6 @@ from routers import (  # noqa: E402
     sidebar_router,
     dev_report_router,
     failures_router,
-    brain_router,
     token_usage_debug_router,
     pages_router,
     project_branches_router,
@@ -291,6 +292,8 @@ from routers.milestones_service import resolve_bulk_milestone as _resolve_bulk_m
 app.include_router(api_volume_router)
 app.include_router(usage_router)
 app.include_router(token_usage_debug_router)
+from routers.debug_slow import router as debug_slow_router  # noqa: E402
+app.include_router(debug_slow_router)
 app.include_router(pages_router)
 app.include_router(activity_router)
 app.include_router(analytics_router)
@@ -343,7 +346,6 @@ app.include_router(docs_router)
 app.include_router(agent_guide_router)
 app.include_router(estimate_jobs_router)
 app.include_router(failures_router)
-app.include_router(brain_router)
 
 
 # ── Middleware ────────────────────────────────────────────────────────────────
@@ -393,6 +395,8 @@ async def _count_request_paths(request: Request, call_next):
 # is the outermost middleware and rejects before any other handling.
 from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa: E402
 
+from request_timing import RequestTimingMiddleware  # noqa: E402
+app.add_middleware(RequestTimingMiddleware)
 app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 # ── Static files ──────────────────────────────────────────────────────────────

@@ -101,13 +101,24 @@ export function rowHtml(row, now) {
     '<span class="ov-err" role="alert" hidden></span></li>';
 }
 
+/** One line per project: last run status, finished time, passed/failed counts (#2862). */
+export function lastRunLine(r) {
+  const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
+  const status = r.run_status || r.status;
+  if (r.passed == null && r.failed == null && !r.finished_at) {
+    return head + (status ? " " + status : " — no runs yet");
+  }
+  const when = r.finished_at ? new Date(r.finished_at) : null;
+  const t = when && !isNaN(when.getTime()) ? " · finished " + when.toISOString().slice(0, 16).replace("T", " ") : "";
+  return head + (status ? " " + status : "") + t + " · " + (r.passed || 0) + " passed, " + (r.failed || 0) + " failed";
+}
+
 export function listHtml(rows, lastResults, now) {
   const ordered = orderRows(rows);
   if (!ordered.length) {
-    const last = (lastResults || []).filter((r) => r && r.project).map((r) =>
-      r.project + (r.sprint != null ? " sprint " + r.sprint : "") + (r.status ? " " + r.status : ""));
-    return '<p class="ov-empty" data-ref="overview.needs-attention.empty">All clear' +
-      (last.length ? " — last: " + esc(last.join("; ")) : "") + "</p>";
+    const last = (lastResults || []).filter((r) => r && r.project).map(lastRunLine);
+    return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' +
+      (last.length ? " — last run: " + esc(last.join("; ")) : "") + "</p>";
   }
   return '<ul class="ov-list">' + ordered.map((r) => rowHtml(r, now)).join("") + "</ul>";
 }
@@ -165,7 +176,7 @@ export async function loadAttention(root, fetcher) {
   const sum = root.querySelector('[data-ref="overview.summary"]');
   if (sum) sum.textContent = summaryText(data.summary);
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
-  if (cnt) cnt.textContent = String((data.rows || []).length);
+  if (cnt) cnt.textContent = String(data.needs_attention_count != null ? data.needs_attention_count : data.count);
   return data;
 }
 

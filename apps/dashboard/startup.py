@@ -3224,28 +3224,9 @@ def _active_dispatch_sprints() -> list[dict]:
     out of ``_all_sprints_running`` itself: ``running_service`` treats that
     list as "orchestrator sprint" and would leave its working dispatch path.
     """
-    from services.sprint_manager.dispatch_runner import (  # noqa: PLC0415
-        _COMMANDER_ROOT,
-        list_dispatch_runs,
-    )
+    from services.sprint_manager.sprint_state import running_sprints  # noqa: PLC0415
 
-    out: list[dict] = []
-    seen: set[tuple[str, str]] = set()
-    for run in list_dispatch_runs(_COMMANDER_ROOT):
-        repo = run.get("repo") or ""
-        label = run.get("sprint_label") or ""
-        if not repo or not label or (repo, label) in seen:
-            continue
-        seen.add((repo, label))
-        out.append({
-            "project": repo,
-            "sprint_label": label,
-            "pid": None,
-            "source": "dispatch",
-            "run_id": run.get("run_id"),
-            "started_at": run.get("started_at"),
-        })
-    return out
+    return running_sprints()
 
 
 def _merge_dispatch_running(running: list[dict]) -> list[dict]:

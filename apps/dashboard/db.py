@@ -2377,6 +2377,29 @@ def _set_sprint_terminal(label: str, state: str, end_reason: str | None,
         conn.commit()
 
 
+def mark_sprint_completed(label: str, project: str) -> bool:
+    """Write lifecycle ``completed`` for a shipped sprint, exactly once (#2853).
+
+    Returns True only when this call changed the row. A running sprint is never
+    touched; an already-completed one is a no-op, so repeat board loads do not
+    rewrite ``ended_at``.
+    """
+    cur = get_sprint(label, project=project)
+    state = canonical_lifecycle(cur["state"]) if cur else None
+    if state in ("completed", "running"):
+        return False
+    _set_sprint_terminal(label, "completed", "merged or signed off", None, project=project)
+    return True
+
+
+def delete_sprint_row(label: str, project: str) -> None:
+    """Delete the local sprints row. Local DB only (#2853)."""
+    with get_conn() as conn:
+        _create_sprint_lifecycle_tables(conn)
+        conn.execute("DELETE FROM sprints WHERE label = ? AND project = ?", (label, project))
+        conn.commit()
+
+
 def rename_sprint(old_label: str, new_label: str, project: str | None = None) -> None:
     """Rename a sprint and its ticket-order rows (issue #758).
 

@@ -136,8 +136,8 @@ def test_sprint_tab_rename_and_subnav__actions_relocated_to_subnav(html):
     assert "subnav-actions" in nav, "Relocated controls must sit in the .subnav-actions slot"
     assert 'id="smgmt-new-sprint-btn"' in nav and "smgmtOpenNewSprint()" in nav, \
         "New Sprint button (with handler) must live in the sub-nav"
-    assert 'id="smgmt-cleanup-empty-btn"' in nav and "_smgmtCleanupEmpty()" in nav, \
-        "Clean up empty button (with handler) must live in the sub-nav"
+    assert 'id="smgmt-cleanup-empty-btn"' not in nav and "_smgmtCleanupEmpty()" not in nav, \
+        "Clean up empty button was removed (#2859)"
 
 
 # AC7 — Deep link ?tab=sprint resolves to the Sprint pane

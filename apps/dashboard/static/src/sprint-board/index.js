@@ -25,7 +25,7 @@ import {
   smgmtPlanNextSprint, _smgmtLoadPendingSignoff,
 } from './plan-next.js';
 import {
-  _histNeedsActionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
+  _histNeedsActionCount, _histServerAttentionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
   _histToggleCard, _histToggleGroup, _histToggleFold, _histFocusLabel, _histStateChip,
   _histRenderLedger, _histToggleAgentTime, _histToggleMetrics, _histClearStaleLabels,
   _histResetLedgerCache, _histToggleShowClosed, _histLoadMore, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
@@ -81,7 +81,6 @@ import {
   // SSE board_invalidated handler (issue #1785)
   _boardSseOnInvalidated, _boardSseOnVisible,
   // Clean-up-empty pure helper (issue #2089)
-  _smgmtComputeLeadingEmpty,
 } from './board-render.js';
 
 // Finish modal (issue #367)
@@ -210,6 +209,7 @@ globalThis._smgmtLoadPendingSignoff = _smgmtLoadPendingSignoff;
 
 // History ledger (issue #806 / #797 extraction)
 globalThis._histNeedsActionCount = _histNeedsActionCount;
+globalThis._histServerAttentionCount = _histServerAttentionCount;
 globalThis._histLoadLedger = _histLoadLedger;
 globalThis._histPrefetchLedger = _histPrefetchLedger;
 globalThis._histScanStale = _histScanStale;
@@ -243,7 +243,6 @@ globalThis._sHealthStripRender = _sHealthStripRender;
 globalThis.sprintHealthStripInit = sprintHealthStripInit;
 
 // Clean-up-empty pure helper (issue #2089)
-globalThis._smgmtComputeLeadingEmpty = _smgmtComputeLeadingEmpty;
 
 // Planning insights — inline stale-estimate warnings (issue #2264 AC1)
 globalThis._smgmtStaleEstimateHtml = _smgmtStaleEstimateHtml;

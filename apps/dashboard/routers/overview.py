@@ -37,6 +37,8 @@ from home_service import _project_identity  # noqa: E402
 from services.sprint_manager.readiness import compute_readiness, size_letter  # noqa: E402
 from project_resolver import resolve_project_path as _project_root_path  # noqa: E402
 
+from routers import counts_service as _counts_service  # noqa: E402
+
 router = APIRouter(tags=["overview"])
 
 KIND_ORDER = ("failed", "ready_to_merge", "uat_waiting", "not_ready")
@@ -88,6 +90,14 @@ def _open_issues(repo: str) -> list[dict]:
     if issues is None:
         issues = db.get_mirrored_issues(repo, "open")
     return [i for i in issues if i.get("state", "open") == "open"]
+
+
+def _sprint_sort_key(label: str) -> tuple:
+    """Numeric sort key tolerant of dotted labels (sprint-1024.1)."""
+    try:
+        return tuple(int(p) for p in label.split("-", 1)[1].split("."))
+    except (IndexError, ValueError):
+        return (10**9, label)
 
 
 def _project_rows(proj: dict) -> list[dict]:
@@ -148,8 +158,27 @@ def _project_rows(proj: dict) -> list[dict]:
                 {"type": "retry", "label": "Retry", "href": log},
             ], reason="Sprint failed", created_at=created.get(s)))
 
-    sprints = sorted(set(lifecycle) | set(by_sprint), key=lambda s: int(s.split("-")[1]))
-    sprints = [s for s in sprints if _SPRINT_RE.match(s)]
+    sprints = [s for s in set(lifecycle) | set(by_sprint) if _SPRINT_RE.match(s)]
+    sprints.sort(key=_sprint_sort_key)
+    # Completed / hidden sprints are never actionable; the resolver decides (#2853).
+    from services.sprint_manager import sprint_state as _resolver  # noqa: PLC0415
+    try:
+        live = _resolver.running_sprints(repo)
+        merged = github_client.peek_merged_sprint_branches(repo)
+    except Exception:
+        live, merged = [], set()
+    rows_by_label = {r["label"]: r for r in db.list_sprints_lifecycle()
+                     if r.get("project") == repo and r.get("label")}
+    inactive = {
+        s for s in sprints
+        if _resolver.resolve_sprint_state(
+            s, repo, open_issues=issues, live=live,
+            lifecycle=(rows_by_label.get(s) or {}).get("state"),
+            merged_branches=merged, row=rows_by_label.get(s))["state"]
+        in ("completed", "hidden")
+    }
+    sprints = [s for s in sprints if s not in inactive]
+    rows[:] = [r for r in rows if r["sprint"] not in inactive]
     for s in sprints:
         if lifecycle.get(s) == "ready_to_merge":
             sprint_row("ready_to_merge", s, "finish", "Finish",
@@ -196,6 +225,24 @@ def collect_attention_rows() -> list[dict]:
     return [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
 
 
+def _last_run_stats(repo: str) -> dict:
+    """Newest finished dispatch run for *repo*: status, finished_at, passed/failed (#2862)."""
+    try:
+        from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+        from pathlib import Path as _P  # noqa: PLC0415
+        runs = list_dispatch_runs(_P(_project_root_path(repo)), statuses=None, repo=repo)
+    except Exception:
+        return {}
+    runs = [r for r in runs if r.get("finished_at")]
+    if not runs:
+        return {}
+    r = max(runs, key=lambda x: x.get("finished_at") or "")
+    outs = r.get("outcomes") or []
+    return {"run_status": r.get("status"), "finished_at": r.get("finished_at"),
+            "passed": sum(1 for o in outs if o.get("ok") and o.get("step") == "tester"),
+            "failed": sum(1 for o in outs if not o.get("ok"))}
+
+
 @router.get("/api/overview/attention")
 def get_overview_attention():
     rows = collect_attention_rows()
@@ -213,10 +260,13 @@ def get_overview_attention():
                 h = home_project_data(proj, [], getattr(srv, "_sprint_statuses", {}))
                 ls = h.get("last_sprint") or {}
                 last_results.append({"project": h.get("name") or proj["repo"],
-                                     "sprint": ls.get("sprint_num"), "status": ls.get("status")})
+                                     "sprint": ls.get("sprint_num"), "status": ls.get("status"),
+                                     **_last_run_stats(proj["repo"])})
             except Exception:
                 continue
-    return {"count": len(rows), "rows": rows, "last_results": last_results,
+    by_repo = _counts_service.attention_counts(rows)["by_repo"]
+    return {"count": len(rows), "needs_attention_count": len(rows),
+            "needs_attention_by_repo": by_repo, "rows": rows, "last_results": last_results,
             "summary": {"projects": len(projs), "running": running, "attention": len(rows)}}
 
 
@@ -320,6 +370,7 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
         "uat_sprint": uat_sprint, "last_sprint": last_done,
         "last_run_duration_sec": _run_duration(run),
         "sprint": sprint, "counts": _sprint_counts(issues, sprint),
+        "progress": _counts_service.sprint_progress(issues, sprint),
         "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
                    if active and run.get("current_step") else None),
         "started_by": (run or {}).get("started_by") or ("unknown" if run else None),

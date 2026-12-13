@@ -11,7 +11,8 @@ finish_sprint, set_sprint_status — plus get_sprint_management_issues,
 get_sprint_estimate_vs_actual, get_sprint_estimate_summary and
 get_sprint_branch_status.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import Depends, APIRouter, HTTPException, Request
+from github_client import require_local_only as _require_local_only
 from pydantic import BaseModel
 
 import config
@@ -284,8 +285,16 @@ def _reuse_or_refuse_active(repo_root, sprint_label, repo):
     )
 
 
+def _started_by(request: Request, body_value: str | None) -> str:
+    """``Claude Code`` when X-Commander-Client: claude-code (#2862); else the old value."""
+    client = (request.headers.get("x-commander-client") or "").strip().lower()
+    if client == "claude-code":
+        return "Claude Code"
+    return (body_value or "").strip() or "api"
+
+
 @router.post("/api/sprints/{sprint_label}/dispatch")
-def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
+def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Request):
     """Start a dispatch run for a sprint and return its handle (issue #2315).
 
     The privileged agent spawn happens inside this service, which is the point
@@ -357,7 +366,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         cwd=cwd,
         config=config,
         sprint_branch=sprint_branch,
-        started_by=(body.started_by or "").strip() or "api",
+        started_by=_started_by(request, body.started_by),
         pipeline=body.pipeline,
         **kwargs,
     )
@@ -396,7 +405,7 @@ def get_dispatch_run_events(run_id: str):
     return {"run_id": run_id, "events": events}
 
 
-@router.get("/api/run/idle")
+@router.get("/api/run/idle", dependencies=[Depends(_require_local_only)])
 def get_run_idle(project: str):
     """Last run's result + next ready sprint for the idle Run tab (#2502). No GitHub calls."""
     import db  # noqa: PLC0415
@@ -412,13 +421,14 @@ def get_run_idle(project: str):
             if r.get("started_at")]
     last = max(runs, key=lambda r: r["started_at"]) if runs else None
     up = _build_up_next(db, repo, repo.split("/")[-1])
-    return {
+    from .mirror_staleness import add_stale  # noqa: PLC0415
+    return add_stale({
         "last_run": ({"run_id": last.get("run_id"), "status": last.get("status"),
                       "sprint_label": last.get("sprint_label"),
                       "finished_at": last.get("finished_at") or None} if last else None),
         "next_sprint": up if up and up.get("ready") and up.get("ticket_count") else None,
         "repo": repo,
-    }
+    }, [repo])
 
 
 def _active_run_state(run_id: str, *, allow_paused: bool = False) -> dict:

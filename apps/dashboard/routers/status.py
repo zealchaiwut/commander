@@ -14,14 +14,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Request
+from fastapi import Depends, APIRouter, Request
+from github_client import require_local_only as _require_local_only
 
+from .mirror_staleness import add_stale, all_project_repos
 from . import status_projects, status_service
 
 router = APIRouter(tags=["status"])
 
 
-@router.get("/api/status")
+@router.get("/api/status", dependencies=[Depends(_require_local_only)])
 def get_status(request: Request, project: Optional[str] = None) -> dict:
     """Full domain-grouped status snapshot. Local sources only.
 
@@ -32,7 +34,7 @@ def get_status(request: Request, project: Optional[str] = None) -> dict:
     extra = status_projects.build_projects_status(request.app, project)
     snap = {**status_service.build_status(), **extra}
     snap["overnight_queue"] = _active_overnight_queue()
-    return snap
+    return add_stale(snap, all_project_repos())
 
 
 def _active_overnight_queue() -> Optional[dict]:

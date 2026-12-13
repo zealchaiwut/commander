@@ -46,6 +46,8 @@ export function _smgmtReadinessWarningHtml(ids, kind, text) {
  * the stale-estimate row into the pi-stale-${label} slot that _smgmtCardHtml
  * adds to every planning-state card.
  */
+import { preflightFor } from './preflight-cache.js';
+
 export async function _smgmtLoadPlanningInsights(orderedLabels) {
   const repo = _smgmtRepo();
   if (!repo) return;
@@ -55,12 +57,8 @@ export async function _smgmtLoadPlanningInsights(orderedLabels) {
     const slot = document.getElementById(`pi-stale-${label}`);
     if (!slot || slot.dataset.loaded) return;
     try {
-      const resp = await fetch(
-        `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`
-      );
       slot.dataset.loaded = '1';
-      if (!resp.ok) return;
-      const data = await resp.json();
+      const data = await preflightFor(label, repo);
       const w = data.warnings || {};
       const html = _smgmtStaleEstimateHtml(w.stale_estimates || [])
         + _smgmtReadinessWarningHtml(w.unestimated, 'unestimated', 'unestimated')

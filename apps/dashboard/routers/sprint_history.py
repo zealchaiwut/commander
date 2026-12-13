@@ -82,6 +82,17 @@ class SprintHistoryResponse(BaseModel):
     offset: int
     limit: int
     total: int
+    # Issue #2856: one source for the History "All" chip and tab badge.
+    history_total: int | None = None
+    needs_attention_count: int | None = None
+
+
+def _attention_repo(project: str | None) -> str | None:
+    """Canonical ``owner/repo`` for *project* (slug or repo); None = all projects."""
+    if not project:
+        return None
+    from project_resolver import _match_project  # noqa: PLC0415
+    return _match_project(project).get("repo") or project
 
 
 @router.get("/api/sprints/history", response_model=SprintHistoryResponse)
@@ -105,6 +116,12 @@ def get_sprint_history(
         active_only=active_only,
         include_deleted=include_deleted,
     )
+    from . import counts_service  # noqa: PLC0415
+    result["history_total"] = result.get("total")
+    try:
+        result["needs_attention_count"] = counts_service.needs_attention_count(_attention_repo(project))
+    except Exception:
+        result["needs_attention_count"] = None
     if project:
 
         async def _broadcast(data: dict):

@@ -23,7 +23,14 @@ const _HIST_ACTION_STATES = new Set([
 ]);
 const _HIST_INBOX_STATES = _HIST_ACTION_STATES;
 
+// Server-owned Needs-attention count (issue #2856); null until the feed loads.
+let _histServerAttention = null;
+export function _histServerAttentionCount() {
+  return _histServerAttention;
+}
+
 export function _histNeedsActionCount() {
+  if (_histServerAttention !== null) return _histServerAttention;
   if ((_histLedgerData || []).some((s) => s && s.display_state))
     return _histBadgeCounts(_histLedgerData).failed;
   return (_histLedgerData || []).reduce(
@@ -73,6 +80,7 @@ export function _histResetLedgerCache() {
   _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
   _histTotal = 0;
+  _histServerAttention = null;
   _histLoadingMore = false;
   _histLoadMoreFailed = false;
   _histLedgerCacheRepo = "";
@@ -2567,7 +2575,7 @@ export function _histFilterGroups(groups, status, text) {
 
 function _histChipCount(sprints, key) {
   // "All" is the API total, not the loaded page size.
-  if (key === "all") return Math.max(_histTotal, sprints.length);
+  if (key === "all") return Math.max(_histTotal, sprints.length); // _histTotal = API history_total
   return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
 }
 
@@ -2892,7 +2900,11 @@ export async function _histLoadLedger(repo, opts) {
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;
-      _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+      _histTotal = Number.isFinite(data.history_total)
+        ? data.history_total
+        : Number.isFinite(data.total) ? data.total : sprints.length;
+      _histServerAttention = Number.isFinite(data.needs_attention_count)
+        ? data.needs_attention_count : null;
       _histLoadMoreFailed = false;
       // Seed _histRunStats from inline run_stats so per-card lazy-fetches become no-ops.
       _histSeedRunStatsFromInline(sprints);
@@ -2956,7 +2968,8 @@ export async function _histLoadMore() {
     _histSeedRunStatsFromInline(page);
     _histLedgerData = _histMergePage(_histLedgerData, page);
     globalThis._histLedgerData = _histLedgerData;
-    if (Number.isFinite(data.total)) _histTotal = data.total;
+    if (Number.isFinite(data.history_total)) _histTotal = data.history_total;
+    else if (Number.isFinite(data.total)) _histTotal = data.total;
     if (!page.length) _histTotal = _histLedgerData.length; // nothing more
   } catch (_) {
     _histLoadMoreFailed = true;

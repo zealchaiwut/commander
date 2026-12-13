@@ -64,6 +64,17 @@ def _refuse_if_sprint_running(action: str) -> None:
 
 # ── repo resolution ───────────────────────────────────────────────────────────
 
+import contextvars as _cv  # noqa: E402
+
+# Set by the pure-local polled endpoints (#2850): repo() must not shell out to git.
+local_only: _cv.ContextVar[bool] = _cv.ContextVar("github_local_only", default=False)
+
+
+async def require_local_only() -> None:
+    """FastAPI dependency: forbid the git remote lookup for this request (#2850)."""
+    local_only.set(True)
+
+
 def repo() -> str:
     env_repo = os.environ.get("GITHUB_REPO", "").strip()
     if env_repo:
@@ -71,8 +82,11 @@ def repo() -> str:
     global _detected_repo
     if _detected_repo:
         return _detected_repo
+    if local_only.get():
+        raise ValueError("repo detection via git is disabled for pure-local endpoints")
     try:
-        r = subprocess.run(
+        r = _timed_run(
+            subprocess.run,
             ["git", "remote", "get-url", "origin"],
             capture_output=True, text=True, check=True,
             cwd=Path(__file__).parent,
@@ -251,11 +265,18 @@ def _log_gh_call(gh_args: tuple[str, ...]) -> None:
     )
 
 
+try:
+    from request_timing import timed_run as _timed_run
+except ImportError:  # pragma: no cover - used outside the dashboard path
+    def _timed_run(runner, *a, **k):
+        return runner(*a, **k)
+
+
 def _json(*args) -> object:
     _log_gh_call(args)
     if _api_volume:
         _api_volume.record_gh_subprocess()
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, check=True)
+    r = _timed_run(subprocess.run, ["gh", *args], capture_output=True, text=True, check=True)
     return json.loads(r.stdout)
 
 
@@ -263,7 +284,7 @@ def _run(*args) -> str:
     _log_gh_call(args)
     if _api_volume:
         _api_volume.record_gh_subprocess()
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, check=True)
+    r = _timed_run(subprocess.run, ["gh", *args], capture_output=True, text=True, check=True)
     return r.stdout.strip()
 
 
@@ -652,6 +673,12 @@ def list_merged_sprint_branches(repo_name: str | None = None) -> set[str]:
         return {p.get("headRefName") for p in (out or []) if p.get("headRefName")}
 
     return _cached(key, fetch)
+
+
+def peek_merged_sprint_branches(repo_name: str | None = None) -> set[str]:
+    """Cache-only view of :func:`list_merged_sprint_branches`; never calls gh (#2853)."""
+    hit = _cache.get(f"merged_branches:{_r(repo_name)}")
+    return set(hit[1]) if hit and hit[1] else set()
 
 
 def list_open_issues_for_planning(repo_name: str | None = None,

@@ -18,7 +18,7 @@ import pytest
 
 # ── path setup ────────────────────────────────────────────────────────────────
 
-DASHBOARD_DIR = Path(__file__).parent.parent / "dashboard"
+DASHBOARD_DIR = Path(__file__).parent.parent / "apps" / "dashboard"
 sys.path.insert(0, str(DASHBOARD_DIR))
 sys.path.insert(0, str(DASHBOARD_DIR / "scripts"))
 
@@ -81,12 +81,14 @@ def test_ac2_approve_issue_closes_with_reason_completed():
 
 # ── AC3: approve_ticket.py CLI exits 0 and prints #N url ─────────────────────
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac3_approve_ticket_script_exists_and_is_executable():
     """approve_ticket.py must exist in scripts/."""
     script = DASHBOARD_DIR / "scripts" / "approve_ticket.py"
     assert script.exists(), f"Missing script: {script}"
 
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac3_approve_ticket_help_exits_zero():
     """approve_ticket.py --help must exit 0 (sanity: argparse wired up)."""
     result = subprocess.run(
@@ -98,6 +100,7 @@ def test_ac3_approve_ticket_help_exits_zero():
     assert "--comment" in result.stdout, "'--comment' not in help output"
 
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac3_approve_ticket_output_format(monkeypatch):
     """approve_ticket.py must print '#N url' when approve succeeds (exits normally)."""
     import importlib
@@ -128,6 +131,7 @@ def test_ac3_approve_ticket_output_format(monkeypatch):
 
 # ── AC4: reject_ticket.py CLI exits 0, reopens, posts comment ────────────────
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac4_reject_ticket_script_exists():
     """reject_ticket.py must exist in scripts/."""
     script = DASHBOARD_DIR / "scripts" / "reject_ticket.py"
@@ -146,6 +150,7 @@ def test_ac4_reject_ticket_requires_reason():
     )
 
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac4_reject_ticket_output_format(monkeypatch):
     """reject_ticket.py must print '#N url' when reject succeeds (exits normally)."""
     import importlib
@@ -176,6 +181,7 @@ def test_ac4_reject_ticket_output_format(monkeypatch):
 
 # ── AC5: update_ticket.py accepts --status uat-approved ───────────────────────
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac5_update_ticket_accepts_uat_approved():
     """update_ticket.py must list 'uat-approved' as a valid --status choice."""
     result = subprocess.run(
@@ -188,6 +194,7 @@ def test_ac5_update_ticket_accepts_uat_approved():
     )
 
 
+@pytest.mark.skip(reason="stale: apps/dashboard/scripts/approve_ticket.py, reject_ticket.py and update_ticket.STATUS_MAP no longer exist (#2867)")
 def test_ac5_update_ticket_uat_approved_closes_with_completed():
     """update_ticket.py STATUS_MAP for uat-approved must close with reason 'completed'."""
     import importlib

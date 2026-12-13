@@ -252,10 +252,10 @@ class TestActionsRelocated:
         assert 'id="smgmt-new-sprint-btn"' in nav, \
             "New Sprint button must live in the sub-nav"
 
-    def test_cleanup_empty_in_subnav(self, html):
+    def test_cleanup_empty_removed_from_subnav(self, html):
         nav = _subnav(html)
-        assert 'id="smgmt-cleanup-empty-btn"' in nav, \
-            "Clean up empty button must live in the sub-nav"
+        assert 'id="smgmt-cleanup-empty-btn"' not in nav, \
+            "Clean up empty button was removed (#2859)"
 
     def test_actions_in_right_slot(self, html):
         nav = _subnav(html)
@@ -266,8 +266,7 @@ class TestActionsRelocated:
         nav = _subnav(html)
         assert "smgmtOpenNewSprint()" in nav, \
             "New Sprint button must keep its smgmtOpenNewSprint() handler"
-        assert "_smgmtCleanupEmpty()" in nav, \
-            "Clean up empty button must keep its _smgmtCleanupEmpty() handler"
+        assert "_smgmtCleanupEmpty()" not in nav
 
 
 # ---------------------------------------------------------------------------

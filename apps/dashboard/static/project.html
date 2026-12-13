@@ -5,21 +5,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Commander — Project</title>
-  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
-  <link rel="stylesheet" href="/static/css/tokens.css">
-  <script src="/static/diagnostics-banner.js"></script>
+  <!-- Theme bootstrap: must precede every stylesheet/module script (#2855). -->
   <script>
   (function() {
     var m = window.location.pathname.match(/^\/project\/([^/]+)/);
     var slug = m ? decodeURIComponent(m[1]) : '';
     var k = 'settings:' + slug + ':theme';
-    var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'dark';
+    var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'system';
     var theme = v === 'system'
       ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : (v === 'dark' ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', theme);
   })();
   </script>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <script src="/static/diagnostics-banner.js"></script>
   <style>
     /* ── Variables ── */
     :root {
@@ -3175,7 +3176,6 @@
       color: var(--purple); background: var(--purple-bg);
       border: 1px solid var(--purple);
     }
-    #smgmt-plan-next-btn.is-loading { opacity: .6; pointer-events: none; }
     /* Labeled state badges — FINISHED / NEED FIXED SPRINT / IDLE */
     .smgmt-state-badge {
       display: inline-flex; align-items: center;
@@ -3975,6 +3975,8 @@
     .plan-bl-ms { margin-top: 8px; width: 100%; height: 30px; font: inherit; font-size: 12px; }
     .plan-bl-chips-row { flex-wrap: wrap; }
     .plan-bl-foot { padding: 10px 16px; border-top: 1px solid #F4F4F5; font-size: 12px; }
+    .plan-new-sprint { padding: 14px 16px; border: 1px dashed #A1A1AA; border-radius: 8px; color: #52525B; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
+    .plan-new-sprint .plan-new-sprint-hint { font-weight: 400; color: #71717A; }
     .plan-bl-drop-hint { padding: 10px 16px; border-top: 1px dashed #E4E4E7; font-size: 12px; color: #71717A; text-align: center; }
     .plan-row-menu-item--danger { color: #B91C1C; }
     .plan-row-menu-item--danger[disabled] { color: #FCA5A5; }
@@ -8507,6 +8509,8 @@
     .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
+    .shell-stale-hint { font-size: 12px; color: var(--text-muted); margin-right: 6px; }
+    .shell-stale-hint[hidden] { display: none; }
     .proj-live[hidden], .env-chip[hidden] { display: none; }
     .proj-skel { display: inline-block; height: 12px; border-radius: 6px; background: var(--surface-2, #e4e4e7); }
     .proj-live-skel { width: 44px; margin-right: 6px; }
@@ -9300,119 +9304,8 @@
       /* AC7: inline confirm dialog stacks so both buttons fit without clipping */
       .deploy-card__confirm { flex-direction: column; }
       .deploy-card__confirm-msg { min-width: 0; }
-      /* AC2/#2043: Brain search input/button and Failures category select ≥44px touch target */
-      .brain-search-input, .brain-search-btn { min-height: 44px; }
+      /* AC2/#2043: Failures category select ≥44px touch target */
       .fbox-cat-select { min-height: 44px; }
-    }
-
-    /* ── Brain search tab (issue #2028) ── */
-    .brain-header {
-      display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 20px; flex-wrap: wrap; gap: 12px;
-    }
-    .brain-title {
-      font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 6px;
-    }
-    .brain-search-row {
-      display: flex; gap: 8px; margin-bottom: 24px;
-    }
-    .brain-search-input {
-      flex: 1; padding: 8px 12px; border: 1px solid var(--border);
-      border-radius: 6px; background: var(--surface); color: var(--text);
-      font-size: 16px; outline: none; /* ≥16px prevents iOS auto-zoom (#2043 AC3) */
-    }
-    .brain-search-input:focus { border-color: var(--accent); }
-    .brain-search-btn {
-      padding: 8px 16px; background: var(--accent); color: #fff;
-      border: none; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500;
-    }
-    .brain-search-btn:hover { opacity: 0.88; }
-    .brain-results { margin-bottom: 32px; }
-    .brain-hit {
-      padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px;
-      margin-bottom: 10px; background: var(--surface);
-    }
-    .brain-hit-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .brain-hit-path { font-size: 12px; color: var(--text-sub); word-break: break-all; }
-    .brain-hit-snippet { font-size: 13px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
-    .brain-badge {
-      font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 4px; white-space: nowrap;
-    }
-    .brain-badge-decisions { background: #dbeafe; color: #1e40af; }
-    .brain-badge-bulk-create { background: #dcfce7; color: #166534; }
-    .brain-badge-retros { background: #fef9c3; color: #854d0e; }
-    .brain-badge-docs { background: #f3e8ff; color: #6b21a8; }
-    .brain-panel-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px;
-    }
-    .brain-panel {
-      border: 1px solid var(--border); border-radius: 10px; padding: 16px;
-      background: var(--surface);
-    }
-    .brain-panel-title {
-      font-size: 14px; font-weight: 600; margin: 0 0 12px; display: flex; align-items: center; gap: 6px;
-    }
-    .brain-panel-body { font-size: 13px; }
-    .brain-panel-body ul { margin: 0; padding-left: 18px; }
-    .brain-panel-body li { margin-bottom: 4px; }
-    .brain-panel-item { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-    .brain-panel-item:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-    .brain-panel-item-title { font-weight: 500; margin-bottom: 2px; }
-    .brain-panel-item-sub { color: var(--text-sub); font-size: 12px; }
-    .brain-panel-item-path { font-size: 12px; color: var(--text-muted); margin-bottom: 2px; word-break: break-all; }
-    .brain-panel-item-line { color: var(--text); }
-    .brain-state {
-      display: flex; align-items: center; gap: 8px;
-      padding: 20px; color: var(--text-sub);
-    }
-    .brain-state-error { color: var(--red, #ef4444); }
-    .brain-spinner { animation: brain-spin 1s linear infinite; }
-    @keyframes brain-spin { to { transform: rotate(360deg); } }
-    .brain-empty { color: var(--text-sub); padding: 12px 0; }
-    /* Clickable brain items (issue #2040) */
-    .brain-clickable { cursor: pointer; }
-    .brain-hit.brain-clickable:hover { background: var(--surface-2, #f3f4f6); }
-    .brain-hit.brain-clickable:focus-visible,
-    .brain-panel-item.brain-clickable:focus-visible {
-      outline: 2px solid var(--accent, #6366f1);
-      outline-offset: 2px;
-      border-radius: 4px;
-    }
-    .brain-panel-item.brain-clickable:hover { background: var(--surface-2, #f3f4f6); border-radius: 4px; }
-    /* Doc viewer (issue #2040) */
-    .brain-doc-viewer { padding: 4px 0 16px; }
-    .brain-doc-toolbar {
-      display: flex; align-items: center; gap: 12px;
-      margin-bottom: 16px; padding-bottom: 12px;
-      border-bottom: 1px solid var(--border);
-    }
-    .brain-doc-back {
-      display: inline-flex; align-items: center; gap: 6px;
-      background: none; border: 1px solid var(--border); border-radius: 6px;
-      padding: 4px 10px; cursor: pointer; font-size: 13px; color: var(--text);
-      white-space: nowrap;
-    }
-    .brain-doc-back:hover { background: var(--surface-2); }
-    .brain-doc-back:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: 2px; }
-    .brain-doc-path-label {
-      font-size: 12px; color: var(--text-muted); word-break: break-all; flex: 1;
-    }
-    .brain-doc-content { font-size: 13px; }
-    .brain-doc-pre {
-      white-space: pre-wrap; word-break: break-word;
-      font-family: var(--mono); font-size: 12px;
-      background: var(--surface-2); padding: 12px; border-radius: 6px;
-    }
-    @media (max-width: 600px) {
-      .brain-panel-grid { grid-template-columns: 1fr; }
-    }
-    @media (prefers-color-scheme: dark) {
-      .brain-badge-decisions { background: #1e3a5f; color: #93c5fd; }
-      .brain-badge-bulk-create { background: #14532d; color: #86efac; }
-      .brain-badge-retros { background: #422006; color: #fde68a; }
-      .brain-badge-docs { background: #3b0764; color: #d8b4fe; }
-      .brain-hit.brain-clickable:hover { background: var(--surface-2, #1f2937); }
-      .brain-panel-item.brain-clickable:hover { background: var(--surface-2, #1f2937); }
     }
 
     /* ── Failures inbox tab (issue #2020) ── */
@@ -9538,6 +9431,7 @@
             </div>
           </div>
           <span class="proj-skel proj-live-skel" id="proj-live-skel" aria-hidden="true"></span>
+          <span class="shell-stale-hint" id="shell-stale-hint" role="status" hidden></span>
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
@@ -9578,7 +9472,7 @@
                 aria-selected="false" tabindex="-1" onclick="projNavTop('history')">History<span
                 class="subtab-badge needs-action" id="nav-failed-badge" data-ref="project.tab.history.failed-badge"
                 aria-label="Failed tickets" hidden>0</span></button>
-        <!-- More: Issues, Brain, Deploy, Settings (#2493) -->
+        <!-- More: Issues, Deploy, Settings (#2493, #2859) -->
         <div class="stab-group" id="stab-group-more">
           <button class="stab stab-trigger" type="button" id="stab-more-trigger" data-ref="project.tab.more"
                   role="tab" aria-haspopup="true" aria-expanded="false" aria-selected="false" tabindex="-1"
@@ -9590,10 +9484,6 @@
             <button class="stab" role="menuitem" id="stab-tickets" data-ref="project.tab.more.issues"
                     aria-selected="false" onclick="switchTab('tickets')">
               <i class="ti ti-list"></i>Issues
-            </button>
-            <button class="stab" role="menuitem" id="stab-brain" data-ref="project.tab.more.brain"
-                    aria-selected="false" onclick="switchTab('brain')">
-              <i class="ti ti-brain"></i>Brain
             </button>
             <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
@@ -9673,19 +9563,6 @@
                     class="subtab-badge needs-action" id="smgmt-history-count"
                     aria-label="Sprints needing your action" hidden>0</span></button>
             <div class="subnav-actions">
-              <button class="btn-ghost" id="smgmt-cleanup-empty-btn"
-                      onclick="_smgmtCleanupEmpty()" title="Delete sprint labels with no tickets"
-                      aria-label="Clean up empty sprints" style="display:none">
-                <i class="ti ti-trash"></i>
-                Clean up empty sprints
-              </button>
-              <button class="btn-ghost" id="smgmt-plan-next-btn"
-                      onclick="smgmtPlanNextSprint()"
-                      title="Draft the next sprint from the active milestone's backlog"
-                      aria-label="Plan next sprint">
-                <i class="ti ti-wand"></i>
-                Plan next sprint
-              </button>
               <button class="btn-primary" id="smgmt-new-sprint-btn"
                       onclick="smgmtOpenNewSprint()" title="Create a new sprint"
                       aria-label="New Sprint">
@@ -10230,6 +10107,12 @@
           </div>
 
           <div class="global-settings-local">
+            <div class="settings-section" data-ref="global-settings.subsections">
+              <div class="settings-section-title">Diagnostics and reports</div>
+              <div class="settings-row"><a href="/settings/diagnostics" data-ref="global-settings.diagnostics"><i class="ti ti-heart-rate-monitor"></i> Diagnostics</a></div>
+              <div class="settings-row"><a href="/settings/dev-report" data-ref="global-settings.dev-report"><i class="ti ti-report"></i> Dev report</a></div>
+            </div>
+
             <div class="settings-section">
               <div class="settings-section-title">Appearance</div>
               <div class="settings-row">
@@ -10711,36 +10594,6 @@
       </div><!-- /pane-settings -->
 
 
-      <!-- Brain search tab (issue #2028) -->
-      <div class="tab-pane" id="pane-brain" role="tabpanel" aria-labelledby="stab-brain">
-        <div class="brain-header">
-          <h2 class="brain-title"><i class="ti ti-brain" style="margin-right:8px;vertical-align:-2px;"></i>Brain</h2>
-        </div>
-        <form class="brain-search-row" onsubmit="event.preventDefault(); brainSearch();">
-          <input type="search" id="brain-search-input" class="brain-search-input"
-                 placeholder="Search decisions, retros, docs…" aria-label="Brain search query">
-          <button type="submit" class="brain-search-btn">
-            <i class="ti ti-search"></i> Search
-          </button>
-        </form>
-        <div id="brain-results" class="brain-results"></div>
-        <div id="brain-root">
-          <div id="brain-panels">
-            <div class="skel-block" role="status" aria-busy="true" aria-label="Loading panels"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div></div>
-          </div>
-        </div>
-        <!-- Doc viewer — shown when a result is activated (issue #2040) -->
-        <div id="brain-doc-viewer" class="brain-doc-viewer" style="display:none">
-          <div class="brain-doc-toolbar">
-            <button class="brain-doc-back" id="brain-doc-back" onclick="brainDocBack()"
-                    aria-label="Back to search results">
-              <i class="ti ti-arrow-left"></i> Back
-            </button>
-            <span class="brain-doc-path-label" id="brain-doc-path-label"></span>
-          </div>
-          <div id="brain-doc-content" class="brain-doc-content md-body"></div>
-        </div>
-      </div><!-- /pane-brain -->
 
     </div>
   </div>
@@ -10777,7 +10630,7 @@ let _themeMediaListener = null;
 
 function initTheme() {
   const key = _settingsKey('theme');
-  const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'light';
+  const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'system';
   _applyTheme(saved);
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   if (_themeMediaListener) mq.removeEventListener('change', _themeMediaListener);
@@ -11026,8 +10879,7 @@ function colorHex(color) {
 // ── URL parsing ───────────────────────────────────────────────────────────────
 // parseUrl() is provided by the bundle (static/src/shell/url-parser.js, issue #2038).
 // It is available as window.parseUrl by the time DOMContentLoaded fires (which
-// is after bundle.js executes). The tabs 'failures' and 'brain' are now correctly
-// mapped; the dead branches for 'logs', 'status', 'metrics', 'analytics' are
+// is after bundle.js executes). The tab 'failures' is mapped; the dead branches for 'logs', 'status', 'metrics', 'analytics' are
 // removed — those paths are redirected server-side before project.html is served.
 
 // Deck deep-link state, consumed once on the initial route so manual nav after
@@ -11691,26 +11543,34 @@ async function _retryDashboardLoad() {
 }
 
 async function loadHomeData(silent) {
-  try {
-    const resp = await fetch('/api/home');
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const data = await resp.json();
-    _homeData = data;
-
-    const projects = data.projects || [];
-    _projectData = projects.find(p => p.slug === _slug) || null;
-
-    buildSidebar(projects);
-    updateProjectHeader(_projectData);
+  const sc = window.commanderShellCache;
+  const render = {
+    sidebar: (projects) => {
+      buildSidebar(projects);
+      // Re-apply all sprint status badges after sidebar rebuild
+      if (_snavState) _snavUpdateSidebarBadge();
+      Object.entries(_snavStateBySlug).forEach(([slug, state]) => _snavRenderSidebarBadge(slug, state));
+    },
+    header: (proj) => { _projectData = proj; updateProjectHeader(proj); },
+  };
+  const ok = await sc.refreshShell({
+    fetchHome: async () => {
+      const resp = await fetch('/api/home');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      _homeData = data;
+      _projectData = (data.projects || []).find(p => p.slug === _slug) || null;
+      return data;
+    },
+    slug: _slug,
+    render,
+    onHealth: (healthy) => _reportHealth(healthy),
+  });
+  if (ok) {
     _hideDashboardUnreachable();
-    // Re-apply all sprint status badges after sidebar rebuild
-    if (_snavState) _snavUpdateSidebarBadge();
-    Object.entries(_snavStateBySlug).forEach(([slug, state]) => _snavRenderSidebarBadge(slug, state));
-  } catch (err) {
-    if (!silent) {
-      console.warn('Home data unavailable:', err);
-      _renderDashboardLoadError('Home data unavailable — is the server running?');
-    }
+  } else if (!silent && !sc.cacheRead(sc.CACHE_KEYS.sidebar)) {
+    console.warn('Home data unavailable');
+    _renderDashboardLoadError('Home data unavailable — is the server running?');
   }
 }
 
@@ -12645,6 +12505,11 @@ async function init() {
   _slug = slug;
   if (typeof _histResetLedgerCache === 'function') _histResetLedgerCache();
   _activeTab = tab;
+  // Honour ?view= before the first await/paint: show that sub-view directly so
+  // Plan never flashes (#2855).
+  if (tab === 'sprint-mgmt' && typeof renderFirstView === 'function' && view) {
+    renderFirstView(window.location.search, _smgmtShowSubView, null);
+  }
   // Feature flags (sign-off, plan-next) — hide disabled surfaces before first paint.
   if (typeof loadCommanderFeatures === 'function') {
     await loadCommanderFeatures();
@@ -12667,6 +12532,15 @@ async function init() {
   }
 
   // Start API loads before tab wiring so a bundle hiccup can't block data fetch.
+  // Paint sidebar/header/tabs from localStorage before any network response (#2854).
+  try {
+    const _sc = window.commanderShellCache;
+    if (_sc) _sc.renderFromCache({
+      sidebar: (projects) => { buildSidebar(projects); },
+      header: (proj) => { _projectData = proj; updateProjectHeader(proj); },
+      tabs: () => { if (typeof syncTopTabs === 'function') syncTopTabs(); },
+    });
+  } catch (_) { /* cache is best-effort */ }
   const homePromise = loadHomeData(false);
   // Populate _cachedFullRepo from /api/home (already has repo field) so we
   // avoid the duplicate /api/projects prefetch (issue #1778 AC6). Fall back to
@@ -12931,7 +12805,15 @@ function _smgmtUpdateSubnav() {
     const n = _histNeedsActionCount();
     const loading = typeof globalThis._histIsLoading === 'function' && globalThis._histIsLoading();
     const rows = globalThis._histLedgerData || [];
-    if (rows.some(s => s && s.display_state)) {
+    const serverN = typeof globalThis._histServerAttentionCount === 'function' ? globalThis._histServerAttentionCount() : null;
+    if (serverN !== null) {
+      // #2856: the count comes from the API (same number as the Overview list rows).
+      badge.textContent = String(serverN);
+      badge.hidden = serverN === 0;
+      badge.setAttribute('aria-label', serverN + ' need attention');
+      const side = document.querySelector('[data-ref="shell.sidebar.attention-badge"]');
+      if (side) { side.textContent = String(serverN); side.hidden = serverN === 0; }
+    } else if (rows.some(s => s && s.display_state)) {
       // #2837: red "N failed" + amber "N to sign off", sprint counts, hidden at zero.
       const c = _histBadgeCounts(rows);
       if (!loading || c.failed || c.signoff) {
@@ -12969,6 +12851,12 @@ async function _smgmtLoadSummaries(repo) {
 // completes — stale badges self-heal without a manual reload (P4).
 let _projEventSource = null;
 
+// Offline only after 2 consecutive failed health checks (#2854).
+function _reportHealth(ok) {
+  if (window.commanderHealth) window.commanderHealth.report(ok);
+  else if (typeof setLiveState === 'function' && ok) setLiveState(true);
+}
+
 function _projConnectSse() {
   if (_projEventSource) {
     try { _projEventSource.close(); } catch (_) {}
@@ -12979,9 +12867,9 @@ function _projConnectSse() {
   // Events pushed while the stream was down are lost; EventSource reconnects on
   // its own, so catch up with a refresh on the open that follows an error.
   let _wasDisconnected = false;
-  es.onerror = () => { _wasDisconnected = true; if (typeof setLiveState === 'function') setLiveState(false); };
+  es.onerror = () => { _wasDisconnected = true; _reportHealth(false); };
   es.onopen = () => {
-    if (typeof setLiveState === 'function') setLiveState(true);
+    _reportHealth(true);
     if (!_wasDisconnected) return;
     _wasDisconnected = false;
     try {
@@ -20127,70 +20015,6 @@ async function smgmtUatSignoffSprint(label) {
   }
 }
 
-// ── Clean up empty sprints (issue #457) ────────────────────────────────────
-let _smgmtEmptyLabels = [];
-
-function _smgmtUpdateCleanupBtn(data) {
-  const sprints = data.sprints || [];
-  const order   = data.order   || [];
-  const issues  = data.issues  || [];
-  const orderedLabels = order.length > 0
-    ? order.filter(l => /^sprint-\d+(\.\d+)?$/.test(l))
-    : [...sprints].sort((a, b) => a - b).map(n => `sprint-${n}`);
-  // Pure filter logic extracted to board-render.js for testability (issue #2089).
-  // Sub-sprint (sprint-N.M) zombies are handled per-card via Delete (approach b, #2061).
-  _smgmtEmptyLabels = _smgmtComputeLeadingEmpty(orderedLabels, issues);
-  const btn = document.getElementById('smgmt-cleanup-empty-btn');
-  if (btn) btn.style.display = _smgmtEmptyLabels.length > 0 ? '' : 'none';
-}
-
-function _smgmtCleanupEmpty() {
-  const names = _smgmtEmptyLabels.join(', ');
-  document.getElementById('cleanup-empty-modal-msg').textContent =
-    `${names} will be removed.`;
-  const errEl = document.getElementById('cleanup-empty-modal-error');
-  errEl.textContent = '';
-  errEl.classList.add('hidden');
-  document.getElementById('cleanup-empty-confirm-btn').disabled = false;
-  document.getElementById('cleanup-empty-backdrop').classList.remove('hidden');
-  document.getElementById('cleanup-empty-modal').classList.remove('hidden');
-}
-
-function _smgmtCleanupModalClose() {
-  document.getElementById('cleanup-empty-backdrop').classList.add('hidden');
-  document.getElementById('cleanup-empty-modal').classList.add('hidden');
-}
-
-async function _smgmtCleanupConfirm() {
-  const btn = document.getElementById('cleanup-empty-confirm-btn');
-  btn.disabled = true;
-  const errEl = document.getElementById('cleanup-empty-modal-error');
-  errEl.textContent = '';
-  errEl.classList.add('hidden');
-  const repo = _smgmtRepo();
-  _smgmtBoardLock('Cleaning up empty sprints…');
-  try {
-    const resp = await fetch('/api/sprints/cleanup-empty', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({project: repo}),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      throw new Error(err.detail || 'HTTP ' + resp.status);
-    }
-    _smgmtCleanupModalClose();
-    await loadSprintMgmt();
-  } catch (e) {
-    errEl.textContent = 'Error: ' + e.message;
-    errEl.classList.remove('hidden');
-    btn.disabled = false;
-  } finally {
-    _smgmtBoardUnlock();
-  }
-}
-// ───────────────────────────────────────────────────────────────────────────
-
 // ── Finish Sprint modal ───────────────────────────────────────────────────────
 
 let _fsLabel = null;
@@ -26737,24 +26561,6 @@ document.addEventListener('keydown', function(e) {
   <div class="modal-footer">
     <button class="btn-ghost" type="button" onclick="_smgmtReEstimateClose()">Cancel</button>
     <button class="btn-primary" type="button" id="re-est-confirm-btn" onclick="_smgmtReEstimateConfirm()">Confirm</button>
-  </div>
-</div>
-
-<!-- ── Clean up empty sprints confirmation modal (issue #457) ── -->
-<div class="modal-backdrop hidden" id="cleanup-empty-backdrop" onclick="_smgmtCleanupModalClose()"></div>
-<div class="modal hidden" id="cleanup-empty-modal"
-     role="dialog" aria-modal="true" aria-labelledby="cleanup-empty-modal-title">
-  <div class="modal-header">
-    <span class="modal-title" id="cleanup-empty-modal-title">Clean Up Empty Sprints</span>
-    <button class="modal-close" aria-label="Close" onclick="_smgmtCleanupModalClose()">&times;</button>
-  </div>
-  <div class="modal-body">
-    <p id="cleanup-empty-modal-msg" style="font-size:13px;color:var(--text-sub);margin:0"></p>
-    <div class="modal-error hidden" id="cleanup-empty-modal-error"></div>
-  </div>
-  <div class="modal-footer">
-    <button class="btn-ghost" type="button" onclick="_smgmtCleanupModalClose()">Cancel</button>
-    <button class="btn-danger" type="button" id="cleanup-empty-confirm-btn" onclick="_smgmtCleanupConfirm()">Delete</button>
   </div>
 </div>
 

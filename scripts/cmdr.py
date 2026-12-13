@@ -287,10 +287,70 @@ def cmd_version(c: Client, a):
     return d, f"{d.get('sha', 'unknown')} ({d.get('branch', 'unknown')}, {d.get('env', '?')})"
 
 
+def _dur(sec) -> str:
+    if sec is None:
+        return "?"
+    sec = int(sec)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}h{m:02d}m" if h else (f"{m}m{s:02d}s" if m else f"{s}s")
+
+
+def status_header(d: dict, now=None) -> str:
+    n = sum(1 for p in d.get("projects") or [] if p.get("running"))
+    t = (now or time.localtime())
+    return f"Commander · {time.strftime('%H:%M', t)} · {n} running sprint{'' if n == 1 else 's'}"
+
+
+def fmt_status(d: dict, now=None) -> str:
+    """Readable status built from /api/status per-project data."""
+    lines = [status_header(d, now)]
+    needs: list[str] = []
+    idle: list[str] = []
+    for p in d.get("projects") or []:
+        name = p.get("project", "?")
+        na = p.get("needs_attention") or {}
+        r = p.get("running")
+        for u in na.get("uat_sprints") or []:
+            if not (r and r.get("label") == u.get("label")):
+                needs.append(f"{u['label']} UAT sign-off")
+        for u in na.get("ready_to_merge") or []:
+            needs.append(f"{u.get('label')} ready to merge")
+        for e in na.get("needs_human") or []:
+            needs.append(f"#{e.get('issue')} needs-human")
+        if not r:
+            idle.append(name)
+            for f in na.get("failed") or []:
+                lines.append(f"✕ #{f.get('issue')} {f.get('reason') or 'failed'}")
+            continue
+        total = int(r.get("total") or 0)
+        done, failed = int(r.get("done") or 0), int(r.get("failed") or 0)
+        run, queued = int(r.get("running") or 0), int(r.get("queued") or 0)
+        width = 15
+        filled = round(width * done / total) if total else 0
+        el = r.get("elapsed")
+        eta = ""
+        if done and el is not None:
+            eta = f" · ~{_dur(el / done * (queued + run))} left"
+        lines.append(f"{name} · {r.get('label')}")
+        lines.append(f"{'█' * filled}{'░' * (width - filled)} {done}/{total}  "
+                     f"✓{done} ✕{failed} ●{run} ○{queued}   elapsed {_dur(el)}{eta}")
+        if r.get("current_issue") is not None:
+            lines.append(f"● #{r['current_issue']} {r.get('current_step') or ''} "
+                         f"{_dur(r.get('step_elapsed'))}  {r.get('current_title') or ''}".rstrip())
+        for f in na.get("failed") or []:
+            lines.append(f"✕ #{f.get('issue')} {f.get('reason') or 'failed'}")
+    if idle:
+        lines.append("idle: " + ", ".join(idle))
+    if needs:
+        lines.append("Needs you: " + " · ".join(needs))
+    return "\n".join(lines)
+
+
 def cmd_status(c: Client, a):
     c.require("status")
     d = c.get("/api/status", {"project": c.cfg.get("project")})
-    return d, fmt_value(d)
+    return d, fmt_status(d)
 
 
 def cmd_board(c: Client, a):
@@ -570,9 +630,17 @@ def main(argv=None, env=None, out=None) -> int:
             if args.watch <= 0:
                 raise CmdrError(EXIT_BAD_INPUT, "--watch MIN must be > 0")
             try:
+                last_body = None
                 while True:
                     data, text = cmd_status(client, args)
-                    _emit(data, text, args.json)
+                    body = text.split("\n", 1)[1] if "\n" in text else ""
+                    if args.json:
+                        _emit(data, text, True)
+                    elif body == last_body:
+                        print(text.split("\n", 1)[0])
+                    else:
+                        print(text)
+                    last_body = body
                     sys.stdout.flush()
                     time.sleep(args.watch * 60)
             except KeyboardInterrupt:

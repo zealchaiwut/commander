@@ -57,13 +57,22 @@ Exit codes: 0, 5.
 ### `cmdr status [--watch MIN]`
 
 Show what is running. `--watch MIN` re-polls every MIN minutes (MIN > 0)
-until interrupted. Needs the server `status` capability.
+until interrupted; a refresh with no change prints only the header line.
+Needs the server `status` capability. Built from the sprint-state data in
+`/api/status`; `--json` prints that data unchanged.
 
 ```
 $ cmdr status
-running: 1
-...
+Commander · 10:52 · 1 running sprint
+zealchaiwut/commander · sprint-1031
+███████░░░░░░░░ 7/17  ✓7 ✕2 ●1 ○7   elapsed 1h10m · ~1h25m left
+● #2408 tester 4m12s  Tiered local DB backups
+✕ #2403 tester 3 tests failed
+Needs you: sprint-1026 UAT sign-off · #2410 needs-human
 ```
+
+Idle projects print as one `idle:` line; the `Needs you` line is omitted when
+empty.
 
 Exit codes: 0, 6 (no `status` capability), 2 (`--watch` <= 0).
 

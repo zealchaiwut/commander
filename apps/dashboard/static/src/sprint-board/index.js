@@ -25,7 +25,7 @@ import {
   smgmtPlanNextSprint, _smgmtLoadPendingSignoff,
 } from './plan-next.js';
 import {
-  _histNeedsActionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
+  _histNeedsActionCount, _histServerAttentionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
   _histToggleCard, _histToggleGroup, _histToggleFold, _histFocusLabel, _histStateChip,
   _histRenderLedger, _histToggleAgentTime, _histToggleMetrics, _histClearStaleLabels,
   _histResetLedgerCache, _histToggleShowClosed, _histLoadMore, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
@@ -210,6 +210,7 @@ globalThis._smgmtLoadPendingSignoff = _smgmtLoadPendingSignoff;
 
 // History ledger (issue #806 / #797 extraction)
 globalThis._histNeedsActionCount = _histNeedsActionCount;
+globalThis._histServerAttentionCount = _histServerAttentionCount;
 globalThis._histLoadLedger = _histLoadLedger;
 globalThis._histPrefetchLedger = _histPrefetchLedger;
 globalThis._histScanStale = _histScanStale;

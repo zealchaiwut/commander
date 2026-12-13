@@ -12957,7 +12957,15 @@ function _smgmtUpdateSubnav() {
     const n = _histNeedsActionCount();
     const loading = typeof globalThis._histIsLoading === 'function' && globalThis._histIsLoading();
     const rows = globalThis._histLedgerData || [];
-    if (rows.some(s => s && s.display_state)) {
+    const serverN = typeof globalThis._histServerAttentionCount === 'function' ? globalThis._histServerAttentionCount() : null;
+    if (serverN !== null) {
+      // #2856: the count comes from the API (same number as the Overview list rows).
+      badge.textContent = String(serverN);
+      badge.hidden = serverN === 0;
+      badge.setAttribute('aria-label', serverN + ' need attention');
+      const side = document.querySelector('[data-ref="shell.sidebar.attention-badge"]');
+      if (side) { side.textContent = String(serverN); side.hidden = serverN === 0; }
+    } else if (rows.some(s => s && s.display_state)) {
       // #2837: red "N failed" + amber "N to sign off", sprint counts, hidden at zero.
       const c = _histBadgeCounts(rows);
       if (!loading || c.failed || c.signoff) {

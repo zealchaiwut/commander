@@ -165,7 +165,7 @@ export async function loadAttention(root, fetcher) {
   const sum = root.querySelector('[data-ref="overview.summary"]');
   if (sum) sum.textContent = summaryText(data.summary);
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
-  if (cnt) cnt.textContent = String((data.rows || []).length);
+  if (cnt) cnt.textContent = String(data.needs_attention_count != null ? data.needs_attention_count : data.count);
   return data;
 }
 

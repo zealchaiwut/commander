@@ -2133,7 +2133,13 @@ Replace the existing draft (${data.existing_label})?`
     "partial_finished"
   ]);
   var _HIST_INBOX_STATES = _HIST_ACTION_STATES;
+  var _histServerAttention = null;
+  function _histServerAttentionCount() {
+    return _histServerAttention;
+  }
   function _histNeedsActionCount() {
+    if (_histServerAttention !== null)
+      return _histServerAttention;
     if ((_histLedgerData || []).some((s) => s && s.display_state))
       return _histBadgeCounts(_histLedgerData).failed;
     return (_histLedgerData || []).reduce(
@@ -2162,6 +2168,7 @@ Replace the existing draft (${data.existing_label})?`
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
     _histTotal = 0;
+    _histServerAttention = null;
     _histLoadingMore = false;
     _histLoadMoreFailed = false;
     _histLedgerCacheRepo = "";
@@ -4058,7 +4065,8 @@ Replace the existing draft (${data.existing_label})?`
         const sprints = data.sprints || [];
         _histLedgerData = sprints;
         globalThis._histLedgerData = sprints;
-        _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+        _histTotal = Number.isFinite(data.history_total) ? data.history_total : Number.isFinite(data.total) ? data.total : sprints.length;
+        _histServerAttention = Number.isFinite(data.needs_attention_count) ? data.needs_attention_count : null;
         _histLoadMoreFailed = false;
         _histSeedRunStatsFromInline(sprints);
         _histLedgerCacheRepo = repo;
@@ -4111,7 +4119,9 @@ Replace the existing draft (${data.existing_label})?`
       _histSeedRunStatsFromInline(page);
       _histLedgerData = _histMergePage(_histLedgerData, page);
       globalThis._histLedgerData = _histLedgerData;
-      if (Number.isFinite(data.total))
+      if (Number.isFinite(data.history_total))
+        _histTotal = data.history_total;
+      else if (Number.isFinite(data.total))
         _histTotal = data.total;
       if (!page.length)
         _histTotal = _histLedgerData.length;
@@ -8710,6 +8720,7 @@ ${listing}`
   globalThis.smgmtPlanNextSprint = smgmtPlanNextSprint;
   globalThis._smgmtLoadPendingSignoff = _smgmtLoadPendingSignoff;
   globalThis._histNeedsActionCount = _histNeedsActionCount;
+  globalThis._histServerAttentionCount = _histServerAttentionCount;
   globalThis._histLoadLedger = _histLoadLedger2;
   globalThis._histPrefetchLedger = _histPrefetchLedger;
   globalThis._histScanStale = _histScanStale2;
@@ -10782,7 +10793,7 @@ ${log || ""}`;
       sum.textContent = summaryText(data.summary);
     const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
     if (cnt)
-      cnt.textContent = String((data.rows || []).length);
+      cnt.textContent = String(data.needs_attention_count != null ? data.needs_attention_count : data.count);
     return data;
   }
   async function loadUsage(root2, fetcher) {

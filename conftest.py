@@ -416,3 +416,13 @@ def legacy_static_files(request):
         return
     for dst in created:
         dst.unlink(missing_ok=True)
+
+
+# -- Agent token (sprint 1041, #2913) ----------------------------------------
+# agent_env() resolves a GitHub token and, when no env var is set, shells out to
+# `gh auth token`. Tests that mock subprocess.run must not see that extra call,
+# so give every test a placeholder token unless it sets or clears one itself.
+@pytest.fixture(autouse=True)
+def _placeholder_gh_token(monkeypatch):
+    if not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")):
+        monkeypatch.setenv("GH_TOKEN", "test-placeholder-token")

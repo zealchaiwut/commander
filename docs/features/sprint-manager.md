@@ -131,6 +131,9 @@ place:
    recorded baseline (`scripts/record_test_baseline.py`).
 2. **CI** on the PR — `build`, `smoke`, `Check stale docs`.
 3. `scripts/check_no_live_http_in_tests.py`.
+4. `scripts/check_no_unmocked_ticket_create_in_tests.py` and the root `conftest.py`
+   guard that refuses live `gh issue` mutations in tests (`@pytest.mark.allow_gh_mutation`
+   to opt out) — #2883.
 
 Everything else (tests, ruff, design detection, keeping `server.py` from growing)
 is the coder's and tester's own responsibility per their agent prompts.

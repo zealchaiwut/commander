@@ -1,5 +1,11 @@
 # Changelog
 
+## Sprint 1039
+
+Test-suite safety. **No real tickets from tests (#2883):** a root `conftest.py` autouse fixture now raises when a test runs a live `gh issue create|edit|comment|close|reopen|delete`; opt out per test with `@pytest.mark.allow_gh_mutation`. New `scripts/check_no_unmocked_ticket_create_in_tests.py` (CI step in `no-live-http.yml`) fails test files that hit `/api/tickets/create` without an in-process double, with a shrink-only allowlist (`scripts/unmocked_ticket_create_allowlist.txt`, currently empty). The live-server ticket-create tests were converted to `TestClient` with a gh double, and `check_no_live_http_in_tests.py` now ignores string literals when detecting live HTTP clients.
+
+- [#2883](https://github.com/zealchaiwut/commander/issues/2883) Stop tests from creating real GitHub tickets: mock the gh layer and add a guard — 2026-12-14
+
 ## Sprint 1038
 
 Dashboard revamp follow-ups. **Brain removal (#2859):** the Brain tab, its `routers/brain.py` and `brain_service.py` routes, the Clean up empty sprints button and the Plan next sprint button are removed from the UI (the plan-next route stays); tests covering only those surfaces were deleted or updated. **Settings (#2860):** Dev report and Diagnostics move under Global settings. **Overview (#2861, #2862):** header title and subtitle stack, Environments lists prd first and is always visible; "Started by" reads Claude Code from the `X-Commander-Client` header and last-run results replace "All clear". **Data cleanup (#2863):** new `scripts/cleanup_revamp_data.py` (`--dry-run` default, `--apply`, `--db`) archives mislabelled August sprints and deletes empty draft sprints. **CLI (#2864):** `cmdr status` prints the resolver-based report with a progress bar, failures and a Needs you section (see `docs/cmdr.md`).

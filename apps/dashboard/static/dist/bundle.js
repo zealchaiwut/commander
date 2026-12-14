@@ -2452,13 +2452,14 @@ Replace the existing draft (${data.existing_label})?`
     const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
     if (!failed.length)
       return "";
-    const rows = failed.map((ft) => {
+    const items = failed.map((ft) => {
       const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
       const title = _histFailedIssueMeta(ft, s).title;
+      const dest = ft.moved_to || ft.destination || "backlog";
       const fd = ft.ticket_id != null && _histRepo(s) ? " " + _histFdAttrs(ft.ticket_id, s, title, ft.failure_reason) + ' role="button" tabindex="0"' : "";
-      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"${fd}><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
-    }).join("");
-    return `<ul class="hist-failed-inline">${rows}</ul>`;
+      return `<span class="hist-failed-ticket" data-ref="history.failed-ticket"${fd}><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span> \u2192 ${escHtml(String(dest))}</span>`;
+    }).join(", ");
+    return `<p class="hist-failed-inline hist-notdone">${failed.length} not done: ${items}</p>`;
   }
   function _histPartialChildrenHtml(s) {
     const state = (s.lifecycle_state || "").toLowerCase();
@@ -3133,18 +3134,7 @@ Replace the existing draft (${data.existing_label})?`
       cls.push("settled");
     if (expanded)
       cls.push("expanded");
-    const display = sprintLabelDisplay(s.label);
     const fromLine = !isLineageParent && _histIsChild(s.label) ? _histParentFromLabel(s.label) : "";
-    const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
-    const secondaryLinks = _histSecondaryLinksHtml(s);
-    const primaryBtn = _histPrimaryBtnHtml(s);
-    const menu = _histMenuHtml(
-      s,
-      opts.bulkCompleteBtn,
-      _histRecoveryBtnHtml(s, { menu: true }),
-      _histDeleteBtnHtml(s, { menu: true })
-    );
-    const headRight = `<span class="hist-child-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-child-body">
@@ -3153,16 +3143,7 @@ Replace the existing draft (${data.existing_label})?`
         ${_histCardOutcomeHtml(s, group)}
       </div>` : "";
     return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
-    <div class="hist-child-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
-         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
-      <div class="hist-child-head-left">
-        <i class="ti ${chev} hist-chev"></i>
-        <span class="hist-child-title">${escHtml(display)}` + (fromLine ? ` <span class="hist-child-from">${escHtml(fromLine)}</span>` : "") + `</span>
-        ${_histStateChip(s.lifecycle_state, s)}
-        ${_histHeadStatsHtml(s, group)}
-      </div>
-      ${headRight}
-    </div>
+    ${_histRowHtml(s, group, { bulkCompleteBtn: opts.bulkCompleteBtn, child: true, fromLine })}
     ${_histFailedInlineHtml(s)}
     ${body}
     ${opts.nestedHtml || ""}
@@ -3328,29 +3309,6 @@ Replace the existing draft (${data.existing_label})?`
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i></button>`;
   }
-  function _histSecondaryLinksHtml(s) {
-    let html = "";
-    const pr = _histPrUrl(s);
-    if (pr) {
-      html += `<a class="hist-head-btn hist-head-btn--secondary link-pr"
-      href="${escHtml(pr)}" target="_blank" rel="noopener"
-      onclick="event.stopPropagation()" title="Open sprint PR">
-      <i class="ti ti-git-pull-request"></i> PR #${s.pr_number}</a>`;
-    }
-    const sum = _histSummaryUrl(s);
-    if (sum) {
-      const sumLabel = s.summary_issue_num ? `#${s.summary_issue_num}` : "Summary";
-      html += `<a class="hist-head-btn hist-head-btn--secondary link-sum"
-      href="${escHtml(sum)}" target="_blank" rel="noopener"
-      onclick="event.stopPropagation()" title="Open sprint summary">
-      <i class="ti ti-file-description"></i> ${escHtml(sumLabel)}</a>`;
-    }
-    html += `<a class="hist-head-btn hist-head-btn--secondary"
-    href="${escHtml(_histLogsUrl(s))}"
-    onclick="event.stopPropagation()" title="Open sprint logs">
-    <i class="ti ti-list-details"></i> Logs</a>`;
-    return html;
-  }
   var _histActionErr = {};
   function _histPrimaryAction(s) {
     const lbl = escHtml(s && s.label || "");
@@ -3376,9 +3334,8 @@ Replace the existing draft (${data.existing_label})?`
     onclick="event.stopPropagation();${a.onclick}"><i class="ti ${a.icon}"></i> ${a.text}</button>`;
   }
   function _histMenuHtml(s, bulkBtn, recoveryBtn, deleteBtn) {
-    const items = [recoveryBtn, bulkBtn || "", deleteBtn].join("");
-    if (!items.trim())
-      return "";
+    const logs = `<a class="hist-menu-item" href="${escHtml(_histLogsUrl(s))}" onclick="event.stopPropagation()"><i class="ti ti-list-details"></i> Logs</a>`;
+    const items = [logs, recoveryBtn, bulkBtn || "", deleteBtn].join("");
     return `<details class="hist-menu" data-ref="history.card-menu" onclick="event.stopPropagation()">
     <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
     <div class="hist-menu-pop">${items}</div>
@@ -3408,6 +3365,40 @@ Replace the existing draft (${data.existing_label})?`
     const m = _histActionErr[s.label];
     return m ? `<div class="hist-act-err" role="alert">${escHtml(m)}</div>` : "";
   }
+  function _histRowPrSumHtml(s) {
+    let html = "";
+    const pr = _histPrUrl(s);
+    if (pr) {
+      html += `<a class="hist-row-link" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open sprint PR">PR${s.pr_number ? " #" + s.pr_number : ""}</a>`;
+    }
+    const sum = _histSummaryUrl(s);
+    if (sum) {
+      html += `<a class="hist-row-link" href="${escHtml(sum)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open sprint summary">${s.summary_issue_num ? "#" + s.summary_issue_num : "Summary"}</a>`;
+    }
+    return html;
+  }
+  function _histRowHtml(s, group, o) {
+    o = o || {};
+    const lbl = escHtml(s.label || "");
+    const expanded = _histExpanded.has(s.label);
+    const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
+    const display = typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "";
+    const menu = _histMenuHtml(
+      s,
+      o.bulkCompleteBtn,
+      _histRecoveryBtnHtml(s, { menu: true }),
+      _histDeleteBtnHtml(s, { menu: true })
+    );
+    const from = o.fromLine ? ` <span class="hist-child-from">${escHtml(o.fromLine)}</span>` : "";
+    return `<div class="hist-row${o.child ? " hist-row--child" : ""}" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+       onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
+    <i class="ti ${chev} hist-chev"></i>
+    ${_histStateChip(s.lifecycle_state, s)}
+    <span class="hist-row-title">${escHtml(display)}${from}</span>
+    ${_histHeadStatsHtml(s, group)}
+    <span class="hist-row-right">${_histRowPrSumHtml(s)}${_histPrimaryBtnHtml(s)}${menu}</span>
+  </div>`;
+  }
   function _histCardHtml(s, opts) {
     opts = opts || {};
     const locked = _histIsLocked(s.lifecycle_state);
@@ -3428,19 +3419,7 @@ Replace the existing draft (${data.existing_label})?`
       cls.push("ready");
     if (s.display_state)
       cls.push("ds-" + s.display_state);
-    const display = typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "";
-    const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
     const lbl = escHtml(s.label || "");
-    const headStatsHtml = _histHeadStatsHtml(s);
-    const secondaryLinks = _histSecondaryLinksHtml(s);
-    const primaryBtn = _histPrimaryBtnHtml(s);
-    const menu = _histMenuHtml(
-      s,
-      opts.bulkCompleteBtn,
-      _histRecoveryBtnHtml(s, { menu: true }),
-      _histDeleteBtnHtml(s, { menu: true })
-    );
-    const headRight = `<span class="hist-card-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
     if (expanded && !(s.label in _histRunStats))
       _histLoadRunStats(s.label);
     const body = expanded ? `<div class="hist-card-body">
@@ -3449,18 +3428,8 @@ Replace the existing draft (${data.existing_label})?`
       ${_histDetailsHtml(s)}
       ${locked ? _histLinksHtml(s) : ""}
     </div>` : "";
-    return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
-    <div class="hist-card-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
-         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
-      <div class="hist-card-head-left">
-        <i class="ti ${chev} hist-chev"></i>
-        ${child ? '<span class="hist-child-arrow">\u21B3</span>' : ""}
-        <span class="hist-card-title">${escHtml(display)}</span>
-        ${_histStateChip(s.lifecycle_state, s)}
-        ${headStatsHtml}
-      </div>
-      ${headRight}
-    </div>
+    return `<div class="${cls.join(" ")}"${opts.dataKind && !expanded ? ` data-kind="${opts.dataKind}"` : ""} data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
+    ${_histRowHtml(s, null, { bulkCompleteBtn: opts.bulkCompleteBtn, child })}
     ${_histActionErrHtml(s)}
     ${_histFailedInlineHtml(s)}
     ${body}
@@ -3635,11 +3604,12 @@ Replace the existing draft (${data.existing_label})?`
       _histFoldExpanded.add(id);
     _histRenderLedger(_histLedgerData);
   }
-  function _histToolbarHtml(legendHtml) {
+  function _histToolbarHtml(legendHtml, tidyHtml) {
     const item = (icon, label, onclick, extra) => `<button type="button" class="hist-menu-item" ${extra || ""} onclick="${onclick}"><i class="ti ${icon}"></i> ${label}</button>`;
     return `<div class="hist-toolbar"><details class="hist-menu hist-toolbar-menu" data-ref="history.toolbar-menu">
     <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
     <div class="hist-menu-pop">
+      ${tidyHtml || ""}
       ${item("ti-circle-check", "Sign off all ready", "_histBulkSignOff()", 'id="hist-bulk-signoff-btn"')}
       ${item("ti-refresh", "Refresh all", "_histForceRefresh()", 'id="hist-refresh-btn"')}
       ${item("ti-download", "Export CSV", "_histCsvExport()")}
@@ -3825,9 +3795,10 @@ Replace the existing draft (${data.existing_label})?`
     const box = document.getElementById("hist-status-chips");
     if (!box)
       return;
+    box.setAttribute && box.setAttribute("role", "group");
     box.innerHTML = _HIST_STATUS_CHIPS.map(([key, label]) => {
       const on = key === _histStatusFilter;
-      return `<button type="button" class="btn-ghost hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} ${_histChipCount(sprints, key)}</button>`;
+      return `<button type="button" class="hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} <span class="hist-chip-count">${_histChipCount(sprints, key)}</span></button>`;
     }).join("");
   }
   function _histSetStatusFilter(key) {
@@ -3842,20 +3813,26 @@ Replace the existing draft (${data.existing_label})?`
     _histTidyOpen = !_histTidyOpen;
     _histRenderLedger(_histLedgerData);
   }
-  function _histTidyHtml(sprints) {
-    const items = sprints.filter((s) => s.display_state !== "deleted").map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
-    const total = items.reduce((a, x) => a + x.n, 0);
+  function _histTidyItems(sprints) {
+    const items = (sprints || []).filter((s) => s.display_state !== "deleted").map((s) => ({ s, n: _histLooseEndCount(s) })).filter((x) => x.n > 0);
+    return { items, total: items.reduce((a, x) => a + x.n, 0) };
+  }
+  function _histTidyMenuHtml(sprints) {
+    const { items, total } = _histTidyItems(sprints);
     if (!total)
       return "";
-    const list = _histTidyOpen ? `<ul class="hist-tidy-list">${items.map(({ s, n }) => {
+    const rows = items.map(({ s, n }) => {
       const lbl = escHtml(s.label || "");
       const clear = (s.reconciliation?.checks || []).some(
         (c) => !c.ok && c.name === "stale_labels"
       ) ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>` : "";
       const clean = (_histStaleBySprint[s.label] || {}).count ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>` : "";
       return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a>: ${n} to tidy${clear}${clean}</li>`;
-    }).join("")}</ul>` : "";
-    return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">\u26A0 ${total} to tidy</button>${list}</div>`;
+    }).join("");
+    return `<div class="hist-tidy" data-ref="history.tidy-chip">
+    <button type="button" class="hist-menu-item hist-tidy-chip" aria-expanded="${_histTidyOpen}" onclick="event.stopPropagation();_histToggleTidy()">\u26A0 ${total} to tidy</button>
+    ${_histTidyOpen ? `<ul class="hist-tidy-list">${rows}</ul>` : ""}
+  </div>`;
   }
   var _HIST_NEEDS_ORDER = ["running", "ready_to_merge", "needs_signoff", "partial", "failed"];
   var _HIST_DONE_VISIBLE = 10;
@@ -3922,29 +3899,7 @@ Replace the existing draft (${data.existing_label})?`
   </section>`;
   }
   function _histDoneRowHtml(s) {
-    const lbl = escHtml(s.label || "");
-    if (_histExpanded.has(s.label))
-      return _histCardHtml(s);
-    const date = s.merged_at || s.completed_at || s.ended_at || "";
-    const parts = [
-      escHtml(
-        (_histDS(s) === "deleted" ? "deleted" : "merged") + (date ? " " + String(date).slice(0, 10) : "")
-      )
-    ];
-    if (s.duration != null || s.estimate_accuracy != null) {
-      const dur = s.duration != null ? _histFmtSecs(s.duration) : "";
-      const acc = s.estimate_accuracy != null && !isNaN(s.estimate_accuracy) ? Number(s.estimate_accuracy).toFixed(2) + "\xD7 est" : "";
-      parts.push(escHtml([dur, acc].filter(Boolean).join(" \xB7 ")));
-    }
-    const pr = _histPrUrl(s);
-    const prLink = pr ? `<a class="hist-done-pr" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PR #${s.pr_number}</a>` : "";
-    return `<div class="hist-done-row" data-ref="history.sprint-card" data-kind="done-row" data-label="${lbl}" role="button" tabindex="0"
-    aria-expanded="false" onclick="_histToggleCard('${lbl}')"
-    onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_histToggleCard('${lbl}')}">
-    <i class="ti ti-chevron-right hist-chev"></i>
-    <span class="hist-done-title">${escHtml(typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "")}</span>
-    <span class="hist-done-meta">${parts.join(" \xB7 ")}</span>${prLink}
-  </div>`;
+    return _histCardHtml(s, { dataKind: "done-row" });
   }
   function _histDoneHtml(groups) {
     const done = groups.filter((g) => !_histGroupMembers(g).some(_histIsNeedsYou)).sort(
@@ -3983,14 +3938,14 @@ Replace the existing draft (${data.existing_label})?`
       _histSearchText
     );
     if (!groups.length) {
-      el.innerHTML = _histTidyHtml(sprints) + `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
+      el.innerHTML = _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) + `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
         <span>No sprints match the current filter.</span>
       </div>`;
       return;
     }
     const bodyHtml = _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
-    el.innerHTML = _histTidyHtml(sprints) + _histToolbarHtml(_histLegendHtml()) + bodyHtml + _histLoadMoreHtml();
+    el.innerHTML = _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) + bodyHtml + _histLoadMoreHtml();
   }
   function _histPrefetchLedger(repo) {
     if (!repo)

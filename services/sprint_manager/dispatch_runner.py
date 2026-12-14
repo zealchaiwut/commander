@@ -1376,9 +1376,15 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
             return None
         return None
 
+    def _apply(issue_num: int, step_name: str, repo_name):
+        from services.sprint_manager.state_machine import TicketState, transition
+
+        target = TicketState.SIT if step_name == "coder" else TicketState.UAT
+        transition(issue_num, target, actor="dispatch_runner", repo=repo_name)
+
     return verify_step(
         step=step, issue=issue, repo=repo, report=report,
-        fetch_labels=_labels, fetch_open_pr=_open_pr,
+        fetch_labels=_labels, fetch_open_pr=_open_pr, apply_label=_apply,
     )
 
 

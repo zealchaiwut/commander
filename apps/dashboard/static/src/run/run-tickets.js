@@ -50,7 +50,7 @@ export function deriveRows(run) {
       return { name, state: "pending" };
     });
     const row = {
-      issue: t.issue, title: titles[String(t.issue)] || "", status: t.status, steps,
+      issue: t.issue, title: titles[String(t.issue)] || "", size: (run.ticket_sizes || {})[String(t.issue)] || "", status: t.status, steps,
       failed: t.status === "failed", current: false, currentStep: null,
       startedAt: null, reason: "", failedStep: null,
     };
@@ -113,7 +113,8 @@ export function rowHtml(r, opts = {}) {
   const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
   const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
   const tl = timelineHtml(r.steps);
-  const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>`;
+  const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
+  const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
   let body;
   if (r.failed) {
     body = `<div style="flex:1;min-width:0">${title}${tl}` +
@@ -134,6 +135,7 @@ export function rowHtml(r, opts = {}) {
 
 const FILTERS = ["all", "failed", "queued"];
 const COLLAPSE_MIN = 2;
+const QUEUED_EXPAND_MAX = 20; // queued tickets listed in full up to this many (#2910)
 
 /** Counts + group split used by filters and collapsed groups. */
 export function groupRows(rows) {
@@ -172,19 +174,19 @@ export function runTicketsHtml(run, opts = {}) {
       `<div class="row run-tk-group" data-group="${key}" style="display:flex;gap:10px;padding:8px 16px;color:var(--text-muted)">` +
       `<span class="mono">${_range(grp)}</span><span>${label}</span>` +
       `<button class="btn sm run-tk-expand" type="button" data-group="${key}" style="margin-left:auto">Expand</button></div>`;
-    let upNextDone = false;
     list = rows.map((r) => {
       if (r.status === "done" && g.done.length >= COLLAPSE_MIN && !expanded.done) {
         return r === g.done[0] ? groupRow("done", `${g.done.length} done`, g.done) : "";
       }
-      if (r.status === "queued" && g.queued.length >= COLLAPSE_MIN && !expanded.queued) {
-        if (r !== g.queued[0]) return "";
-        return groupRow("queued", `${g.queued.length} queued`, g.queued) +
-          `<div class="row run-tk-upnext" data-ref="run.up-next" style="padding:4px 16px;color:var(--text-sub);font-size:12px">Up next: #${_esc(r.issue)}${r.title ? ` ${_esc(r.title)}` : ""}</div>`;
+      if (r.status === "queued" && g.queued.length > QUEUED_EXPAND_MAX && !expanded.queued) {
+        const idx = g.queued.indexOf(r);
+        if (idx < QUEUED_EXPAND_MAX) return one(r);
+        if (idx > QUEUED_EXPAND_MAX) return "";
+        const rest = g.queued.slice(QUEUED_EXPAND_MAX);
+        return groupRow("queued", `${rest.length} more queued`, rest);
       }
       return one(r);
     }).join("");
-    void upNextDone;
   }
   const pill = (key, label, n) =>
     `<button class="btn sm run-tk-filter${filter === key ? " pri" : ""}" type="button" data-filter="${key}" aria-pressed="${filter === key}">` +

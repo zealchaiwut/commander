@@ -1,7 +1,7 @@
 /* Run view log tail + events timeline + idle state (issue #2502).
  * Selectors: run.log-tail, run.events, run.idle.
  *
- * Log tail: GET /runs/{sprint}/{issue}/{agent}/log/tail, polled while a run is
+ * Log tail: GET /api/sprints/dispatch/{run_id}/log (#2909), polled while a run is
  * active. Events: GET /api/sprints/dispatch/{run_id}/events. Idle state:
  * GET /api/run/idle. Desktop (>=1280px), light theme apart from the dark log.
  */
@@ -34,12 +34,15 @@ export function nextScrollTop(wasFollowing, scrollHeight) {
 export function logTarget(run) {
   if (!run || !ACTIVE.has(run.status)) return null;
   if (run.current_issue == null || !run.current_step || !run.sprint_label) return null;
-  return { sprint: run.sprint_label, issue: run.current_issue, agent: run.current_step };
+  return { runId: run.run_id, sprint: run.sprint_label, issue: run.current_issue, agent: run.current_step };
 }
 
 const _seg = (v) => encodeURIComponent(String(v));
-export function tailUrl(t) { return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log/tail`; }
-export function fullLogUrl(t) { return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log`; }
+const _logUrl = (t, tail) =>
+  `/api/sprints/dispatch/${_seg(t.runId)}/log?issue=${_seg(t.issue)}&step=${_seg(t.agent)}&tail=${tail}`;
+/** Dispatch step log, last 200 lines (#2909 endpoint, plain text). */
+export function tailUrl(t) { return _logUrl(t, 200); }
+export function fullLogUrl(t) { return _logUrl(t, 100000); }
 
 const EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", heartbeat_expired: "Heartbeat expired", timeout: "Timed out", failure: "Failure" };
 const EVENT_STYLE = {
@@ -145,8 +148,7 @@ export async function pollTail(f = globalThis.fetch) {
     if (key !== _s.key) return; // target changed or polling stopped meanwhile
     if (!r.ok) msg = `Log unavailable (HTTP ${r.status})`;
     else {
-      const j = await r.json();
-      const text = j && typeof j.content === "string" ? j.content : "";
+      const text = await r.text();
       if (!text) msg = "No log output yet";
       else { applyLogText(body, text); return; }
     }
@@ -188,7 +190,8 @@ export async function runLogEventsUpdate(live, f = globalThis.fetch) {
   await _refreshEvents(runId, f);
 
   const target = logTarget(_s.run);
-  const key = target ? `${target.sprint}/${target.issue}/${target.agent}` : "";
+  if (target && !target.runId) target.runId = runId;
+  const key = target ? `${target.runId}/${target.sprint}/${target.issue}/${target.agent}` : "";
   if (!target) {
     _s.target = null; _s.key = "";
     _stopPolling();

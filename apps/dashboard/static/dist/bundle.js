@@ -9527,6 +9527,7 @@ ${log || ""}`;
       const row = {
         issue: t.issue,
         title: titles[String(t.issue)] || "",
+        size: (run.ticket_sizes || {})[String(t.issue)] || "",
         status: t.status,
         steps,
         failed: t.status === "failed",
@@ -9590,7 +9591,8 @@ ${log || ""}`;
     const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
     const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
     const tl = timelineHtml(r.steps);
-    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc5(r.title || `Ticket #${r.issue}`)}</span>`;
+    const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc5(r.size)}</span>` : "";
+    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc5(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
     let body;
     if (r.failed) {
       body = `<div style="flex:1;min-width:0">${title}${tl}<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc5(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc5(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc5(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
@@ -9602,6 +9604,7 @@ ${log || ""}`;
   }
   var FILTERS = ["all", "failed", "queued"];
   var COLLAPSE_MIN = 2;
+  var QUEUED_EXPAND_MAX = 20;
   function groupRows(rows) {
     return {
       failed: rows.filter((r) => r.failed),
@@ -9634,15 +9637,18 @@ ${log || ""}`;
       list = g.queued.map(one).join("") || `<div class="row" style="padding:12px 16px;color:var(--text-sub)">No queued tickets</div>`;
     } else {
       const groupRow = (key, label, grp) => `<div class="row run-tk-group" data-group="${key}" style="display:flex;gap:10px;padding:8px 16px;color:var(--text-muted)"><span class="mono">${_range(grp)}</span><span>${label}</span><button class="btn sm run-tk-expand" type="button" data-group="${key}" style="margin-left:auto">Expand</button></div>`;
-      let upNextDone = false;
       list = rows.map((r) => {
         if (r.status === "done" && g.done.length >= COLLAPSE_MIN && !expanded.done) {
           return r === g.done[0] ? groupRow("done", `${g.done.length} done`, g.done) : "";
         }
-        if (r.status === "queued" && g.queued.length >= COLLAPSE_MIN && !expanded.queued) {
-          if (r !== g.queued[0])
+        if (r.status === "queued" && g.queued.length > QUEUED_EXPAND_MAX && !expanded.queued) {
+          const idx = g.queued.indexOf(r);
+          if (idx < QUEUED_EXPAND_MAX)
+            return one(r);
+          if (idx > QUEUED_EXPAND_MAX)
             return "";
-          return groupRow("queued", `${g.queued.length} queued`, g.queued) + `<div class="row run-tk-upnext" data-ref="run.up-next" style="padding:4px 16px;color:var(--text-sub);font-size:12px">Up next: #${_esc5(r.issue)}${r.title ? ` ${_esc5(r.title)}` : ""}</div>`;
+          const rest = g.queued.slice(QUEUED_EXPAND_MAX);
+          return groupRow("queued", `${rest.length} more queued`, rest);
         }
         return one(r);
       }).join("");
@@ -9797,6 +9803,10 @@ ${log || ""}`;
     const n = Number(run && run.overnight_retries);
     return Number.isFinite(n) && n >= 0 ? n : 0;
   }
+  function isOvernightRun(run) {
+    const k = run && run.kind;
+    return k === "overnight" || k === "queue";
+  }
   function deriveSegments(run) {
     const list = run && run.ticket_statuses || [];
     return list.map((t) => ({ issue: t.issue, state: t.status }));
@@ -9892,7 +9902,7 @@ ${log || ""}`;
     const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
     const label = run ? _esc6(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span><span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div></section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div></section>`;
   }
   var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
   function _mount3() {
@@ -9990,14 +10000,15 @@ ${log || ""}`;
       return null;
     if (run.current_issue == null || !run.current_step || !run.sprint_label)
       return null;
-    return { sprint: run.sprint_label, issue: run.current_issue, agent: run.current_step };
+    return { runId: run.run_id, sprint: run.sprint_label, issue: run.current_issue, agent: run.current_step };
   }
   var _seg = (v) => encodeURIComponent(String(v));
+  var _logUrl = (t, tail) => `/api/sprints/dispatch/${_seg(t.runId)}/log?issue=${_seg(t.issue)}&step=${_seg(t.agent)}&tail=${tail}`;
   function tailUrl(t) {
-    return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log/tail`;
+    return _logUrl(t, 200);
   }
   function fullLogUrl(t) {
-    return `/runs/${_seg(t.sprint)}/${_seg(t.issue)}/${_seg(t.agent)}/log`;
+    return _logUrl(t, 1e5);
   }
   var EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", heartbeat_expired: "Heartbeat expired", timeout: "Timed out", failure: "Failure" };
   var EVENT_STYLE = {
@@ -10078,8 +10089,7 @@ ${log || ""}`;
       if (!r.ok)
         msg = `Log unavailable (HTTP ${r.status})`;
       else {
-        const j = await r.json();
-        const text = j && typeof j.content === "string" ? j.content : "";
+        const text = await r.text();
         if (!text)
           msg = "No log output yet";
         else {
@@ -10141,7 +10151,9 @@ ${log || ""}`;
     }
     await _refreshEvents(runId, f);
     const target = logTarget(_s3.run);
-    const key = target ? `${target.sprint}/${target.issue}/${target.agent}` : "";
+    if (target && !target.runId)
+      target.runId = runId;
+    const key = target ? `${target.runId}/${target.sprint}/${target.issue}/${target.agent}` : "";
     if (!target) {
       _s3.target = null;
       _s3.key = "";

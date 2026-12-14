@@ -555,6 +555,8 @@ def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
         data.get("status") in _ACTIVE_DISPATCH_STATUSES and pause_requested(run_id, repo_root)
     )
     data["overnight_retries"] = _overnight_retries(run_id, repo_root)
+    data["ticket_sizes"] = _ticket_sizes(data.get("repo"), tickets)
+    data["kind"] = "overnight" if _owned_by_overnight(run_id, repo_root) else "dispatch"
     return data
 
 
@@ -570,6 +572,44 @@ def _ticket_titles(repo: Optional[str], tickets: list[int]) -> dict:
                 for i in _db.get_mirrored_issues(repo) if i.get("number") in wanted}
     except Exception:  # noqa: BLE001
         return {}
+
+
+def _ticket_sizes(repo: Optional[str], tickets: list[int]) -> dict:
+    """Size letter (S/M/L/XL) per ticket from `size-*` mirror labels; {} on any failure (#2910)."""
+    if not repo or not tickets:
+        return {}
+    try:
+        import db as _db  # noqa: PLC0415
+
+        wanted = {int(t) for t in tickets}
+        out: dict = {}
+        for i in _db.get_mirrored_issues(repo):
+            if i.get("number") not in wanted:
+                continue
+            for lb in i.get("labels") or []:
+                name = lb.get("name") if isinstance(lb, dict) else str(lb)
+                m = re.fullmatch(r"size-(XS|S|M|L|XL)", name or "", re.I)
+                if m:
+                    out[str(i["number"])] = m.group(1).upper()
+                    break
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _owned_by_overnight(run_id: str, repo_root: Path) -> bool:
+    """True when an overnight babysitter record lists this run (#2910)."""
+    for root in {runtime_dir(repo_root), runtime_dir(_COMMANDER_ROOT)}:
+        if not root.is_dir():
+            continue
+        for f in root.glob("overnight-*.json"):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(d, dict) and run_id in (d.get("dispatch_run_ids") or []):
+                return True
+    return False
 
 
 def _overnight_retries(run_id: str, repo_root: Path) -> int:

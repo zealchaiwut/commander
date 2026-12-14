@@ -248,6 +248,33 @@ export async function runTicketsUpdate(live, f = globalThis.fetch) {
   _paint();
 }
 
+/* Plan tab (#2911): a running sprint's row expands to the same ticket list.
+ * Reuses runTicketsHtml; last snapshot per run is cached so board re-renders
+ * paint instantly, then refresh from the dispatch snapshot. */
+const _planRuns = new Map();
+
+export function planRunTicketsHtml(run) {
+  return runTicketsHtml(run, { filter: "all" });
+}
+
+/** Fill every `[data-ref="plan.running-tickets"]` mount under `root`. */
+export async function planRunTicketsFill(root = globalThis.document, f = globalThis.fetch) {
+  if (!root || !root.querySelectorAll) return;
+  const mounts = [...root.querySelectorAll('[data-ref="plan.running-tickets"]')];
+  await Promise.all(mounts.map(async (m) => {
+    const id = m.dataset.runId;
+    if (!id) return;
+    if (_planRuns.has(id)) m.innerHTML = planRunTicketsHtml(_planRuns.get(id));
+    try {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(id)}`);
+      if (!r.ok) return;
+      const run = await r.json();
+      _planRuns.set(id, run);
+      if (m.isConnected !== false) m.innerHTML = planRunTicketsHtml(run);
+    } catch (_) { /* keep cached paint */ }
+  }));
+}
+
 export async function retryTicket(issue, f = globalThis.fetch) {
   const run = _s.run;
   if (!run || (_s.retry[issue] && _s.retry[issue].pending)) return;

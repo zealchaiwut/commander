@@ -19,6 +19,7 @@
 /* eslint-enable no-unused-vars */
 
 import { renderProgressActivity } from "../progress-activity.js";
+import { planRunTicketsFill } from "../run/run-tickets.js";
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
@@ -668,6 +669,9 @@ export function _smgmtRender(data) {
         live: isRun ? _smgmtLiveCache[label] || null : null,
         canDelete: planCanDeleteDraft(_planStates[label]),
       });
+      if (isRun && typeof setTimeout === "function") {
+        setTimeout(() => planRunTicketsFill(), 0);
+      }
       return `<div class="smgmt-sprint-unit" id="smgmt-unit-${escHtml(label)}">${rowHtml}</div>`;
     }
     const outcome = _smgmtRunningLabels.has(label)
@@ -2859,6 +2863,7 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
   const upNextCandidates = (orderedLabels || []).filter((l) => {
     if (_smgmtResolvedAncestors.has(l)) return false;
     if (_smgmtRunningLabels.has(l)) return false;
+    if (_smgmtCardBucket(l, planStates) === "running") return false;
     if (l === draftLabel) return false;
     if (finishedSet.has(l)) return false;
     return (bySprint[l] || []).length > 0;

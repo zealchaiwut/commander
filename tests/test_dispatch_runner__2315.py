@@ -40,9 +40,11 @@ class RecordingSpawn:
         return True, "ok"
 
 
-def _run(tickets, tmp_path, repo="owner/repo"):
+def _run(tickets, tmp_path, repo="owner/repo", stop=False):
+    # stop=True opts into the old stop-at-first-failure behaviour (#2912 default is keep going).
     return DispatchRun(
-        run_id="testrun", sprint_label="sprint-1027", tickets=list(tickets), repo=repo
+        run_id="testrun", sprint_label="sprint-1027", tickets=list(tickets), repo=repo,
+        stop_on_failure=stop,
     )
 
 

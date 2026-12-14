@@ -24,13 +24,13 @@ test('applyLogText keeps position when scrolled up, follows when at bottom', () 
   const c = mk(800); applyLogText(c, 'x'); assert.equal(c.scrollTop, 1500);
 });
 test('logTarget only for active runs, uses real ids', () => {
-  const run = { status: 'running', sprint_label: 's-1', current_issue: 7, current_step: 'coder' };
-  assert.deepEqual(logTarget(run), { sprint: 's-1', issue: 7, agent: 'coder' });
+  const run = { run_id: 'r1', status: 'running', sprint_label: 's-1', current_issue: 7, current_step: 'coder' };
+  assert.deepEqual(logTarget(run), { runId: 'r1', sprint: 's-1', issue: 7, agent: 'coder' });
   assert.equal(logTarget({ ...run, status: 'done' }), null);
   assert.equal(logTarget(null), null);
-  assert.equal(tailUrl(logTarget(run)), '/runs/s-1/7/coder/log/tail');
-  assert.equal(fullLogUrl(logTarget(run)), '/runs/s-1/7/coder/log');
-  assert.match(logTailShellHtml(logTarget(run)), /href="\/runs\/s-1\/7\/coder\/log"/);
+  assert.equal(tailUrl(logTarget(run)), '/api/sprints/dispatch/r1/log?issue=7&step=coder&tail=200');
+  assert.equal(fullLogUrl(logTarget(run)), '/api/sprints/dispatch/r1/log?issue=7&step=coder&tail=100000');
+  assert.match(logTailShellHtml(logTarget(run)), /href="\/api\/sprints\/dispatch\/r1\/log\?issue=7&(amp;)?step=coder/);
 });
 test('event rows distinguishable and escaped', () => {
   const rows = ['dispatched', 'babysitter_reset', 'failure'].map((type) =>

@@ -42,6 +42,12 @@ export function retriesCount(run) {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+/** The Overnight label applies only to overnight or queue runs (#2910). */
+export function isOvernightRun(run) {
+  const k = run && run.kind;
+  return k === "overnight" || k === "queue";
+}
+
 /** One segment per ticket, state from the API's per-ticket statuses. */
 export function deriveSegments(run) {
   const list = (run && run.ticket_statuses) || [];
@@ -173,7 +179,7 @@ export function runHeaderHtml(run, opts = {}) {
     `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc(run ? sprintTitle(run.sprint_label) : "")}</h2>` +
     (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
     (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? ` at ${_esc(started)}` : ""}</span>` +
-      `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") +
+      (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") : "") +
     `<div class="run-hdr-controls">` +
     btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) +
     btn("run.header.skip", _esc(skipLabel(run)), st.skip) +

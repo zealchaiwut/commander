@@ -25,7 +25,7 @@ test('segments match ticket statuses and counters match segments', () => {
 
 test('retries 0 renders as 0 and element is present', () => {
   assert.equal(retriesCount(run()), 0);
-  assert.match(runHeaderHtml(run()), /data-ref="run.header.retries"[^>]*>[^<]*<b>0<\/b>/);
+  assert.match(runHeaderHtml(run({ kind: 'overnight' })), /data-ref="run.header.retries"[^>]*>[^<]*<b>0<\/b>/);
 });
 
 test('missing actor uses fallback, no undefined/null', () => {

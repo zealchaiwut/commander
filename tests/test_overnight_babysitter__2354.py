@@ -167,3 +167,42 @@ def test_overnight_routes_registered():
     client = TestClient(srv.app)
     assert client.get("/api/sprints/overnight/nope").status_code == 404
     assert client.get("/api/sprints/sprint-1030/overnight").status_code == 405
+
+
+def test_overnight_retries_run_that_completed_with_failures(tmp_path):
+    """#2912: keep-going dispatch ends done/completed_with_failures; retry it."""
+    from services.sprint_manager.dispatch_runner import DispatchRun
+
+    resets = []
+    runs = []
+
+    def start_dispatch(**kw):
+        n = len(runs)
+        run = DispatchRun(
+            run_id=f"kg{n}", sprint_label=kw["sprint_label"], tickets=list(kw["tickets"]),
+            repo=kw["repo"],
+        )
+        if n == 0:
+            run.status = "done"
+            run.stop_reason = "completed_with_failures"
+            run.failed_tickets = [2]
+            run.dependency_skipped = [4]
+        else:
+            run.status = "done"
+        runs.append((run, list(kw["tickets"])))
+        from services.sprint_manager.dispatch_runner import save_run
+        save_run(run, tmp_path)
+        return run
+
+    overnight = OvernightRun(
+        overnight_id="ov-kg", sprint_label="sprint-1030", tickets=[1, 2, 3, 4],
+        repo="owner/repo", max_retries=2,
+    )
+    result = execute_overnight(
+        overnight, repo_root=tmp_path, cwd=tmp_path, github_client=object(),
+        start_dispatch=start_dispatch, reset_fn=lambda i, **kw: resets.append(i),
+    )
+    assert result.status == "done"
+    assert len(result.dispatch_run_ids) == 2
+    assert resets == [2]
+    assert runs[1][1] == [2, 4]

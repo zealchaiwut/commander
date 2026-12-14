@@ -122,6 +122,11 @@ class DispatchRun:
     stop_reason: Optional[str] = None
     # Pipelined mode (#2510): coder on N+1 while the tester verifies N.
     pipeline: bool = False
+    # Keep-going mode (#2912): a failed ticket does not end the run. Tickets that
+    # failed, and tickets skipped because they depend on a failed one.
+    stop_on_failure: bool = False
+    failed_tickets: list[int] = field(default_factory=list)
+    dependency_skipped: list[int] = field(default_factory=list)
     # In-flight steps of a pipelined run, oldest first: [{issue, step, started_at}].
     inflight: list = field(default_factory=list)
 
@@ -160,6 +165,9 @@ class DispatchRun:
             "skipped": list(self.skipped),
             "step_started_at": self.step_started_at,
             "stop_reason": self.stop_reason,
+            "stop_on_failure": self.stop_on_failure,
+            "failed_tickets": list(self.failed_tickets),
+            "dependency_skipped": list(self.dependency_skipped),
         }
 
     def remaining(self) -> list[int]:
@@ -177,6 +185,77 @@ def runtime_dir(repo_root: Path) -> Path:
 
 def run_path(run_id: str, repo_root: Path) -> Path:
     return runtime_dir(repo_root) / f"dispatch-{run_id}.json"
+
+
+def dispatch_log_path(run_id: str, issue: int, step: str, repo_root: Path) -> Path:
+    """Live agent output for one step: ``.commander/logs/dispatch/<run>/<issue>-<step>.log``."""
+    return repo_root / ".commander" / "logs" / "dispatch" / run_id / f"{int(issue)}-{step}.log"
+
+
+def render_stream_line(line: str) -> list[str]:
+    """Readable text lines for one stream-json event (non-JSON passes through)."""
+    line = (line or "").strip()
+    if not line:
+        return []
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return [line]
+    if not isinstance(ev, dict):
+        return [line]
+    out: list[str] = []
+    kind = ev.get("type")
+    msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+    content = msg.get("content")
+    if kind == "system":
+        out.append(f"[system] {ev.get('subtype', '')} model={ev.get('model', '')}".rstrip())
+    elif kind in ("assistant", "user") and isinstance(content, list):
+        for blk in content:
+            if not isinstance(blk, dict):
+                continue
+            bt = blk.get("type")
+            if bt == "text":
+                out.append(f"[{kind}] {blk.get('text', '')}")
+            elif bt == "tool_use":
+                out.append(f"[tool] {blk.get('name', '')} {json.dumps(blk.get('input', {}))[:300]}")
+            elif bt == "tool_result":
+                c = blk.get("content")
+                if isinstance(c, list):
+                    c = " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict))
+                out.append(f"[result] {str(c)[:300]}")
+    elif kind == "result":
+        out.append(f"[done] {ev.get('subtype', '')} is_error={bool(ev.get('is_error'))}")
+    else:
+        out.append(f"[{kind}]")
+    return [ln for o in out for ln in str(o).splitlines() or [""]]
+
+
+def tail_dispatch_log(run_id: str, issue: int, step: str, repo_root: Path,
+                      tail: int = 200) -> Optional[list[str]]:
+    """Last ``tail`` readable lines of a step log, or None when no log exists."""
+    path = dispatch_log_path(run_id, issue, step, repo_root)
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    lines: list[str] = []
+    for ln in raw.splitlines():
+        lines.extend(render_stream_line(ln))
+    return lines[-max(1, int(tail)):]
+
+
+def _result_line(stream: str) -> str:
+    """The stream's final ``type: result`` event, the envelope judge_agent_result reads."""
+    for ln in reversed((stream or "").splitlines()):
+        ln = ln.strip()
+        if ln.startswith("{") and ln.endswith("}"):
+            try:
+                ev = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "result":
+                return ln
+    return ""
 
 
 def stop_flag_path(run_id: str, repo_root: Path) -> Path:
@@ -484,6 +563,8 @@ def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
         data.get("status") in _ACTIVE_DISPATCH_STATUSES and pause_requested(run_id, repo_root)
     )
     data["overnight_retries"] = _overnight_retries(run_id, repo_root)
+    data["ticket_sizes"] = _ticket_sizes(data.get("repo"), tickets)
+    data["kind"] = "overnight" if _owned_by_overnight(run_id, repo_root) else "dispatch"
     return data
 
 
@@ -499,6 +580,44 @@ def _ticket_titles(repo: Optional[str], tickets: list[int]) -> dict:
                 for i in _db.get_mirrored_issues(repo) if i.get("number") in wanted}
     except Exception:  # noqa: BLE001
         return {}
+
+
+def _ticket_sizes(repo: Optional[str], tickets: list[int]) -> dict:
+    """Size letter (S/M/L/XL) per ticket from `size-*` mirror labels; {} on any failure (#2910)."""
+    if not repo or not tickets:
+        return {}
+    try:
+        import db as _db  # noqa: PLC0415
+
+        wanted = {int(t) for t in tickets}
+        out: dict = {}
+        for i in _db.get_mirrored_issues(repo):
+            if i.get("number") not in wanted:
+                continue
+            for lb in i.get("labels") or []:
+                name = lb.get("name") if isinstance(lb, dict) else str(lb)
+                m = re.fullmatch(r"size-(XS|S|M|L|XL)", name or "", re.I)
+                if m:
+                    out[str(i["number"])] = m.group(1).upper()
+                    break
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _owned_by_overnight(run_id: str, repo_root: Path) -> bool:
+    """True when an overnight babysitter record lists this run (#2910)."""
+    for root in {runtime_dir(repo_root), runtime_dir(_COMMANDER_ROOT)}:
+        if not root.is_dir():
+            continue
+        for f in root.glob("overnight-*.json"):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(d, dict) and run_id in (d.get("dispatch_run_ids") or []):
+                return True
+    return False
 
 
 def _overnight_retries(run_id: str, repo_root: Path) -> int:
@@ -1139,6 +1258,18 @@ def _spawn_agent(
 
     run_id = getattr(_CURRENT, "run_id", None)
     repo_root = getattr(_CURRENT, "repo_root", None)
+    # Stream the agent's stdout straight into the step log so the Run tab can
+    # tail it live; the result is read back from the file afterwards.
+    log_file = None
+    log_start = 0
+    if run_id and repo_root is not None:
+        try:
+            lp = dispatch_log_path(run_id, issue, step, repo_root)
+            lp.parent.mkdir(parents=True, exist_ok=True)
+            log_file = open(lp, "a", encoding="utf-8")
+            log_start = log_file.tell()
+        except OSError:
+            log_file = None
     try:
         # Own session/process group so Stop can signal the whole agent tree.
         proc = subprocess.Popen(
@@ -1146,12 +1277,16 @@ def _spawn_agent(
                 claude_bin(), "-p", prompt,
                 "--dangerously-skip-permissions",
                 "--model", model,
-                "--output-format", "json",
+                "--output-format", "stream-json", "--verbose",
             ],
-            cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            cwd=str(cwd), env=env,
+            stdout=log_file if log_file is not None else subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True, start_new_session=True,
         )
     except FileNotFoundError:
+        if log_file is not None:
+            log_file.close()
         return False, f"{claude_bin()} CLI not found on PATH"
 
     pipelined = bool(getattr(_CURRENT, "pipelined", False))
@@ -1171,6 +1306,14 @@ def _spawn_agent(
     try:
         verdict, stdout, stderr = _watch_agent(
             proc, timeout=timeout, run_id=run_id, repo_root=repo_root, step=step)
+        if log_file is not None:
+            log_file.close()
+            try:
+                with open(log_file.name, "r", encoding="utf-8", errors="replace") as fh:
+                    fh.seek(log_start)
+                    stdout = fh.read()
+            except OSError:
+                stdout = ""
         if verdict == "timeout":
             return False, f"{step} agent exceeded {timeout}s"
         if verdict in (_stall.STALLED, _stall.CRASHED):
@@ -1190,7 +1333,9 @@ def _spawn_agent(
 
     if run_id and repo_root is not None and stop_requested(run_id, repo_root):
         return False, f"{step} agent stopped by operator request"
-    proc_returncode, proc_stdout, proc_stderr = proc.returncode, stdout or "", stderr or ""
+    # Judge only the final result event, as with `--output-format json`: tool
+    # output elsewhere in the stream must not trip the failure markers.
+    proc_returncode, proc_stdout, proc_stderr = proc.returncode, _result_line(stdout), stderr or ""
     _usage = usage_from_envelope(proc_stdout)
     if _usage:
         report_usage(**_usage)
@@ -1231,9 +1376,15 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
             return None
         return None
 
+    def _apply(issue_num: int, step_name: str, repo_name):
+        from services.sprint_manager.state_machine import TicketState, transition
+
+        target = TicketState.SIT if step_name == "coder" else TicketState.UAT
+        transition(issue_num, target, actor="dispatch_runner", repo=repo_name)
+
     return verify_step(
         step=step, issue=issue, repo=repo, report=report,
-        fetch_labels=_labels, fetch_open_pr=_open_pr,
+        fetch_labels=_labels, fetch_open_pr=_open_pr, apply_label=_apply,
     )
 
 
@@ -1947,9 +2098,19 @@ def _execute_run_inner(
         if early is not None:
             return early
 
+    keep_going = not run.stop_on_failure and not run.pipeline
+    if keep_going:
+        deps_fn = deps_fn or (_default_deps(run) if verify is not None else (lambda _i: []))
     for issue in ([] if run.pipeline else run.tickets):
         if issue in run.skipped:
             continue
+        if keep_going and run.failed_tickets:
+            blockers = set(run.failed_tickets) | set(run.dependency_skipped)
+            if any(d in blockers for d in deps_fn(issue)):
+                run.dependency_skipped.append(issue)
+                _emit(run, "ticket_skipped", ticket=issue, reason="dependency_failed")
+                save_run(run, repo_root)
+                continue
         # Pause only between tickets: the previous one ran to completion (#2500).
         if pause_requested(run.run_id, repo_root):
             run.status = "paused"
@@ -2029,6 +2190,18 @@ def _execute_run_inner(
             if not ok and stop_requested(run.run_id, repo_root):
                 return _stopped(run, repo_root, issue, step)
 
+            if not ok and keep_going and _CURRENT.stop_reason not in (_stall.STALLED, _stall.CRASHED):
+                # Mark this ticket failed and move on to the next independent one.
+                run.failed_tickets.append(issue)
+                if run.failed_issue is None:
+                    run.failed_issue = issue
+                    run.failed_step = step
+                run.current_issue = None
+                run.current_step = None
+                save_run(run, repo_root)
+                _emit(run, "ticket_failed", ticket=issue, step=step, detail=str(detail)[:500])
+                break
+
             if not ok:
                 run.status = "failed"
                 run.failed_issue = issue
@@ -2046,6 +2219,17 @@ def _execute_run_inner(
             save_run(run, repo_root)
             if step == STEPS[-1]:
                 _emit(run, "queue_advanced", ticket=issue, remaining=run.remaining())
+
+    if run.failed_tickets:
+        merged = {o.issue for o in run.outcomes if o.step == "tester" and o.ok}
+        if not merged:  # nothing to wrap up or open a PR for
+            run.status = "failed"
+            run.current_issue = None
+            run.current_step = None
+            run.finished_at = _now()
+            save_run(run, repo_root)
+            _emit(run, "run_finished", status="failed")
+            return run
 
     # Once-per-sprint wrap-up before the sprint→develop PR (issue #2343).
     # Skipped when there is no sprint branch — there is nothing to review/doc
@@ -2127,6 +2311,8 @@ def _execute_run_inner(
             run.failed_step = "full_suite"
             run.error = run.sprint_pr_error
 
+    if run.failed_tickets and run.status == "done":
+        run.stop_reason = "completed_with_failures"
     save_run(run, repo_root)
     _emit(run, "run_finished", status=run.status)
     return run
@@ -2148,6 +2334,7 @@ def start_run(
     started_by: Optional[str] = None,
     pipeline: Optional[bool] = None,
     deps_fn: Optional[Callable[[int], list[int]]] = None,
+    stop_on_failure: bool = False,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -2166,6 +2353,7 @@ def start_run(
         started_at=_now(),
         sprint_branch=sprint_branch,
         started_by=started_by,
+        stop_on_failure=stop_on_failure,
         # Request override wins; else sprint.yaml ``dispatch.pipeline``; default sequential.
         pipeline=bool(pipeline) if pipeline is not None else bool(config and config.pipeline),
     )

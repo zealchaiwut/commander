@@ -142,6 +142,10 @@ export function setLiveState(connected) {
   el.hidden = st === "pending";
   const skel = document.getElementById("proj-live-skel");
   if (skel) skel.hidden = st !== "pending";
+  // #2908: Live and the stale-data label are never shown together.
+  const hint = document.getElementById("shell-stale-hint");
+  if (hint && st === "live") hint.hidden = true;
+  else if (hint && st !== "live" && hint.textContent) hint.hidden = false;
 }
 
 if (typeof document !== "undefined" && document.addEventListener) {

@@ -159,6 +159,8 @@ class SprintDispatchBody(BaseModel):
     cwd: str | None = None
     # Pipeline coder N+1 with tester N (#2510); None defers to sprint.yaml dispatch.pipeline.
     pipeline: bool | None = None
+    # True keeps the old behaviour: stop the run at the first failed ticket (#2912).
+    stop_on_failure: bool = False
     baseline_note: str | None = None
     # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
     # session; absent -> "api" (#2495).
@@ -341,6 +343,13 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Reques
     if existing is not None:
         return existing
 
+    if repo:
+        from services.sprint_manager.agent_cli import check_gh_token
+
+        token_ok, token_msg = check_gh_token(repo)
+        if not token_ok:
+            raise HTTPException(status_code=400, detail=token_msg)
+
     tickets = _resolve_dispatch_tickets(sprint_label, body, repo=repo)
 
     # Sprint-branch model: create sprint/sprint-N from develop before
@@ -368,6 +377,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Reques
         sprint_branch=sprint_branch,
         started_by=_started_by(request, body.started_by),
         pipeline=body.pipeline,
+        stop_on_failure=body.stop_on_failure,
         **kwargs,
     )
     return run.to_dict()
@@ -403,6 +413,20 @@ def get_dispatch_run_events(run_id: str):
     if events is None:
         raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
     return {"run_id": run_id, "events": events}
+
+
+@router.get("/api/sprints/dispatch/{run_id}/log")
+def get_dispatch_step_log(run_id: str, issue: int, step: str, tail: int = 200):
+    """Last ``tail`` readable lines of a step's live agent output (#2909)."""
+    from fastapi.responses import PlainTextResponse
+    from services.sprint_manager.dispatch_runner import tail_dispatch_log
+
+    if not step.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="invalid step")
+    lines = tail_dispatch_log(run_id, issue, step, _commander_repo_root(), tail)
+    if lines is None:
+        raise HTTPException(status_code=404, detail="no log for that step")
+    return PlainTextResponse("\n".join(lines) + ("\n" if lines else ""))
 
 
 @router.get("/api/run/idle", dependencies=[Depends(_require_local_only)])

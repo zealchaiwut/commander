@@ -63,7 +63,7 @@ test('AC3: chip counts are sprints per display_state', () => {
   const rows = [...fixture(), { ...sp(3000, 'failed'), failed_tickets: [1, 2, 3, 4] }];
   rows[0].failed_tickets = [1, 2, 3];
   render(rows);
-  const cnt = (k) => Number(new RegExp(`data-status="${k}"[^>]*>[^<]*?(\\d+)</button>`).exec(chips.innerHTML)?.[1]);
+  const cnt = (k) => Number(new RegExp(`data-status="${k}"[^>]*>[^<]*?(?:<span[^>]*>)?(\\d+)(?:</span>)?</button>`).exec(chips.innerHTML)?.[1]);
   assert.equal(cnt('failed'), 2);
   assert.equal(cnt('ready'), 1);
   assert.equal(cnt('signoff'), 1);

@@ -3642,12 +3642,11 @@
       background: rgba(22,163,74,.08);
     }
     .smgmt-ar-pill.is-off {
-      background: var(--red-bg, #fff0f0); color: var(--red, #dc2626);
-      border-color: rgba(220,38,38,.35);
+      background: var(--surface); color: var(--text-muted);
     }
     .smgmt-ar-pill.is-off .smgmt-ar-pill-refresh:hover,
     .smgmt-ar-pill.is-off .smgmt-ar-pill-trigger:hover {
-      background: rgba(220,38,38,.06);
+      background: var(--surface-hover, rgba(0,0,0,.04));
     }
     .smgmt-ar-chevron { font-size: 12px; opacity: .7; }
     /* Countdown label — keep width stable as the number changes, and pop on each tick */
@@ -3685,7 +3684,7 @@
     .smgmt-ar-menu-item.is-active::before { content: '✓'; margin-right: 2px; }
     .smgmt-ar-menu-divider { height: 1px; background: var(--border); margin: 2px 0; }
     .smgmt-ar-turn-off { color: var(--text-muted); }
-    .smgmt-ar-turn-off:hover { color: var(--red, #dc2626); background: var(--red-bg, #fff0f0); }
+    .smgmt-ar-turn-off:hover { color: var(--text); background: var(--surface-hover, rgba(0,0,0,.04)); }
 
     /* ── Modal shared ── */
     .modal-backdrop {
@@ -8538,6 +8537,10 @@
 
     /* #2493: Board/Running/History are driven by the header Plan/Run/History tabs. */
     .subnav > .subtab { display: none; }
+    .proj-header-issues-link { font-size: 12px; color: var(--link, var(--blue)); text-decoration: none; white-space: nowrap; }
+    .proj-header-issues-link:hover { text-decoration: underline; }
+    .proj-header-issues-link.hidden { display: none; }
+    .sub-tabs-actions { margin-left: auto; display: flex; align-items: center; padding-bottom: 6px; }
     .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
@@ -8896,7 +8899,7 @@
       font-weight: 500;
     }
     .smgmt-ar-menu-item:hover { background: var(--surface-2); }
-    .smgmt-ar-turn-off { color: var(--red); }
+    .smgmt-ar-turn-off { color: var(--text-muted); }
 
     /* Create dropdown */
     .proj-create-menu {
@@ -9433,6 +9436,9 @@
                   onchange="projMobileSwitch(this.value)"></select>
           <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
           <span class="proj-header-repo" id="proj-header-repo" data-ref="project.header.repo"></span>
+          <a class="proj-header-issues-link hidden" id="proj-header-issues-link" data-ref="project.header.issues"
+             href="#" target="_blank" rel="noopener noreferrer"
+             title="Open GitHub issues for this repository">Issues ↗</a>
           <span class="env-chip" id="env-chip" data-ref="project.header.env-chip" hidden></span>
           <a class="proj-header-gh-link hidden" id="proj-header-gh-link"
              href="#" target="_blank" rel="noopener noreferrer"
@@ -9454,7 +9460,7 @@
               <button type="button" class="smgmt-ar-pill-trigger" id="smgmt-ar-pill-trigger"
                       onclick="_smgmtArPillClick(event)" aria-haspopup="true" aria-expanded="false"
                       aria-label="Auto-refresh interval" title="Auto-refresh interval">
-                <span id="smgmt-ar-pill-label">15s</span>
+                <span id="smgmt-ar-pill-label">30s</span>
                 <i class="ti ti-chevron-down smgmt-ar-chevron"></i>
               </button>
             </div>
@@ -9514,7 +9520,7 @@
                 aria-selected="false" tabindex="-1" onclick="projNavTop('history')">History<span
                 class="subtab-badge needs-action" id="nav-failed-badge" data-ref="project.tab.history.failed-badge"
                 aria-label="Failed tickets" hidden>0</span></button>
-        <!-- More: Issues, Deploy, Settings (#2493, #2859) -->
+        <!-- More: Deploy, Settings (#2493, #2859, #2908) -->
         <div class="stab-group" id="stab-group-more">
           <button class="stab stab-trigger" type="button" id="stab-more-trigger" data-ref="project.tab.more"
                   role="tab" aria-haspopup="true" aria-expanded="false" aria-selected="false" tabindex="-1"
@@ -9523,10 +9529,6 @@
             <i class="ti ti-chevron-down stab-caret"></i>
           </button>
           <div class="stab-dropdown" role="menu" data-ref="project.tab.more.menu">
-            <button class="stab" role="menuitem" id="stab-tickets" data-ref="project.tab.more.issues"
-                    aria-selected="false" onclick="switchTab('tickets')">
-              <i class="ti ti-list"></i>Issues
-            </button>
             <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
               <i class="ti ti-rocket"></i>Deploy
@@ -9538,6 +9540,12 @@
           </div>
         </div>
       </nav>
+      <div class="sub-tabs-actions">
+        <button class="btn-primary" id="smgmt-new-sprint-btn" data-ref="project.header.new-sprint"
+                onclick="smgmtOpenNewSprint()" title="Create a new sprint" aria-label="New sprint">
+          <i class="ti ti-plus"></i> New sprint
+        </button>
+      </div>
       <!-- Sprint status pill (GitHub-backed; works cross-machine while traveling) -->
       <div class="snav-wrap">
         <button class="snav-pill hidden" id="snav-pill" onclick="snavTogglePanel(event)"
@@ -9593,32 +9601,10 @@
 
         <!-- Sprint sub-nav: Board / Running / History — sticky within Sprint tab -->
         <div class="smgmt-sticky-area" id="smgmt-sticky-area">
-          <nav class="subnav" role="tablist" aria-label="Sprint views">
-            <button class="subtab active" id="smgmt-subtab-board" role="tab"
-                    aria-selected="true" onclick="_smgmtShowSubView('board')">Board</button>
-            <button class="subtab" id="smgmt-subtab-running" role="tab"
-                    aria-selected="false" onclick="_smgmtShowSubView('running')">Running<span
-                    class="subtab-live-dot" id="smgmt-running-dot" aria-label="A sprint is running" hidden></span></button>
-            <button class="subtab" id="smgmt-subtab-history" role="tab"
-                    aria-selected="false" onclick="_smgmtShowSubView('history')"
-                    onmouseenter="if(typeof _histPrefetchLedger==='function')_histPrefetchLedger(_cachedFullRepo[_slug])">History<span
-                    class="subtab-badge needs-action" id="smgmt-history-count"
-                    aria-label="Sprints needing your action" hidden>0</span></button>
-            <div class="subnav-actions">
-              <button class="btn-primary" id="smgmt-new-sprint-btn"
-                      onclick="smgmtOpenNewSprint()" title="Create a new sprint"
-                      aria-label="New Sprint">
-                <i class="ti ti-plus"></i>
-                New Sprint
-              </button>
-            </div>
-          </nav>
-          <!-- Delivery-health stat strip (issue #1849) — hidden until data loads -->
-          <div id="sprint-health-strip" hidden aria-label="Delivery health summary"></div>
         </div>
 
         <!-- Board sub-view (default) -->
-        <div class="smgmt-subview show" id="smgmt-subview-board" role="tabpanel" aria-labelledby="smgmt-subtab-board">
+        <div class="smgmt-subview show" id="smgmt-subview-board" role="tabpanel" aria-labelledby="stab-plan">
 
         <!-- Multi-select action bar — shows on top when backlog tickets are selected -->
         <div class="proj-selection-bar hidden" id="proj-selection-bar" role="status" aria-live="polite">
@@ -9676,7 +9662,7 @@
 
         <!-- Running sub-view (issue #798) — running-sprint focus; content is a
              separate ticket. Empty-state keeps the tab from rendering blank. -->
-        <div class="smgmt-subview" id="smgmt-subview-running" role="tabpanel" aria-labelledby="smgmt-subtab-running">
+        <div class="smgmt-subview" id="smgmt-subview-running" role="tabpanel" aria-labelledby="stab-run">
           <div class="smgmt-running-empty" id="smgmt-running-empty">
             <i class="ti ti-player-play"></i>
             <p class="smgmt-running-empty-title">No sprint is running</p>
@@ -9707,7 +9693,9 @@
         </div><!-- /smgmt-subview-running -->
 
         <!-- History sub-view (issue #716) — finished-sprint summaries -->
-        <div class="smgmt-subview" id="smgmt-subview-history" role="tabpanel" aria-labelledby="smgmt-subtab-history">
+        <div class="smgmt-subview" id="smgmt-subview-history" role="tabpanel" aria-labelledby="stab-history">
+          <!-- Delivery-health stat strip (#1849), History header only (#2908) -->
+          <div id="sprint-health-strip" data-ref="history.header.stats" hidden aria-label="Delivery health summary"></div>
           <!-- Sprint history ledger (issue #806) — verb-gated cards with
                per-sprint issue lists, locking, and links. Fed by the local
                /api/sprints/history feed (issue #805), no GitHub call at read. -->
@@ -10735,7 +10723,7 @@ function settingsInitValues() {
 
   const arSettings = localStorage.getItem(_settingsKey('autoRefresh'));
   const arLegacy   = localStorage.getItem('smgmt-ar-interval');
-  const ar = arSettings !== null ? arSettings : (arLegacy !== null ? arLegacy : '0');
+  const ar = arSettings !== null ? arSettings : (arLegacy !== null ? arLegacy : '30');
   settingsUpdateArBtns(ar);
 
   const labels = localStorage.getItem(_settingsKey('defaultLabels')) || '';
@@ -11483,6 +11471,15 @@ function updateProjectHeader(proj) {
   const repoEl = document.getElementById('proj-header-repo');
   if (repoEl) repoEl.textContent = repo || '';
   if (typeof refreshFailedBadge === 'function') refreshFailedBadge();
+  const issuesLink = document.getElementById('proj-header-issues-link');
+  if (issuesLink) {
+    if (repo) {
+      issuesLink.href = `https://github.com/${repo}/issues`;
+      issuesLink.classList.remove('hidden');
+    } else {
+      issuesLink.classList.add('hidden');
+    }
+  }
   if (ghLink) {
     if (repo) {
       ghLink.href = `https://github.com/${repo}`;
@@ -21361,7 +21358,7 @@ function _smgmtFilterClear() {
 const _AR_LS_KEY    = 'smgmt-ar-interval';
 const _AR_INTERVALS = [1, 2, 5, 10, 15, 30, 60]; // valid interval values in seconds
 
-let _arInterval  = 15;  // active interval in seconds (0 = off)
+let _arInterval  = 30;  // active interval in seconds (0 = off)
 let _arTickerId  = null; // setInterval handle (fires every 1s)
 let _arRemaining = 0;    // seconds left until the next refresh
 
@@ -21371,7 +21368,7 @@ function _smgmtArInit() {
   const settingRaw = parseInt(localStorage.getItem(_settingsKey('autoRefresh')), 10);
   const legacyRaw  = parseInt(localStorage.getItem(_AR_LS_KEY), 10);
   const raw = !isNaN(settingRaw) ? settingRaw : legacyRaw;
-  _arInterval = _AR_INTERVALS.includes(raw) ? raw : (raw === 0 ? 0 : 15);
+  _arInterval = _AR_INTERVALS.includes(raw) ? raw : (raw === 0 ? 0 : 30);
   _smgmtArStartTicker();
   _smgmtArUpdatePill();
 }

@@ -159,6 +159,8 @@ class SprintDispatchBody(BaseModel):
     cwd: str | None = None
     # Pipeline coder N+1 with tester N (#2510); None defers to sprint.yaml dispatch.pipeline.
     pipeline: bool | None = None
+    # True keeps the old behaviour: stop the run at the first failed ticket (#2912).
+    stop_on_failure: bool = False
     baseline_note: str | None = None
     # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
     # session; absent -> "api" (#2495).
@@ -368,6 +370,7 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Reques
         sprint_branch=sprint_branch,
         started_by=_started_by(request, body.started_by),
         pipeline=body.pipeline,
+        stop_on_failure=body.stop_on_failure,
         **kwargs,
     )
     return run.to_dict()

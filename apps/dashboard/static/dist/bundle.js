@@ -2142,6 +2142,9 @@ Replace the existing draft (${data.existing_label})?`
   globalThis._histLedgerData = _histLedgerData;
   var _HIST_PAGE_SIZE = 20;
   var _histTotal = 0;
+  var _histNextCursor = null;
+  var _histHasCursor = false;
+  var _histCounts = null;
   var _histLoadingMore = false;
   var _histLoadMoreFailed = false;
   var _histExpanded = /* @__PURE__ */ new Set();
@@ -2159,6 +2162,9 @@ Replace the existing draft (${data.existing_label})?`
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
     _histTotal = 0;
+    _histNextCursor = null;
+    _histHasCursor = false;
+    _histCounts = null;
     _histServerAttention = null;
     _histLoadingMore = false;
     _histLoadMoreFailed = false;
@@ -3809,6 +3815,8 @@ Replace the existing draft (${data.existing_label})?`
     );
   }
   function _histChipCount(sprints, key) {
+    if (_histCounts && Number.isFinite(_histCounts[key]))
+      return _histCounts[key];
     if (key === "all")
       return Math.max(_histTotal, sprints.length);
     return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
@@ -4034,10 +4042,19 @@ Replace the existing draft (${data.existing_label})?`
         const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
         const activeParam = _histShowClosed ? "" : "&active_only=1";
         const historyUrl = "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=0" + activeParam + "&project=" + encodeURIComponent(repo || "");
-        const [sresp, resp] = await Promise.all([
+        const countsUrl = "/api/sprints/history/counts?project=" + encodeURIComponent(repo || "");
+        const [sresp, resp, cresp] = await Promise.all([
           fetch(settingsUrl).catch(() => null),
-          fetch(historyUrl)
+          fetch(historyUrl),
+          fetch(countsUrl).catch(() => null)
         ]);
+        if (cresp && cresp.ok) {
+          try {
+            _histCounts = await cresp.json();
+          } catch (_) {
+            _histCounts = null;
+          }
+        }
         if (sresp && sresp.ok) {
           try {
             const settings = await sresp.json();
@@ -4062,6 +4079,14 @@ Replace the existing draft (${data.existing_label})?`
         globalThis._histLedgerData = sprints;
         _histTotal = Number.isFinite(data.history_total) ? data.history_total : Number.isFinite(data.total) ? data.total : sprints.length;
         _histServerAttention = Number.isFinite(data.needs_attention_count) ? data.needs_attention_count : null;
+        if (_histCounts) {
+          if (Number.isFinite(_histCounts.all))
+            _histTotal = _histCounts.all;
+          if (Number.isFinite(_histCounts.needs_attention))
+            _histServerAttention = _histCounts.needs_attention;
+        }
+        _histHasCursor = "next_cursor" in data;
+        _histNextCursor = data.next_cursor || null;
         _histLoadMoreFailed = false;
         _histSeedRunStatsFromInline(sprints);
         _histLedgerCacheRepo = repo;
@@ -4097,7 +4122,7 @@ Replace the existing draft (${data.existing_label})?`
   }
   async function _histLoadMore() {
     const repo = _cachedFullRepo[_slug];
-    if (!repo || _histLoadingMore)
+    if (!repo || _histLoadingMore || _histHasCursor && !_histNextCursor)
       return;
     _histLoadingMore = true;
     _histLoadMoreFailed = false;
@@ -4105,7 +4130,7 @@ Replace the existing draft (${data.existing_label})?`
     try {
       const activeParam = _histShowClosed ? "" : "&active_only=1";
       const resp = await fetch(
-        "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=" + _histLedgerData.length + activeParam + "&project=" + encodeURIComponent(repo)
+        "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + (_histHasCursor ? "&cursor=" + encodeURIComponent(_histNextCursor || "") : "&offset=" + _histLedgerData.length) + activeParam + "&project=" + encodeURIComponent(repo)
       );
       if (!resp.ok)
         throw new Error("http " + resp.status);
@@ -4118,7 +4143,8 @@ Replace the existing draft (${data.existing_label})?`
         _histTotal = data.history_total;
       else if (Number.isFinite(data.total))
         _histTotal = data.total;
-      if (!page.length)
+      _histNextCursor = data.next_cursor || null;
+      if (!page.length || _histHasCursor && !_histNextCursor)
         _histTotal = _histLedgerData.length;
     } catch (_) {
       _histLoadMoreFailed = true;
@@ -4129,7 +4155,7 @@ Replace the existing draft (${data.existing_label})?`
   }
   function _histLoadMoreHtml() {
     const remaining = _histTotal - (_histLedgerData || []).length;
-    if (remaining <= 0 && !_histLoadMoreFailed)
+    if ((remaining <= 0 || _histHasCursor && !_histNextCursor) && !_histLoadMoreFailed)
       return "";
     const err = _histLoadMoreFailed ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>` : "";
     return `<div class="hist-load-more" data-ref="history.load-more">

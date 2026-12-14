@@ -801,6 +801,11 @@
     const skel = document.getElementById("proj-live-skel");
     if (skel)
       skel.hidden = st !== "pending";
+    const hint = document.getElementById("shell-stale-hint");
+    if (hint && st === "live")
+      hint.hidden = true;
+    else if (hint && st !== "live" && hint.textContent)
+      hint.hidden = false;
   }
   if (typeof document !== "undefined" && document.addEventListener) {
     document.addEventListener("commander:env", (e) => applyEnvChip(e.detail));
@@ -9236,6 +9241,14 @@ ${log || ""}`;
     setStaleHint: () => setStaleHint,
     staleHintText: () => staleHintText
   });
+
+  // apps/dashboard/static/src/shell/refresh-state.js
+  function headerFreshness(liveState2, staleText) {
+    const live = liveState2 === "live";
+    return { showLive: live, staleText: live ? "" : staleText || "" };
+  }
+
+  // apps/dashboard/static/src/shell/shell-cache.js
   var CACHE_KEYS = {
     sidebar: "commander.shell.sidebar",
     header: "commander.shell.header",
@@ -9292,14 +9305,19 @@ ${log || ""}`;
     const mins = Math.max(0, Math.round(((now == null ? Date.now() : now) - ts) / 6e4));
     return mins < 1 ? "Showing last known data" : "Showing data from " + mins + " min ago";
   }
+  var _lastStaleText = "";
   function setStaleHint(text) {
     if (typeof document === "undefined")
       return;
+    _lastStaleText = text || "";
     const el = document.getElementById("shell-stale-hint");
     if (!el)
       return;
-    el.textContent = text || "";
-    el.hidden = !text;
+    const live = document.getElementById("proj-live");
+    const isLive = !!live && live.getAttribute("data-state") === "live";
+    const shown = headerFreshness(isLive ? "live" : "other", _lastStaleText).staleText;
+    el.textContent = shown;
+    el.hidden = !shown;
   }
   async function refreshShell({ fetchHome, slug, render, storage, now, onHealth }) {
     try {

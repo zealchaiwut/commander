@@ -29,7 +29,9 @@ test('test_shell_b5__tab_row_never_clips_more_menu_holds_rest', () => {
   assert.ok(moreAt > 0);
   const before = row.slice(0, moreAt), after = row.slice(moreAt);
   for (const t of ['stab-plan', 'stab-run', 'stab-history']) assert.ok(before.includes(`id="${t}"`), t);
-  for (const t of ['stab-tickets', 'stab-deploy', 'stab-settings']) assert.ok(after.includes(`id="${t}"`), t);
+  // #2908: the Issues tab is gone (now an Issues link by the repo name).
+  for (const t of ['stab-deploy', 'stab-settings']) assert.ok(after.includes(`id="${t}"`), t);
+  assert.ok(!html.includes('id="stab-tickets"'));
   // Wrap rule present so nothing clips at 800px.
   assert.match(html, /\.sub-tabs\s*\{[^}]*flex-wrap:\s*wrap/);
 });

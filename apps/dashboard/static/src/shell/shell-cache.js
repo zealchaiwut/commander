@@ -10,6 +10,7 @@ export const CACHE_KEYS = {
   header: "commander.shell.header",
   tabs: "commander.shell.tabs",
 };
+import { headerFreshness } from "./refresh-state.js";
 export const OFFLINE_THRESHOLD = 2;
 
 function _store(storage) {
@@ -67,12 +68,18 @@ export function staleHintText(ts, now) {
   return mins < 1 ? "Showing last known data" : "Showing data from " + mins + " min ago";
 }
 
+let _lastStaleText = "";
 export function setStaleHint(text) {
   if (typeof document === "undefined") return;
+  _lastStaleText = text || "";
   const el = document.getElementById("shell-stale-hint");
   if (!el) return;
-  el.textContent = text || "";
-  el.hidden = !text;
+  // #2908: never show the stale label while the Live chip is showing.
+  const live = document.getElementById("proj-live");
+  const isLive = !!live && live.getAttribute("data-state") === "live";
+  const shown = headerFreshness(isLive ? "live" : "other", _lastStaleText).staleText;
+  el.textContent = shown;
+  el.hidden = !shown;
 }
 
 /**

@@ -47,22 +47,32 @@ def agent_env() -> dict:
     return env
 
 
+_GH_CLI_TOKEN: "str | None" = None  # process-lifetime cache of `gh auth token`
+
+
 def resolve_gh_token() -> str:
-    """The GitHub token agents should use: GH_TOKEN, GITHUB_TOKEN, else `gh auth token`."""
+    """The GitHub token agents should use: GH_TOKEN, GITHUB_TOKEN, else `gh auth token`.
+
+    The CLI fallback has a 5s timeout, is cached for the life of the process
+    (including failure), and yields "" when it fails.
+    """
+    global _GH_CLI_TOKEN
     for key in ("GH_TOKEN", "GITHUB_TOKEN"):
         val = os.environ.get(key, "").strip()
         if val:
             return val
-    try:
-        import subprocess
+    if _GH_CLI_TOKEN is None:
+        _GH_CLI_TOKEN = ""
+        try:
+            import subprocess
 
-        res = subprocess.run(["gh", "auth", "token"], capture_output=True,
-                             text=True, timeout=10)
-        if res.returncode == 0:
-            return res.stdout.strip()
-    except Exception:  # noqa: BLE001
-        pass
-    return ""
+            res = subprocess.run(["gh", "auth", "token"], capture_output=True,
+                                 text=True, timeout=5)
+            if res.returncode == 0:
+                _GH_CLI_TOKEN = res.stdout.strip()
+        except Exception:  # noqa: BLE001
+            pass
+    return _GH_CLI_TOKEN
 
 
 def check_gh_token(repo: str, *, runner=None) -> tuple[bool, str]:

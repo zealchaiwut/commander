@@ -179,6 +179,77 @@ def run_path(run_id: str, repo_root: Path) -> Path:
     return runtime_dir(repo_root) / f"dispatch-{run_id}.json"
 
 
+def dispatch_log_path(run_id: str, issue: int, step: str, repo_root: Path) -> Path:
+    """Live agent output for one step: ``.commander/logs/dispatch/<run>/<issue>-<step>.log``."""
+    return repo_root / ".commander" / "logs" / "dispatch" / run_id / f"{int(issue)}-{step}.log"
+
+
+def render_stream_line(line: str) -> list[str]:
+    """Readable text lines for one stream-json event (non-JSON passes through)."""
+    line = (line or "").strip()
+    if not line:
+        return []
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return [line]
+    if not isinstance(ev, dict):
+        return [line]
+    out: list[str] = []
+    kind = ev.get("type")
+    msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+    content = msg.get("content")
+    if kind == "system":
+        out.append(f"[system] {ev.get('subtype', '')} model={ev.get('model', '')}".rstrip())
+    elif kind in ("assistant", "user") and isinstance(content, list):
+        for blk in content:
+            if not isinstance(blk, dict):
+                continue
+            bt = blk.get("type")
+            if bt == "text":
+                out.append(f"[{kind}] {blk.get('text', '')}")
+            elif bt == "tool_use":
+                out.append(f"[tool] {blk.get('name', '')} {json.dumps(blk.get('input', {}))[:300]}")
+            elif bt == "tool_result":
+                c = blk.get("content")
+                if isinstance(c, list):
+                    c = " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict))
+                out.append(f"[result] {str(c)[:300]}")
+    elif kind == "result":
+        out.append(f"[done] {ev.get('subtype', '')} is_error={bool(ev.get('is_error'))}")
+    else:
+        out.append(f"[{kind}]")
+    return [ln for o in out for ln in str(o).splitlines() or [""]]
+
+
+def tail_dispatch_log(run_id: str, issue: int, step: str, repo_root: Path,
+                      tail: int = 200) -> Optional[list[str]]:
+    """Last ``tail`` readable lines of a step log, or None when no log exists."""
+    path = dispatch_log_path(run_id, issue, step, repo_root)
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    lines: list[str] = []
+    for ln in raw.splitlines():
+        lines.extend(render_stream_line(ln))
+    return lines[-max(1, int(tail)):]
+
+
+def _result_line(stream: str) -> str:
+    """The stream's final ``type: result`` event, the envelope judge_agent_result reads."""
+    for ln in reversed((stream or "").splitlines()):
+        ln = ln.strip()
+        if ln.startswith("{") and ln.endswith("}"):
+            try:
+                ev = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "result":
+                return ln
+    return ""
+
+
 def stop_flag_path(run_id: str, repo_root: Path) -> Path:
     return runtime_dir(repo_root) / f"dispatch-{run_id}.stop"
 
@@ -1139,6 +1210,18 @@ def _spawn_agent(
 
     run_id = getattr(_CURRENT, "run_id", None)
     repo_root = getattr(_CURRENT, "repo_root", None)
+    # Stream the agent's stdout straight into the step log so the Run tab can
+    # tail it live; the result is read back from the file afterwards.
+    log_file = None
+    log_start = 0
+    if run_id and repo_root is not None:
+        try:
+            lp = dispatch_log_path(run_id, issue, step, repo_root)
+            lp.parent.mkdir(parents=True, exist_ok=True)
+            log_file = open(lp, "a", encoding="utf-8")
+            log_start = log_file.tell()
+        except OSError:
+            log_file = None
     try:
         # Own session/process group so Stop can signal the whole agent tree.
         proc = subprocess.Popen(
@@ -1146,12 +1229,16 @@ def _spawn_agent(
                 claude_bin(), "-p", prompt,
                 "--dangerously-skip-permissions",
                 "--model", model,
-                "--output-format", "json",
+                "--output-format", "stream-json", "--verbose",
             ],
-            cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            cwd=str(cwd), env=env,
+            stdout=log_file if log_file is not None else subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True, start_new_session=True,
         )
     except FileNotFoundError:
+        if log_file is not None:
+            log_file.close()
         return False, f"{claude_bin()} CLI not found on PATH"
 
     pipelined = bool(getattr(_CURRENT, "pipelined", False))
@@ -1171,6 +1258,14 @@ def _spawn_agent(
     try:
         verdict, stdout, stderr = _watch_agent(
             proc, timeout=timeout, run_id=run_id, repo_root=repo_root, step=step)
+        if log_file is not None:
+            log_file.close()
+            try:
+                with open(log_file.name, "r", encoding="utf-8", errors="replace") as fh:
+                    fh.seek(log_start)
+                    stdout = fh.read()
+            except OSError:
+                stdout = ""
         if verdict == "timeout":
             return False, f"{step} agent exceeded {timeout}s"
         if verdict in (_stall.STALLED, _stall.CRASHED):
@@ -1190,7 +1285,9 @@ def _spawn_agent(
 
     if run_id and repo_root is not None and stop_requested(run_id, repo_root):
         return False, f"{step} agent stopped by operator request"
-    proc_returncode, proc_stdout, proc_stderr = proc.returncode, stdout or "", stderr or ""
+    # Judge only the final result event, as with `--output-format json`: tool
+    # output elsewhere in the stream must not trip the failure markers.
+    proc_returncode, proc_stdout, proc_stderr = proc.returncode, _result_line(stdout), stderr or ""
     _usage = usage_from_envelope(proc_stdout)
     if _usage:
         report_usage(**_usage)

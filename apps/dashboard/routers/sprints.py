@@ -405,6 +405,20 @@ def get_dispatch_run_events(run_id: str):
     return {"run_id": run_id, "events": events}
 
 
+@router.get("/api/sprints/dispatch/{run_id}/log")
+def get_dispatch_step_log(run_id: str, issue: int, step: str, tail: int = 200):
+    """Last ``tail`` readable lines of a step's live agent output (#2909)."""
+    from fastapi.responses import PlainTextResponse
+    from services.sprint_manager.dispatch_runner import tail_dispatch_log
+
+    if not step.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="invalid step")
+    lines = tail_dispatch_log(run_id, issue, step, _commander_repo_root(), tail)
+    if lines is None:
+        raise HTTPException(status_code=404, detail="no log for that step")
+    return PlainTextResponse("\n".join(lines) + ("\n" if lines else ""))
+
+
 @router.get("/api/run/idle", dependencies=[Depends(_require_local_only)])
 def get_run_idle(project: str):
     """Last run's result + next ready sprint for the idle Run tab (#2502). No GitHub calls."""

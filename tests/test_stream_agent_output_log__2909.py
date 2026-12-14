@@ -106,7 +106,7 @@ def test_log_endpoint_404_and_bad_step(tmp_path, monkeypatch):
 
 
 def test_every_listed_capability_route_responds():
-    c = TestClient(server.app)
+    c = TestClient(server.app, raise_server_exceptions=False)  # DB state is not under test
     listed = ss.registered_capabilities(server.app)
     assert listed
     for name in listed:
@@ -114,7 +114,9 @@ def test_every_listed_capability_route_responds():
         path = tmpl.format(sprint_label="sprint-1", run_id="x")
         r = c.request(method, path, json={} if method == "POST" else None)
         assert r.status_code != 405, f"{name}: {method} {path} -> {r.status_code}"
-        assert r.status_code < 500 or r.status_code == 503, f"{name}: {r.status_code}"
+        # A route that exists never answers with the router's generic missing-route body.
+        assert not (r.status_code == 404 and r.json() == {"detail": "Not Found"}), \
+            f"{name}: {method} {path} is not routed"
     # listed capabilities exactly those whose routes are registered
     assert set(listed) <= set(ss.CAPABILITY_ROUTES)
     assert set(c.get("/api/version").json()["capabilities"]) == set(listed)

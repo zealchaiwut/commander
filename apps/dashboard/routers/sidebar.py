@@ -23,7 +23,7 @@ import github_client  # noqa: E402
 import projects as projects_module  # noqa: E402
 from home_service import _project_identity  # noqa: E402
 
-from routers.mirror_staleness import add_stale  # noqa: E402
+from routers.mirror_staleness import add_stale, last_synced_at  # noqa: E402
 from routers import counts_service  # noqa: E402
 
 router = APIRouter(tags=["sidebar"])
@@ -107,6 +107,7 @@ def get_sidebar():
             "color": ident["color"], "sprint_running": None,
             "status": "idle", "uat_sprint": None,
             "needs_attention_count": counts["by_repo"].get(repo, 0),
+            "last_synced_at": last_synced_at(repo),
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
         if r0:

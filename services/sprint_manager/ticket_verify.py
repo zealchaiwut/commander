@@ -123,6 +123,7 @@ def verify_step(
     report: str,
     fetch_labels: Callable[[int, Optional[str]], list[str]],
     fetch_open_pr: Optional[Callable[[int, Optional[str]], Any]] = None,
+    apply_label: Optional[Callable[[int, str, Optional[str]], None]] = None,
 ) -> tuple[bool, str]:
     """Return (ok, reason) for a step whose agent reported success.
 
@@ -145,6 +146,22 @@ def verify_step(
         return False, why
 
     advanced, why = ticket_advanced(labels, step)
+    if not advanced and apply_label is not None and step in ("coder", "tester"):
+        # The agent reported success but could not write the label (#2913).
+        # Commander applies it; a tester with an unmerged PR is not a success.
+        blocked = False
+        if step == "tester" and fetch_open_pr is not None:
+            try:
+                blocked = bool(fetch_open_pr(issue, repo))
+            except Exception:
+                blocked = False
+        if not blocked:
+            try:
+                apply_label(issue, step, repo)
+                labels = fetch_labels(issue, repo)
+                advanced, why = ticket_advanced(labels, step)
+            except Exception as exc:
+                return False, f"{why}; Commander could not apply the label: {exc}"
     if not advanced:
         return False, why
 

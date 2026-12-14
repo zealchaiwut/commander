@@ -343,6 +343,13 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Reques
     if existing is not None:
         return existing
 
+    if repo:
+        from services.sprint_manager.agent_cli import check_gh_token
+
+        token_ok, token_msg = check_gh_token(repo)
+        if not token_ok:
+            raise HTTPException(status_code=400, detail=token_msg)
+
     tickets = _resolve_dispatch_tickets(sprint_label, body, repo=repo)
 
     # Sprint-branch model: create sprint/sprint-N from develop before

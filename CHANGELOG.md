@@ -1,5 +1,11 @@
 # Changelog
 
+## Sprint 1041
+
+**Agent GitHub writes (#2913):** spawned agents now always receive a `GH_TOKEN`. `agent_cli.resolve_gh_token()` uses `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token` (5s timeout, cached for the process lifetime), because launchd-spawned children cannot reach the macOS Keychain and `gh issue edit` failed silently. `POST /api/sprints/{label}/dispatch` runs `check_gh_token(repo)` first and returns 400 with a clear message when the token is missing or lacks issue-edit scope. When a coder or tester step reports success but the SIT/UAT label is missing, `ticket_verify.verify_step` has Commander apply it through the state machine (a tester with an unmerged open PR is still a failure). `tests/test_agent_cli__claude_bin.py` was fixed for the new token handling.
+
+- [#2913](https://github.com/zealchaiwut/commander/issues/2913) GitHub writes inside agents: diagnose and fix — 2026-12-14
+
 ## Sprint 1040
 
 **Project board (#2881):** new `POST /api/mirror/resync` runs one mirror sync for a project on demand (reusing the existing mirror sync, 10s per-project rate limit, 429 with `Retry-After`). `last_synced_at` is added to `/api/home` and `/api/sidebar`. The project header gains a Resync from GitHub button and a Last synced line that ticks every 30s; the board reloads in place. Bundle rebuilt.

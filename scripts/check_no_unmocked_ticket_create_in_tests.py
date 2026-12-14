@@ -12,8 +12,10 @@ Exit: 0 clean, 1 violations.
 """
 from __future__ import annotations
 
+import io
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -41,6 +43,15 @@ def _allowlist() -> tuple[set[str], int | None]:
     return names, int(m.group(1)) if m else None
 
 
+def _code_only(text: str) -> str:
+    """Source with string literals blanked, so fixture text is not read as a live client."""
+    try:
+        toks = tokenize.generate_tokens(io.StringIO(text).readline)
+        return "".join(t.string for t in toks if t.type not in (tokenize.STRING, tokenize.COMMENT))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return text
+
+
 def violates(path: Path) -> bool:
     text = path.read_text(encoding="utf-8", errors="replace")
     if not _CREATES.search(text):
@@ -50,7 +61,7 @@ def violates(path: Path) -> bool:
         return False
     # A live client against a running server can never be guarded in-process,
     # so a stray patch() elsewhere in the file does not excuse it.
-    if _LIVE_CLIENT.search(text):
+    if _LIVE_CLIENT.search(_code_only(text)):
         return True
     return not _DOUBLE.search(text)
 

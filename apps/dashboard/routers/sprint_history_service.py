@@ -1524,21 +1524,13 @@ def _apply_live_running(records: list[dict], project: str | None) -> None:
             rec["lifecycle_state"] = "running"
 
 
-def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
-                       project: str | None = None, active_only: bool = False,
-                       include_deleted: bool = False) -> dict:
-    """Return paginated, enriched sprint-history rows. No GitHub calls (AC5).
+def _collect_records(sprints_dir, project, active_only, include_deleted):
+    """Shared feed assembly: sorted records (newest group first) + context.
 
-    ``project`` (owner/repo) scopes the ledger to one project — without it the
-    board showed every project's sprints plus project-less junk rows.
-
-    ``active_only`` returns the action inbox: ready_to_merge / needs_rework /
-    failed / partial_finished lineage groups (plus optional recent completed
-    tail when keep_completed > 0). Running, draft, and planned are excluded.
+    Used by both the paged history feed and the counts endpoint so the two can
+    never disagree about which sprints exist or how they are ordered.
     """
     search_dirs = _as_sprints_dirs(sprints_dir, project)
-    offset = max(0, int(offset))
-    limit = max(0, int(limit))
     db = _db()
 
     records: list[dict] = []
@@ -1618,8 +1610,51 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
     # sprints have none and sank below the page, hiding the newest sprints).
     records.sort(key=_label_rest_key)
     records.sort(key=_label_group_key, reverse=True)
+    return records, ran_by_label, search_dirs, db
+
+
+def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
+                       project: str | None = None, active_only: bool = False,
+                       include_deleted: bool = False, cursor: str | None = None) -> dict:
+    """Return paginated, enriched sprint-history rows. No GitHub calls (AC5).
+
+    ``project`` (owner/repo) scopes the ledger to one project — without it the
+    board showed every project's sprints plus project-less junk rows.
+
+    ``active_only`` returns the action inbox: ready_to_merge / needs_rework /
+    failed / partial_finished lineage groups (plus optional recent completed
+    tail when keep_completed > 0). Running, draft, and planned are excluded.
+    """
+    offset = max(0, int(offset))
+    limit = max(0, int(limit))
+    records, ran_by_label, search_dirs, db = _collect_records(
+        sprints_dir, project, active_only, include_deleted)
     total = len(records)
-    window = records[offset:offset + limit] if limit else records[offset:]
+    next_cursor = None
+    if cursor is not None or (offset == 0 and limit):
+        # Cursor paging: whole lineage groups (parent + rerun children share a
+        # group number) so a family never straddles a page boundary. The cursor
+        # is the group number of the last group returned; the next page holds
+        # strictly lower group numbers, so pages never overlap or skip.
+        try:
+            bound = int(cursor) if cursor is not None else None
+        except (TypeError, ValueError):
+            bound = None
+        pool = [r for r in records if bound is None or _label_group_key(r) < bound]
+        window, last_key = [], None
+        for r in pool:
+            k = _label_group_key(r)
+            if limit and len(window) >= limit and k != last_key:
+                break
+            window.append(r)
+            last_key = k
+        if len(window) < len(pool):
+            next_cursor = str(last_key)
+        offset = total - len(pool)
+    else:
+        window = records[offset:offset + limit] if limit else records[offset:]
+        if limit and offset + limit < total:
+            next_cursor = str(_label_group_key(window[-1])) if window else None
 
     # Titles for synthesized (agent_runs) issue rows come from the local issues
     # mirror — one query, no GitHub call — so completed sprints still show text.
@@ -1653,7 +1688,37 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
         r.pop("_source", None)
         r.pop("ended_at", None)
 
-    return {"sprints": window, "offset": offset, "limit": limit, "total": total}
+    return {"sprints": window, "offset": offset, "limit": limit, "total": total,
+            "next_cursor": next_cursor}
+
+
+def get_history_counts(project: str | None = None, sprints_dir: Path | None = None,
+                       include_deleted: bool = False) -> dict:
+    """Counts for the History tab badge, All chip and per-filter chips.
+
+    Derived from the same record set and ``display_state`` rule as the paged
+    feed, so the counts always equal the sum over all pages. No run-stats and no
+    GitHub calls; skips the per-row run-stats pass that dominates page cost.
+    """
+    records, ran_by_label, search_dirs, _db_mod = _collect_records(
+        sprints_dir, project, False, include_deleted)
+    _finalize_issues(records, search_dirs, ran_by_label=ran_by_label)
+    _apply_display_state(records, records, ran_by_label)
+    by_state: dict[str, int] = {}
+    for r in records:
+        ds = r.get("display_state") or "running"
+        by_state[ds] = by_state.get(ds, 0) + 1
+    return {
+        "all": len(records),
+        "failed": by_state.get("failed", 0),
+        "partial": by_state.get("partial", 0),
+        "ready": by_state.get("ready_to_merge", 0),
+        "uat": by_state.get("needs_signoff", 0),
+        "signoff": by_state.get("needs_signoff", 0),
+        "done": by_state.get("completed", 0),
+        "running": by_state.get("running", 0),
+        "by_state": by_state,
+    }
 
 
 def record_deleted_sprint(

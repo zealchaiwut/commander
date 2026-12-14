@@ -47,9 +47,9 @@ a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
 <div style="display:flex;flex-wrap:wrap;align-items:stretch;flex:1">
 <main style="flex:999 1 520px;min-width:0;padding:20px 24px 40px 32px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box">
 <div data-ref="history.filters" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-<button class="btn sm" type="button" style="background:#18181B;color:#fff;border-color:#18181B">All 18</button><button class="btn sm" type="button">Failed tickets 2</button><button class="btn sm" type="button">Partial 2</button><button class="btn sm" type="button">Ready to merge 1</button><button class="btn sm" type="button">Waiting UAT 1</button><button class="btn sm" type="button">Done 13</button>
+<span style="display:inline-flex;padding:2px;background:#F4F4F5;border:1px solid #E4E4E7;border-radius:8px"><button type="button" style="border:0;border-radius:6px;padding:4px 10px;font:12px Inter,sans-serif;background:#fff;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)">All <span style="color:#71717A;font-weight:400">18</span></button><button type="button" style="border:0;border-radius:6px;padding:4px 10px;font:12px Inter,sans-serif;background:none">Failed tickets <span style="color:#71717A;font-weight:400">2</span></button><button type="button" style="border:0;border-radius:6px;padding:4px 10px;font:12px Inter,sans-serif;background:none">Partial <span style="color:#71717A;font-weight:400">2</span></button><button type="button" style="border:0;border-radius:6px;padding:4px 10px;font:12px Inter,sans-serif;background:none">Ready to merge <span style="color:#71717A;font-weight:400">1</span></button><button type="button" style="border:0;border-radius:6px;padding:4px 10px;font:12px Inter,sans-serif;background:none">Waiting UAT <span style="color:#71717A;font-weight:400">1</span></button><button type="button" style="border:0;border-radius:6px;padding:4px 10px;font:12px Inter,sans-serif;background:none">Done <span style="color:#71717A;font-weight:400">13</span></button></span>
 <label style="margin-left:auto"><span style="position:absolute;left:-9999px">Search sprints and tickets</span><input type="search" placeholder="Search sprint or #ticket…" style="height:28px;width:200px;border:1px solid #D4D4D8;border-radius:6px;padding:0 10px;font:12px Inter,sans-serif"></label>
-<button class="btn sm" type="button" aria-label="History actions">⋯</button>
+<button class="btn sm" type="button" aria-label="History actions" title="Menu: ⚠ 3 to tidy · Sign off all ready · Refresh all · Export CSV">⋯</button>
 </div>
 
 <section class="card" data-ref="history.sprint-card">
@@ -60,11 +60,12 @@ a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
 </section>
 
 <section class="card">
-<div class="hd"><span class="chip" style="background:#DCFCE7;color:#166534">Ready to merge</span><b>Sprint 1026</b><span style="color:#71717A">1/1 done · 30m 4s</span><a href="#" class="mono" style="font-size:12px">PR #2306</a><span class="chip" data-ref="history.tidy-chip" style="background:#FEF3C7;color:#92400E;margin-left:auto">⚠ 1 to tidy</span><button class="btn sm" type="button">Logs</button><button class="btn sm pri" type="button">Finish → develop</button></div>
+<div class="hd"><span class="chip" style="background:#DCFCE7;color:#166534">Ready to merge</span><b>Sprint 1026</b><span style="color:#71717A">1/1 done · 30m 4s</span><a href="#" class="mono" style="font-size:12px;margin-left:auto">PR #2306</a><button class="btn sm" type="button">Logs</button><button class="btn sm pri" type="button">Finish → develop</button></div>
 </section>
 
 <section class="card">
-<div class="hd"><span class="chip" style="background:#FEF3C7;color:#92400E">Partial</span><b>Sprint 1024</b><span style="color:#71717A">1/6 done · 52m 42s · 5 moved to retries</span><span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:auto">⚠ 2 to tidy</span><button class="btn sm" type="button">Logs</button></div>
+<div class="hd"><span class="chip" style="background:#FEF3C7;color:#92400E">Partial</span><b>Sprint 1024</b><span style="color:#71717A">1/6 done · 52m 42s · 5 moved to retries</span><button class="btn sm" type="button">Logs</button></div>
+<p data-ref="history.failed-ticket" style="margin:0 16px 8px 32px;font-size:12px;color:#71717A">5 not done: #2290 → Sprint 1024.1, #2291 → Sprint 1024.1, #2292 → Sprint 1024.1, #2293 → Sprint 1024.1, #2294 → Sprint 1024.1</p>
 <div style="margin:0 16px 12px 32px;border-left:2px solid #E4E4E7;padding-left:12px;display:flex;flex-direction:column">
 <div style="display:flex;align-items:center;gap:10px;padding:6px 0"><span style="color:#71717A">↳</span><span class="chip" style="background:#DBEAFE;color:#1E40AF">Waiting UAT</span><b>Sprint 1024.1</b><span style="color:#71717A">5/5 done · 1h 12m · PR #2299</span><button class="btn sm pri" type="button" style="margin-left:auto">Sign off UAT</button></div>
 <div style="display:flex;align-items:center;gap:10px;padding:6px 0"><span style="color:#71717A">↳</span><span class="chip" style="background:#DCFCE7;color:#166534">Done</span><b>Sprint 1024.2</b><span style="color:#71717A">1/1 done · 18m</span></div>

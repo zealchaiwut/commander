@@ -484,20 +484,26 @@ function _histFdAttrs(num, s, title, reason) {
   return `data-fd-issue="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title || ""))}" data-fd-reason="${escHtml(String(reason || ""))}"`;
 }
 
-// Inline failed-ticket list shown on the card itself (issue #2504). Empty
-// string — no placeholder — when the sprint has no failed tickets.
+// One muted line for a sprint's not-done tickets (issue #2907), e.g.
+// "2 not done: #1708 Title → backlog, #1710 Title → sprint-131". Never bare red
+// ids. Destination comes from the ticket (moved_to / destination), else backlog.
+// Empty string — no placeholder — when the sprint has no failed tickets.
 export function _histFailedInlineHtml(s) {
   const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
   if (!failed.length) return "";
-  const rows = failed
+  const items = failed
     .map((ft) => {
       const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
       const title = _histFailedIssueMeta(ft, s).title;
-      const fd = ft.ticket_id != null && _histRepo(s) ? " " + _histFdAttrs(ft.ticket_id, s, title, ft.failure_reason) + ' role="button" tabindex="0"' : "";
-      return `<li class="hist-failed-ticket" data-ref="history.failed-ticket"${fd}><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span></li>`;
+      const dest = ft.moved_to || ft.destination || "backlog";
+      const fd =
+        ft.ticket_id != null && _histRepo(s)
+          ? " " + _histFdAttrs(ft.ticket_id, s, title, ft.failure_reason) + ' role="button" tabindex="0"'
+          : "";
+      return `<span class="hist-failed-ticket" data-ref="history.failed-ticket"${fd}><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span> → ${escHtml(String(dest))}</span>`;
     })
-    .join("");
-  return `<ul class="hist-failed-inline">${rows}</ul>`;
+    .join(", ");
+  return `<p class="hist-failed-inline hist-notdone">${failed.length} not done: ${items}</p>`;
 }
 
 function _histPartialChildrenHtml(s) {
@@ -1616,21 +1622,10 @@ function _histChildCardHtml(s, group, opts) {
   if (displayState === "ready_to_merge") cls.push("ready");
   if (displayState === "completed") cls.push("settled");
   if (expanded) cls.push("expanded");
-  const display = sprintLabelDisplay(s.label);
   const fromLine =
     !isLineageParent && _histIsChild(s.label)
       ? _histParentFromLabel(s.label)
       : "";
-  const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
-  const secondaryLinks = _histSecondaryLinksHtml(s);
-  const primaryBtn = _histPrimaryBtnHtml(s);
-  const menu = _histMenuHtml(
-    s,
-    opts.bulkCompleteBtn,
-    _histRecoveryBtnHtml(s, { menu: true }),
-    _histDeleteBtnHtml(s, { menu: true }),
-  );
-  const headRight = `<span class="hist-child-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
 
   if (expanded && !(s.label in _histRunStats)) _histLoadRunStats(s.label);
 
@@ -1644,20 +1639,7 @@ function _histChildCardHtml(s, group, opts) {
 
   return (
     `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
-    <div class="hist-child-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
-         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
-      <div class="hist-child-head-left">
-        <i class="ti ${chev} hist-chev"></i>
-        <span class="hist-child-title">${escHtml(display)}` +
-    (fromLine
-      ? ` <span class="hist-child-from">${escHtml(fromLine)}</span>`
-      : "") +
-    `</span>
-        ${_histStateChip(s.lifecycle_state, s)}
-        ${_histHeadStatsHtml(s, group)}
-      </div>
-      ${headRight}
-    </div>
+    ${_histRowHtml(s, group, { bulkCompleteBtn: opts.bulkCompleteBtn, child: true, fromLine })}
     ${_histFailedInlineHtml(s)}
     ${body}
     ${opts.nestedHtml || ""}
@@ -1929,8 +1911,8 @@ function _histPrimaryBtnHtml(s) {
 }
 
 function _histMenuHtml(s, bulkBtn, recoveryBtn, deleteBtn) {
-  const items = [recoveryBtn, bulkBtn || "", deleteBtn].join("");
-  if (!items.trim()) return "";
+  const logs = `<a class="hist-menu-item" href="${escHtml(_histLogsUrl(s))}" onclick="event.stopPropagation()"><i class="ti ti-list-details"></i> Logs</a>`;
+  const items = [logs, recoveryBtn, bulkBtn || "", deleteBtn].join("");
   return `<details class="hist-menu" data-ref="history.card-menu" onclick="event.stopPropagation()">
     <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
     <div class="hist-menu-pop">${items}</div>
@@ -1962,6 +1944,49 @@ function _histActionErrHtml(s) {
   return m ? `<div class="hist-act-err" role="alert">${escHtml(m)}</div>` : "";
 }
 
+// ── One row design for every sprint (issue #2907) ───────────────────────────
+// Status chip, Sprint N, done/total, agent time, PR + summary links, ⋯ menu.
+// Merged, completed, partial and failed sprints all use this, at one height
+// (the .hist-row class); only the chip and numbers differ.
+function _histRowPrSumHtml(s) {
+  let html = "";
+  const pr = _histPrUrl(s);
+  if (pr) {
+    html += `<a class="hist-row-link" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open sprint PR">PR${s.pr_number ? " #" + s.pr_number : ""}</a>`;
+  }
+  const sum = _histSummaryUrl(s);
+  if (sum) {
+    html += `<a class="hist-row-link" href="${escHtml(sum)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open sprint summary">${s.summary_issue_num ? "#" + s.summary_issue_num : "Summary"}</a>`;
+  }
+  return html;
+}
+
+export function _histRowHtml(s, group, o) {
+  o = o || {};
+  const lbl = escHtml(s.label || "");
+  const expanded = _histExpanded.has(s.label);
+  const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
+  const display =
+    typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "";
+  const menu = _histMenuHtml(
+    s,
+    o.bulkCompleteBtn,
+    _histRecoveryBtnHtml(s, { menu: true }),
+    _histDeleteBtnHtml(s, { menu: true }),
+  );
+  const from = o.fromLine
+    ? ` <span class="hist-child-from">${escHtml(o.fromLine)}</span>`
+    : "";
+  return `<div class="hist-row${o.child ? " hist-row--child" : ""}" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+       onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
+    <i class="ti ${chev} hist-chev"></i>
+    ${_histStateChip(s.lifecycle_state, s)}
+    <span class="hist-row-title">${escHtml(display)}${from}</span>
+    ${_histHeadStatsHtml(s, group)}
+    <span class="hist-row-right">${_histRowPrSumHtml(s)}${_histPrimaryBtnHtml(s)}${menu}</span>
+  </div>`;
+}
+
 // ── Redesigned card builder (issue #1041) ───────────────────────────────────
 // Section order: Header → Loose-end band → What-list → Stats / timeline
 // AC1 / AC13 / AC14
@@ -1980,25 +2005,7 @@ function _histCardHtml(s, opts) {
   if (dstate === "ready_to_merge") cls.push("ready");
   if (s.display_state) cls.push("ds-" + s.display_state);
 
-  const display =
-    typeof sprintLabelDisplay === "function"
-      ? sprintLabelDisplay(s.label)
-      : s.label || "";
-  const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
   const lbl = escHtml(s.label || "");
-
-  // Compact header stats: progress · duration · loose ends (mock)
-  const headStatsHtml = _histHeadStatsHtml(s);
-
-  const secondaryLinks = _histSecondaryLinksHtml(s);
-  const primaryBtn = _histPrimaryBtnHtml(s);
-  const menu = _histMenuHtml(
-    s,
-    opts.bulkCompleteBtn,
-    _histRecoveryBtnHtml(s, { menu: true }),
-    _histDeleteBtnHtml(s, { menu: true }),
-  );
-  const headRight = `<span class="hist-card-head-right">${secondaryLinks}${primaryBtn}${menu}</span>`;
 
   if (expanded && !(s.label in _histRunStats)) _histLoadRunStats(s.label);
 
@@ -2012,18 +2019,8 @@ function _histCardHtml(s, opts) {
     </div>`
     : "";
 
-  return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
-    <div class="hist-card-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
-         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
-      <div class="hist-card-head-left">
-        <i class="ti ${chev} hist-chev"></i>
-        ${child ? '<span class="hist-child-arrow">↳</span>' : ""}
-        <span class="hist-card-title">${escHtml(display)}</span>
-        ${_histStateChip(s.lifecycle_state, s)}
-        ${headStatsHtml}
-      </div>
-      ${headRight}
-    </div>
+  return `<div class="${cls.join(" ")}"${opts.dataKind && !expanded ? ` data-kind="${opts.dataKind}"` : ""} data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
+    ${_histRowHtml(s, null, { bulkCompleteBtn: opts.bulkCompleteBtn, child })}
     ${_histActionErrHtml(s)}
     ${_histFailedInlineHtml(s)}
     ${body}
@@ -2368,12 +2365,13 @@ export function _histToggleFold(id) {
 // Toolbar note above the ledger explaining the fold behaviour (mock v5 AC10).
 // Compact overflow menu (#2837): bulk sign-off, refresh, CSV and the agent colour
 // legend live behind one button so the first sprint card starts near the top.
-function _histToolbarHtml(legendHtml) {
+function _histToolbarHtml(legendHtml, tidyHtml) {
   const item = (icon, label, onclick, extra) =>
     `<button type="button" class="hist-menu-item" ${extra || ""} onclick="${onclick}"><i class="ti ${icon}"></i> ${label}</button>`;
   return `<div class="hist-toolbar"><details class="hist-menu hist-toolbar-menu" data-ref="history.toolbar-menu">
     <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
     <div class="hist-menu-pop">
+      ${tidyHtml || ""}
       ${item("ti-circle-check", "Sign off all ready", "_histBulkSignOff()", 'id="hist-bulk-signoff-btn"')}
       ${item("ti-refresh", "Refresh all", "_histForceRefresh()", 'id="hist-refresh-btn"')}
       ${item("ti-download", "Export CSV", "_histCsvExport()")}
@@ -2595,9 +2593,10 @@ function _histChipCount(sprints, key) {
 function _histRenderFilters(sprints) {
   const box = document.getElementById("hist-status-chips");
   if (!box) return;
+  box.setAttribute && box.setAttribute("role", "group");
   box.innerHTML = _HIST_STATUS_CHIPS.map(([key, label]) => {
     const on = key === _histStatusFilter;
-    return `<button type="button" class="btn-ghost hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} ${_histChipCount(sprints, key)}</button>`;
+    return `<button type="button" class="hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} <span class="hist-chip-count">${_histChipCount(sprints, key)}</span></button>`;
   }).join("");
 }
 
@@ -2616,31 +2615,37 @@ export function _histToggleTidy() {
   _histRenderLedger(_histLedgerData);
 }
 
-/** Single tidy chip: combined loose-end + stale-label count; hidden at 0. */
-function _histTidyHtml(sprints) {
-  const items = sprints
+/** Sprints with loose ends: [{s, n}] and their total. */
+function _histTidyItems(sprints) {
+  const items = (sprints || [])
     .filter((s) => s.display_state !== "deleted")
     .map((s) => ({ s, n: _histLooseEndCount(s) }))
     .filter((x) => x.n > 0);
-  const total = items.reduce((a, x) => a + x.n, 0);
+  return { items, total: items.reduce((a, x) => a + x.n, 0) };
+}
+
+/** "⚠ N to tidy" lives in the ⋯ toolbar menu (issue #2907); hidden at 0. */
+function _histTidyMenuHtml(sprints) {
+  const { items, total } = _histTidyItems(sprints);
   if (!total) return "";
-  const list = _histTidyOpen
-    ? `<ul class="hist-tidy-list">${items
-        .map(({ s, n }) => {
-          const lbl = escHtml(s.label || "");
-          const clear = (s.reconciliation?.checks || []).some(
-            (c) => !c.ok && c.name === "stale_labels",
-          )
-            ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>`
-            : "";
-          const clean = (_histStaleBySprint[s.label] || {}).count
-            ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>`
-            : "";
-          return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a>: ${n} to tidy${clear}${clean}</li>`;
-        })
-        .join("")}</ul>`
-    : "";
-  return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">⚠ ${total} to tidy</button>${list}</div>`;
+  const rows = items
+    .map(({ s, n }) => {
+      const lbl = escHtml(s.label || "");
+      const clear = (s.reconciliation?.checks || []).some(
+        (c) => !c.ok && c.name === "stale_labels",
+      )
+        ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>`
+        : "";
+      const clean = (_histStaleBySprint[s.label] || {}).count
+        ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>`
+        : "";
+      return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a>: ${n} to tidy${clear}${clean}</li>`;
+    })
+    .join("");
+  return `<div class="hist-tidy" data-ref="history.tidy-chip">
+    <button type="button" class="hist-menu-item hist-tidy-chip" aria-expanded="${_histTidyOpen}" onclick="event.stopPropagation();_histToggleTidy()">⚠ ${total} to tidy</button>
+    ${_histTidyOpen ? `<ul class="hist-tidy-list">${rows}</ul>` : ""}
+  </div>`;
 }
 
 // ── Needs you + collapsed done rows (issue #2837) ───────────────────────────
@@ -2724,34 +2729,7 @@ function _histNeedsYouHtml(groups) {
 }
 
 function _histDoneRowHtml(s) {
-  const lbl = escHtml(s.label || "");
-  if (_histExpanded.has(s.label)) return _histCardHtml(s);
-  const date = s.merged_at || s.completed_at || s.ended_at || "";
-  const parts = [
-    escHtml(
-      (_histDS(s) === "deleted" ? "deleted" : "merged") +
-        (date ? " " + String(date).slice(0, 10) : ""),
-    ),
-  ];
-  if (s.duration != null || s.estimate_accuracy != null) {
-    const dur = s.duration != null ? _histFmtSecs(s.duration) : "";
-    const acc =
-      s.estimate_accuracy != null && !isNaN(s.estimate_accuracy)
-        ? Number(s.estimate_accuracy).toFixed(2) + "× est"
-        : "";
-    parts.push(escHtml([dur, acc].filter(Boolean).join(" · ")));
-  }
-  const pr = _histPrUrl(s);
-  const prLink = pr
-    ? `<a class="hist-done-pr" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">PR #${s.pr_number}</a>`
-    : "";
-  return `<div class="hist-done-row" data-ref="history.sprint-card" data-kind="done-row" data-label="${lbl}" role="button" tabindex="0"
-    aria-expanded="false" onclick="_histToggleCard('${lbl}')"
-    onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_histToggleCard('${lbl}')}">
-    <i class="ti ti-chevron-right hist-chev"></i>
-    <span class="hist-done-title">${escHtml(typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "")}</span>
-    <span class="hist-done-meta">${parts.join(" · ")}</span>${prLink}
-  </div>`;
+  return _histCardHtml(s, { dataKind: "done-row" });
 }
 
 function _histDoneHtml(groups) {
@@ -2806,7 +2784,7 @@ export function _histRenderLedger(sprints) {
   );
   if (!groups.length) {
     el.innerHTML =
-      _histTidyHtml(sprints) +
+      _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) +
       `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
         <span>No sprints match the current filter.</span>
@@ -2816,8 +2794,7 @@ export function _histRenderLedger(sprints) {
   const bodyHtml =
     _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
   el.innerHTML =
-    _histTidyHtml(sprints) +
-    _histToolbarHtml(_histLegendHtml()) +
+    _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) +
     bodyHtml +
     _histLoadMoreHtml();
 }

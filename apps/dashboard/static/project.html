@@ -9790,6 +9790,25 @@
           .hist-done-meta { color: var(--text-muted); flex: 1; }
           .hist-show-older { background: none; border: 0; color: var(--blue); cursor: pointer; padding: 8px 10px; font-size: 12.5px; }
           .hist-act-err { color: var(--red); font-size: 12px; padding: 4px 10px; }
+          /* One row design for every sprint (#2907): fixed height, same parts. */
+          .hist-row { display: flex; align-items: center; gap: 10px; height: 44px; box-sizing: border-box; padding: 0 12px; cursor: pointer; user-select: none; font-size: 13px; min-width: 0; }
+          .hist-row:hover { background: var(--surface-hover); }
+          .hist-row-title { font-weight: 600; white-space: nowrap; }
+          .hist-row .hist-head-stats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+          .hist-row-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+          .hist-row-link { font-size: 12px; color: var(--blue); text-decoration: none; }
+          .hist-row-link:hover { text-decoration: underline; }
+          .hist-row--child { padding-left: 12px; }
+          .hist-card, .hist-child-card { border-radius: 9px; }
+          .hist-notdone { margin: 0; padding: 0 12px 8px 36px; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
+          .hist-notdone .fail-id { font-weight: 600; margin: 0; }
+          .hist-status-chips { display: inline-flex; flex-wrap: nowrap; gap: 0; padding: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+          .hist-status-chip { border: 0; background: none; border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; color: var(--text); }
+          .hist-status-chip.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); border: 0; }
+          .hist-chip-count { color: var(--text-muted); font-weight: 400; margin-left: 2px; }
+          .hist-needs, .hist-done { padding: 0; }
+          .hist-tidy-chip { background: none; color: var(--amber, #92400E); border-radius: 0; padding: 6px 8px; cursor: default; }
+          .hist-tidy-list { list-style: none; margin: 0 0 4px; padding: 0 8px 4px; font-size: 12px; }
         </style>
         <style>
           .hist-csv-toolbar { display: flex; gap: 8px; justify-content: flex-end; margin: 0 0 8px; }

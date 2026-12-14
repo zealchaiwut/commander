@@ -61,7 +61,7 @@ test('AC2b: merge drops duplicates', () => {
 test('AC3: All chip shows API total', async () => {
   setup(page);
   await _histLoadLedger('owner/test', { force: true });
-  assert.match(chips.innerHTML, /data-status="all"[^>]*>All 155</);
+  assert.match(chips.innerHTML, /data-status="all"[^>]*>All\s*(?:<span[^>]*>)?155</);
 });
 
 test('AC4: failed request shows error row with Retry, no skeleton', async () => {

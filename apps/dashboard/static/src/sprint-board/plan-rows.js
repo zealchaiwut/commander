@@ -82,6 +82,15 @@ export function planSprintRowHtml(label, opts) {
     primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
       onclick="event.stopPropagation();smgmtRunSprint('${l}')">▶ Run</button>`;
   }
+  const runId = state === "running" && live && live.dispatch && live.dispatch.run_id;
+  const tickets = runId
+    ? `<div class="plan-row-tickets" data-ref="plan.running-tickets" data-run-id="${_esc(runId)}"></div>`
+    : "";
+  return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete)}${tickets}</div>`;
+}
+
+function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete) {
+  const l = _esc(label);
   return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
     ${chip}<b class="plan-row-name">${_esc(display)}</b>

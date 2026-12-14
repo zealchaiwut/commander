@@ -31,6 +31,7 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import tempfile  # noqa: E402
+import threading  # noqa: E402
 import time  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -1446,6 +1447,54 @@ def _enrich_deploy_git_facts(config: dict) -> None:
         list(pool.map(_one, local_envs))  # list() to propagate any worker exception
 
 
+_DRIFT_STALE_AFTER_S = 300.0   # older than this → response carries drift_stale=True
+_DRIFT_REFRESH_AFTER_S = 45.0  # older than this → schedule a background refresh
+_drift_cache: dict[str, dict] = {}  # "<working_dir>:<branch>" -> {"value", "at"}
+_drift_inflight: set[str] = set()
+_drift_lock = threading.Lock()
+
+
+def _drift_refresh_bg(key: str, working_dir: str, branch: str) -> None:
+    """Compute drift off the request path and store it with a timestamp."""
+    try:
+        value = _commits_behind(working_dir, branch)
+    except Exception:
+        value = None
+    with _drift_lock:
+        _drift_cache[key] = {"value": value, "at": time.time()}
+        _drift_inflight.discard(key)
+
+
+def _enrich_deploy_git_facts_cached(config: dict) -> None:
+    """Non-blocking variant for /api/deploy/overview.
+
+    Attaches ``commits_behind`` from the background-refreshed drift cache plus
+    ``drift_age_s`` (None when never computed) and ``drift_stale`` (older than
+    5 minutes or never computed). Never runs ``git fetch`` in the caller.
+    """
+    for _env, entry in (config or {}).items():
+        if not isinstance(entry, dict) or entry.get("host") != "local":
+            continue
+        working_dir = entry.get("working_dir") or ""
+        branch = entry.get("branch") or ""
+        entry["current_commit"] = _current_commit(working_dir)
+        entry["current_commit_msg"] = _current_commit_msg(working_dir)
+        key = f"{working_dir}:{branch}"
+        with _drift_lock:
+            hit = _drift_cache.get(key)
+            age = (time.time() - hit["at"]) if hit else None
+            start = (hit is None or age > _DRIFT_REFRESH_AFTER_S) and key not in _drift_inflight
+            if start:
+                _drift_inflight.add(key)
+        if start:
+            threading.Thread(
+                target=_drift_refresh_bg, args=(key, working_dir, branch), daemon=True
+            ).start()
+        entry["commits_behind"] = hit["value"] if hit else None
+        entry["drift_age_s"] = round(age, 1) if age is not None else None
+        entry["drift_stale"] = age is None or age > _DRIFT_STALE_AFTER_S
+
+
 def _enrich_deploy_prs(repo: str, config: dict) -> None:
     """Attach the deploy-relevant open PR (if any) to each local env entry.
 
@@ -1469,6 +1518,44 @@ def _enrich_deploy_prs(repo: str, config: dict) -> None:
             {"number": pr["number"], "title": pr["title"], "url": pr["url"]}
             if pr else None
         )
+
+
+_pr_cache: dict[str, dict] = {}  # "<repo>:<branch>" -> {"value", "at"}
+
+
+def _pr_refresh_bg(key: str, repo: str, branch: str) -> None:
+    import github_client as _github_client  # noqa: PLC0415
+    try:
+        pr = _github_client.find_open_pr_for_base(branch, repo)
+        value = {"number": pr["number"], "title": pr["title"], "url": pr["url"]} if pr else None
+    except Exception:
+        value = None
+    with _drift_lock:
+        _pr_cache[key] = {"value": value, "at": time.time()}
+        _drift_inflight.discard("pr:" + key)
+
+
+def _enrich_deploy_prs_cached(repo: str, config: dict) -> None:
+    """Non-blocking ``_enrich_deploy_prs`` for /api/deploy/overview: serves the
+    cached open PR and refreshes it in a background thread (the ``gh`` call costs
+    ~1s per project on a cold cache)."""
+    for _env, entry in (config or {}).items():
+        if not isinstance(entry, dict) or entry.get("host") != "local":
+            continue
+        branch = entry.get("branch") or ""
+        if not branch:
+            entry["open_pr"] = None
+            continue
+        key = f"{repo}:{branch}"
+        with _drift_lock:
+            hit = _pr_cache.get(key)
+            start = ((hit is None or time.time() - hit["at"] > _DRIFT_REFRESH_AFTER_S)
+                     and "pr:" + key not in _drift_inflight)
+            if start:
+                _drift_inflight.add("pr:" + key)
+        if start:
+            threading.Thread(target=_pr_refresh_bg, args=(key, repo, branch), daemon=True).start()
+        entry["open_pr"] = hit["value"] if hit else None
 
 
 from services.sprint_manager import render_actions as _render_actions  # noqa: E402

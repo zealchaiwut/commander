@@ -10999,7 +10999,7 @@ ${log || ""}`;
     tableHtml: () => tableHtml2
   });
   var EMPTY2 = "\u2014";
-  var COLUMNS2 = ["Project", "Env", "Branch", "Commit", "Status", "Port", "Drift vs develop"];
+  var COLUMNS2 = ["Env", "Branch", "Commit", "Status", "Port", "Drift"];
   var ENV_ORDER = { prd: 0, uat: 1 };
   var STATUS = {
     running: { label: "Running", bg: "var(--green-bg)", fg: "var(--green)" },
@@ -11023,8 +11023,10 @@ ${log || ""}`;
     const k = statusKey(state);
     const s = STATUS[k];
     const d = driftInfo(card.commits_behind);
-    const driftCell = d.behind ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc(d.text) + "</span>" : esc(d.text);
-    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    const stale = card.drift_stale === true && typeof card.commits_behind === "number";
+    const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
+    const driftCell = (d.behind ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc(d.text) + "</span>" : esc(d.text)) + (stale ? '<span class="ov-stale" title="Drift is older than 5 minutes' + esc(age) + '"> stale</span>' : "");
+    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
@@ -11033,27 +11035,21 @@ ${log || ""}`;
     const k = statusKey(state);
     return k === "stopped" || driftInfo(card.commits_behind).behind;
   }
-  function tbl(rows, states) {
-    return '<table class="ovt"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + rows.map((c) => rowHtml4(c, (states || {})[c.project + "/" + c.env])).join("") + "</tbody></table>";
-  }
   function tableHtml2(cards, states) {
     const rows = sortCards(Array.isArray(cards) ? cards : []);
     const st = states || {};
     if (!rows.length)
       return '<p class="ov-empty">No projects.</p>';
-    const groups = [];
+    let body = "";
+    let last = null;
     rows.forEach((c) => {
-      let g = groups[groups.length - 1];
-      if (!g || g.project !== c.project) {
-        g = { project: c.project, rows: [] };
-        groups.push(g);
+      if (c.project !== last) {
+        last = c.project;
+        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc(c.repo) + "</span>" : "") + "</th></tr>";
       }
-      g.rows.push(c);
+      body += rowHtml4(c, st[c.project + "/" + c.env]);
     });
-    const out = groups.map((g) => {
-      return '<div data-ref="overview.environments.group" data-project="' + esc(g.project) + '" style="padding:8px 10px"><div style="font-weight:600;margin-bottom:4px">' + esc(g.project) + "</div>" + tbl(g.rows, st) + "</div>";
-    }).join("");
-    return out + manageLink(groups[0].project);
+    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
   }
   function manageLink(project) {
     return '<div style="padding:8px 10px"><a data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy">Manage in More, Deploy</a></div>';

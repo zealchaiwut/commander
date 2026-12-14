@@ -106,10 +106,16 @@ def get_deploy_overview():
         merged = srv._merged_deploy_config(slug, repo)
         srv._enrich_local_working_dirs(repo, merged)
         srv._enrich_deploy_readiness(merged)
-        srv._enrich_deploy_git_facts(merged)
-        srv._enrich_deploy_prs(repo, merged)
+        srv._enrich_deploy_git_facts_cached(merged)
+        srv._enrich_deploy_prs_cached(repo, merged)
         for card in srv._deploy_overview_entries_for(slug, merged):
             cfg = merged.get(card["env"], {})
+            card["repo"] = repo
+            # Hide unconfigured environments (e.g. a prd with no folder/service).
+            if card["host"] == "local" and not (cfg.get("working_dir") or card.get("working_dir")):
+                continue
+            if card["host"] == "render" and not card.get("render_service_id"):
+                continue
             card["deploy_ready"] = cfg.get("deploy_ready", card["host"] == "render")
             card["deploy_errors"] = cfg.get("deploy_errors", [])
             card["restart_ready"] = cfg.get("restart_ready", card["host"] == "render")
@@ -128,6 +134,8 @@ def get_deploy_overview():
                 card["git_sha"] = cfg.get("current_commit") or srv._GIT_SHA
                 card["git_commit_msg"] = cfg.get("current_commit_msg") or srv._GIT_COMMIT_MSG
                 card["commits_behind"] = cfg.get("commits_behind")
+                card["drift_age_s"] = cfg.get("drift_age_s")
+                card["drift_stale"] = cfg.get("drift_stale", True)
                 card["open_pr"] = cfg.get("open_pr")
                 card["server_started_at"] = srv._STARTED_AT
                 card["last_deployed_at"] = srv._deploy_times.get(f"{slug}/{card['env']}")

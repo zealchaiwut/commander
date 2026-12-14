@@ -40,9 +40,11 @@ class RecordingSpawn:
         return True, "ok"
 
 
-def _run(tickets, tmp_path, repo="owner/repo"):
+def _run(tickets, tmp_path, repo="owner/repo", stop=False):
+    # stop=True opts into the old stop-at-first-failure behaviour (#2912 default is keep going).
     return DispatchRun(
-        run_id="testrun", sprint_label="sprint-1027", tickets=list(tickets), repo=repo
+        run_id="testrun", sprint_label="sprint-1027", tickets=list(tickets), repo=repo,
+        stop_on_failure=stop,
     )
 
 
@@ -50,7 +52,7 @@ def _run(tickets, tmp_path, repo="owner/repo"):
 
 def test_tickets_run_in_the_order_given(tmp_path):
     spawn = RecordingSpawn()
-    execute_run(_run([30, 10, 20], tmp_path), repo_root=tmp_path, cwd=tmp_path, spawn=spawn, verify=None)
+    execute_run(_run([30, 10, 20], tmp_path, stop=True), repo_root=tmp_path, cwd=tmp_path, spawn=spawn, verify=None)
 
     issues_in_order = [issue for _step, issue in spawn.calls]
     # 30 before 10 before 20 — not sorted, not reversed.
@@ -67,7 +69,7 @@ def test_each_ticket_runs_coder_then_tester(tmp_path):
 
 def test_failure_stops_the_run_and_records_the_ticket(tmp_path):
     spawn = RecordingSpawn(fail_on={("coder", 10)})
-    run = execute_run(_run([30, 10, 20], tmp_path), repo_root=tmp_path, cwd=tmp_path, spawn=spawn, verify=None)
+    run = execute_run(_run([30, 10, 20], tmp_path, stop=True), repo_root=tmp_path, cwd=tmp_path, spawn=spawn, verify=None)
 
     assert run.status == "failed"
     assert run.failed_issue == 10
@@ -77,7 +79,7 @@ def test_failure_stops_the_run_and_records_the_ticket(tmp_path):
 
 def test_tester_failure_also_stops_the_run(tmp_path):
     spawn = RecordingSpawn(fail_on={("tester", 30)})
-    run = execute_run(_run([30, 40], tmp_path), repo_root=tmp_path, cwd=tmp_path, spawn=spawn, verify=None)
+    run = execute_run(_run([30, 40], tmp_path, stop=True), repo_root=tmp_path, cwd=tmp_path, spawn=spawn, verify=None)
 
     assert run.status == "failed"
     assert run.failed_issue == 30

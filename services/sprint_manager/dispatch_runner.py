@@ -122,6 +122,11 @@ class DispatchRun:
     stop_reason: Optional[str] = None
     # Pipelined mode (#2510): coder on N+1 while the tester verifies N.
     pipeline: bool = False
+    # Keep-going mode (#2912): a failed ticket does not end the run. Tickets that
+    # failed, and tickets skipped because they depend on a failed one.
+    stop_on_failure: bool = False
+    failed_tickets: list[int] = field(default_factory=list)
+    dependency_skipped: list[int] = field(default_factory=list)
     # In-flight steps of a pipelined run, oldest first: [{issue, step, started_at}].
     inflight: list = field(default_factory=list)
 
@@ -160,6 +165,9 @@ class DispatchRun:
             "skipped": list(self.skipped),
             "step_started_at": self.step_started_at,
             "stop_reason": self.stop_reason,
+            "stop_on_failure": self.stop_on_failure,
+            "failed_tickets": list(self.failed_tickets),
+            "dependency_skipped": list(self.dependency_skipped),
         }
 
     def remaining(self) -> list[int]:
@@ -2084,9 +2092,19 @@ def _execute_run_inner(
         if early is not None:
             return early
 
+    keep_going = not run.stop_on_failure and not run.pipeline
+    if keep_going:
+        deps_fn = deps_fn or (_default_deps(run) if verify is not None else (lambda _i: []))
     for issue in ([] if run.pipeline else run.tickets):
         if issue in run.skipped:
             continue
+        if keep_going and run.failed_tickets:
+            blockers = set(run.failed_tickets) | set(run.dependency_skipped)
+            if any(d in blockers for d in deps_fn(issue)):
+                run.dependency_skipped.append(issue)
+                _emit(run, "ticket_skipped", ticket=issue, reason="dependency_failed")
+                save_run(run, repo_root)
+                continue
         # Pause only between tickets: the previous one ran to completion (#2500).
         if pause_requested(run.run_id, repo_root):
             run.status = "paused"
@@ -2166,6 +2184,18 @@ def _execute_run_inner(
             if not ok and stop_requested(run.run_id, repo_root):
                 return _stopped(run, repo_root, issue, step)
 
+            if not ok and keep_going and _CURRENT.stop_reason not in (_stall.STALLED, _stall.CRASHED):
+                # Mark this ticket failed and move on to the next independent one.
+                run.failed_tickets.append(issue)
+                if run.failed_issue is None:
+                    run.failed_issue = issue
+                    run.failed_step = step
+                run.current_issue = None
+                run.current_step = None
+                save_run(run, repo_root)
+                _emit(run, "ticket_failed", ticket=issue, step=step, detail=str(detail)[:500])
+                break
+
             if not ok:
                 run.status = "failed"
                 run.failed_issue = issue
@@ -2183,6 +2213,17 @@ def _execute_run_inner(
             save_run(run, repo_root)
             if step == STEPS[-1]:
                 _emit(run, "queue_advanced", ticket=issue, remaining=run.remaining())
+
+    if run.failed_tickets:
+        merged = {o.issue for o in run.outcomes if o.step == "tester" and o.ok}
+        if not merged:  # nothing to wrap up or open a PR for
+            run.status = "failed"
+            run.current_issue = None
+            run.current_step = None
+            run.finished_at = _now()
+            save_run(run, repo_root)
+            _emit(run, "run_finished", status="failed")
+            return run
 
     # Once-per-sprint wrap-up before the sprint→develop PR (issue #2343).
     # Skipped when there is no sprint branch — there is nothing to review/doc
@@ -2264,6 +2305,8 @@ def _execute_run_inner(
             run.failed_step = "full_suite"
             run.error = run.sprint_pr_error
 
+    if run.failed_tickets and run.status == "done":
+        run.stop_reason = "completed_with_failures"
     save_run(run, repo_root)
     _emit(run, "run_finished", status=run.status)
     return run
@@ -2285,6 +2328,7 @@ def start_run(
     started_by: Optional[str] = None,
     pipeline: Optional[bool] = None,
     deps_fn: Optional[Callable[[int], list[int]]] = None,
+    stop_on_failure: bool = False,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -2303,6 +2347,7 @@ def start_run(
         started_at=_now(),
         sprint_branch=sprint_branch,
         started_by=started_by,
+        stop_on_failure=stop_on_failure,
         # Request override wins; else sprint.yaml ``dispatch.pipeline``; default sequential.
         pipeline=bool(pipeline) if pipeline is not None else bool(config and config.pipeline),
     )

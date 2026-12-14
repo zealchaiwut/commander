@@ -199,6 +199,21 @@ def execute_overnight(
         data = load_run(d_run.run_id, repo_root) or d_run.to_dict()
         status = data.get("status")
 
+        # Keep-going dispatch (#2912) ends "done" even when tickets failed;
+        # those need the same reset-and-retry as a halted run.
+        failed_list = list(data.get("failed_tickets") or [])
+        if status == "done" and (
+            failed_list or data.get("stop_reason") == "completed_with_failures"
+        ):
+            status = "failed"
+            if failed_list:
+                skipped = list(data.get("dependency_skipped") or [])
+                data = {
+                    **data,
+                    "failed_issue": failed_list[0],
+                    "remaining": failed_list + [t for t in skipped if t not in failed_list],
+                }
+
         if status == "done":
             run.status = "done"
             run.phase = "done"
@@ -259,18 +274,20 @@ def execute_overnight(
         run.attempt += 1
         save_overnight(run, repo_root)
 
-        if failed_issue is not None and github_client is not None:
-            try:
-                reset_fn(
-                    int(failed_issue),
-                    github_client=github_client,
-                    repo=run.repo,
-                    repo_root=repo_root,
-                    dry_run=False,
-                )
-            except Exception as exc:
-                run.detail = f"reset failed for #{failed_issue}: {exc}"
-                # Still try to re-dispatch remaining; reset is best-effort.
+        to_reset = failed_list or ([failed_issue] if failed_issue is not None else [])
+        if github_client is not None:
+            for t in to_reset:
+                try:
+                    reset_fn(
+                        int(t),
+                        github_client=github_client,
+                        repo=run.repo,
+                        repo_root=repo_root,
+                        dry_run=False,
+                    )
+                except Exception as exc:
+                    run.detail = f"reset failed for #{t}: {exc}"
+                    # Best-effort: still re-dispatch remaining.
 
         tickets = remaining
         save_overnight(run, repo_root)

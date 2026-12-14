@@ -8,20 +8,9 @@ Covers:
   AC5 — no route or link in the application leads to a legacy new-ticket page
   AC6 — direct URL access to legacy new-ticket paths does not reach a standalone old form
 """
-import os
 import re
 import pathlib
 import pytest
-import httpx
-
-BASE_URL = (
-    os.environ.get("UAT_BASE_URL")
-    or "http://localhost:" + os.environ.get("UAT_PORT", "8050")
-)
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill Step 0 to resolve UAT."
-    )
 
 PROJECT_HTML = pathlib.Path(__file__).parent.parent / "static" / "project.html"
 SERVER_PY = pathlib.Path(__file__).parent.parent / "server.py"
@@ -29,10 +18,29 @@ SERVER_PY = pathlib.Path(__file__).parent.parent / "server.py"
 TEST_PROJECT = "zealchaiwut/commander"
 
 
-@pytest.fixture(scope="module")
-def client():
-    with httpx.Client(base_url=BASE_URL, timeout=20.0, follow_redirects=True) as c:
-        yield c
+@pytest.fixture
+def gh_double(monkeypatch):
+    """In-process GitHub double (issue #2883): no gh call, no estimator, no network."""
+    import server
+    created = []
+
+    def fake_create_issue(title, body="", labels=None, repo_name=None, milestone=None):
+        created.append({"title": title, "labels": labels, "repo": repo_name})
+        return 4242, "https://github.com/example/repo/issues/4242"
+
+    monkeypatch.setattr(server.github_client, "create_issue", fake_create_issue)
+    monkeypatch.setattr(server.github_client, "get_repo_for_operation", lambda p=None: None)
+    monkeypatch.setattr(server.github_client, "invalidate", lambda *a, **k: None)
+    monkeypatch.setattr(server, "_run_estimator_for_issue", lambda *a, **k: None)
+    return created
+
+
+@pytest.fixture
+def client(gh_double):
+    from fastapi.testclient import TestClient
+    import server
+    # No `with` block: lifespan/startup does not run.
+    return TestClient(server.app, raise_server_exceptions=False, follow_redirects=True)
 
 
 @pytest.fixture(scope="module")
@@ -285,8 +293,7 @@ class TestLegacyNewTicketRoute:
     def test_projects_new_ticket_path_redirects_not_serves_form(self, client):
         """GET /projects/some-project/new-ticket is redirected (301), not served."""
         # Use a non-redirecting client to inspect the redirect
-        with httpx.Client(base_url=BASE_URL, timeout=10.0, follow_redirects=False) as nc:
-            r = nc.get("/projects/test-project/new-ticket")
+        r = client.get("/projects/test-project/new-ticket", follow_redirects=False)
         assert r.status_code in (301, 302, 307, 308), (
             f"/projects/ path must redirect (got {r.status_code})"
         )

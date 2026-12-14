@@ -92,6 +92,68 @@ def _scrub_parent_attribute(key: str, stale, *parents) -> None:
                 pass
 
 
+# ── Mutating-gh guard (issue #2883) ────────────────────────────────────────────
+#
+# Tests that reached POST /api/tickets/create (or any `gh issue create|edit|
+# comment|close` call) without a mock created real tickets in the live repo.
+# This autouse fixture wraps ``subprocess.run`` / ``subprocess.Popen`` for the
+# duration of each test: a real ``gh issue <mutating-verb>`` invocation raises
+# instead of reaching GitHub. Tests that replace ``subprocess.run`` with a mock
+# (the double) never hit the wrapper. Opt in with ``@pytest.mark.allow_gh_mutation``.
+_GH_MUTATING_ISSUE_VERBS = frozenset({"create", "edit", "comment", "close", "reopen", "delete"})
+
+
+def _gh_mutation_in(cmd):
+    """Return 'gh issue <verb>' if cmd is a mutating gh issue call, else None."""
+    if isinstance(cmd, (str, bytes)) or cmd is None:
+        return None
+    try:
+        parts = [os.fsdecode(c) for c in cmd]
+    except TypeError:
+        return None
+    if len(parts) >= 3 and os.path.basename(parts[0]) == "gh":
+        if parts[1] == "issue" and parts[2] in _GH_MUTATING_ISSUE_VERBS:
+            return f"gh issue {parts[2]}"
+    return None
+
+
+@pytest.fixture(autouse=True)
+def _forbid_live_gh_issue_mutations(request, monkeypatch):
+    if request.node.get_closest_marker("allow_gh_mutation"):
+        yield
+        return
+    import subprocess
+
+    test_id = request.node.nodeid
+    real_run = subprocess.run
+    real_popen = subprocess.Popen
+
+    def _refuse(what):
+        raise RuntimeError(
+            f"Test {test_id} attempted a live `{what}` against GitHub. Mock the gh layer "
+            "(github_client.create_issue / subprocess.run) or mark the test "
+            "@pytest.mark.allow_gh_mutation (issue #2883)."
+        )
+
+    def guarded_run(*args, **kwargs):
+        cmd = args[0] if args else kwargs.get("args")
+        what = _gh_mutation_in(cmd)
+        if what:
+            _refuse(what)
+        return real_run(*args, **kwargs)
+
+    def guarded_popen(*args, **kwargs):
+        cmd = args[0] if args else kwargs.get("args")
+        what = _gh_mutation_in(cmd)
+        if what:
+            _refuse(what)
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", guarded_run)
+    monkeypatch.setattr(subprocess, "Popen", guarded_popen)
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _guard_services_modules():
     """Restore every first-party module object in sys.modules after each test.

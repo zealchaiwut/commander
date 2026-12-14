@@ -192,6 +192,10 @@ import { setLiveState as _setLive } from "./shell/nav.js";
 globalThis.commanderShellCache = shellCache;
 globalThis.commanderHealth = shellCache.createHealthTracker((ok) => _setLive(ok));
 
+// Resync from GitHub (issue #2881)
+import * as resync from "./shell/resync.js";
+globalThis.commanderResync = resync;
+
 // Run view live header (issue #2500)
 import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
 globalThis.runHeaderUpdate = runHeaderUpdate;

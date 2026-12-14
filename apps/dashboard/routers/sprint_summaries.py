@@ -149,6 +149,8 @@ def get_home():
     for proj in projs:
         repo = proj["repo"]
         data = _home_project_data(proj, running_sprints, srv._sprint_statuses)
+        from routers.mirror_staleness import last_synced_at as _lsa  # noqa: PLC0415
+        data = {**data, "last_synced_at": _lsa(repo)}  # outside the 30 s cache (#2881)
         proj_data_list.append(data)
         try:
             all_open_by_repo[repo] = github_client.list_all_open_issues(repo_name=repo)

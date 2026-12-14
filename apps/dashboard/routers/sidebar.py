@@ -42,16 +42,6 @@ def _server():
     return server
 
 
-def _attention_count(issues: list[dict]) -> int:
-    n = 0
-    for i in issues:
-        if i.get("state", "open") != "open":
-            continue
-        if _ATTENTION_LABELS & {lbl.get("name") for lbl in i.get("labels", [])}:
-            n += 1
-    return n
-
-
 def _progress(repo: str, label: str) -> dict | None:
     """Return {done, total} for a base sprint label, else None. UAT counts as done."""
     if not _BASE_SPRINT_RE.match(label or ""):

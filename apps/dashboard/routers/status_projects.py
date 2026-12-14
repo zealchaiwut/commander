@@ -140,7 +140,13 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
     def key(e: dict) -> int:
         return e.get("issue") or 0
 
+    try:  # the one shared count every surface reads (#2904)
+        from routers import counts_service  # noqa: PLC0415
+        count = counts_service.needs_attention_count(repo)
+    except Exception:
+        count = None
     return {
+        "count": count,
         "failed": sorted(failed, key=key),
         "stalled": stalled,
         "ready_to_merge": ready,

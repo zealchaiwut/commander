@@ -100,6 +100,18 @@ def _sprint_sort_key(label: str) -> tuple:
         return (10**9, label)
 
 
+def _child_finished(parent: str, rows_by_label: dict, merged: set, issues: list[dict]) -> bool:
+    """True when *parent* has a child sprint (``parent.k``) that finished, i.e. its
+    failed tickets were retried and the retry completed (#2904)."""
+    prefix = parent + "."
+    for lbl, row in rows_by_label.items():
+        if lbl.startswith(prefix) and (
+                db.canonical_lifecycle(row.get("state")) == "completed"
+                or f"sprint/{lbl}" in merged):
+            return True
+    return False
+
+
 def _project_rows(proj: dict) -> list[dict]:
     repo = proj["repo"]
     slug = repo.split("/")[-1]
@@ -177,6 +189,15 @@ def _project_rows(proj: dict) -> list[dict]:
             merged_branches=merged, row=rows_by_label.get(s))["state"]
         in ("completed", "hidden")
     }
+    # Sprint-level rows (no ticket) need open GitHub tickets; 0 open => nothing to act on.
+    # ready_to_merge is exempt: its tickets may already be closed while the PR is open.
+    inactive |= {s for s in sprints if s not in by_sprint and lifecycle.get(s) != "ready_to_merge"}
+    # Failed tickets retried into a child sprint that finished are resolved (#2904).
+    inactive |= {s for s in sprints if _child_finished(s, rows_by_label, merged, issues)}
+    running_now = {s for s in sprints if _resolver.resolve_sprint_state(
+        s, repo, open_issues=issues, live=live,
+        lifecycle=(rows_by_label.get(s) or {}).get("state"),
+        merged_branches=merged, row=rows_by_label.get(s))["state"] == "running"}
     sprints = [s for s in sprints if s not in inactive]
     rows[:] = [r for r in rows if r["sprint"] not in inactive]
     for s in sprints:
@@ -194,7 +215,7 @@ def _project_rows(proj: dict) -> list[dict]:
                        secondary={"type": "open_uat", "label": "Open UAT",
                                   "href": f"{base}?view=history&sprint={s}"})
     for s in sprints:
-        if s in taken or lifecycle.get(s) not in (None, "draft", "unknown"):
+        if s in taken or s in running_now or lifecycle.get(s) not in (None, "draft", "unknown"):
             continue
         tickets = [{"number": i["number"],
                     "has_ac": not ("body" in i and not _AC_RE.search(i.get("body") or "")),

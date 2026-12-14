@@ -201,6 +201,15 @@ class TestAC1AsyncParam:
 class TestAC2SprintBatch:
     """AC2: POST /api/sprints/{label}/estimate starts a batch estimate job."""
 
+    @pytest.fixture(autouse=True)
+    def _isolate_from_shared_db(self):
+        """#2375: do not depend on the ambient shared-DB issues mirror for test/repo."""
+        with patch.object(ej.github_client, "list_open_issues_with_body", return_value=[]), \
+             patch.object(ej, "_project_root_path", return_value=Path("/nonexistent-2375")), \
+             patch.object(ej, "_server", return_value=MagicMock()), \
+             patch.object(ej, "_commander_dir", lambda root: Path(__import__("tempfile").mkdtemp())):
+            yield
+
     def test_returns_202_and_job_id(self, jobs_client):
         """AC2: The endpoint returns 202 with a job_id immediately."""
         r = jobs_client.post("/api/sprints/sprint-10/estimate?project=test/repo")

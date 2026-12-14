@@ -43,6 +43,15 @@ def stale_since(repos: Iterable[str]) -> str | None:
         return None
 
 
+def last_synced_at(repo: str) -> str | None:
+    """ISO time of the mirror's last successful sync for *repo*, or None. Local read only."""
+    try:
+        import db  # noqa: PLC0415
+        return db.get_sync_updated_at(f"issues:{repo}")
+    except Exception:
+        return None
+
+
 def all_project_repos() -> list[str]:
     """Repos the mirror has synced, from local ``sync_state`` only.
 

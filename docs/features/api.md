@@ -449,6 +449,7 @@ Read-only, so no bearer token is required even when `COMMANDER_API_TOKEN` is set
 | `GET` | `/api/sprints/{sprint_label}/timeline` | Structured per-issue segment data for the running-sprint pane (DB-sourced, no disk reads) |
 | `GET` | `/api/logs/runs` | Paginated sprint run history |
 | `POST` | `/api/logs/sync-github` | Sync GitHub events into the local mirror |
+| `POST` | `/api/mirror/resync` | Run one mirror sync now for a project (`?project=`); returns new `last_synced_at` and added/changed/removed counts. Rate limited to one run per project per 10s (429 + `Retry-After`); 404 for an unknown project (#2881) |
 
 ### `POST /api/sprints/run` body
 

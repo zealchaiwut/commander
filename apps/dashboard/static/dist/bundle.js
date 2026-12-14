@@ -1857,13 +1857,13 @@
   // apps/dashboard/static/src/sprint-board/est-vs-actual.js
   function _fmtMin(minutes) {
     if (minutes == null)
-      return "\u2014";
+      return "-";
     const m = Math.round(minutes);
     return m >= 60 ? `${(Math.abs(minutes) / 60).toFixed(1)}h` : `${m}m`;
   }
   function _fmtDelta(delta) {
     if (delta == null)
-      return { text: "\u2014", cls: "" };
+      return { text: "-", cls: "" };
     const abs = Math.abs(delta);
     const sign = delta < 0 ? "-" : "+";
     const text = `${sign}${abs >= 60 ? (abs / 60).toFixed(1) + "h" : Math.round(abs) + "m"}`;
@@ -1887,7 +1887,7 @@
       <span class="pi-ev-est">${estStr}</span>
       <span class="pi-ev-act">${actStr}</span>
       <span class="pi-ev-delta ${deltaCls}">${escHtml(deltaText)}</span>
-      <span class="pi-ev-status ${statusCls}">${escHtml(t.status || "\u2014")}</span>
+      <span class="pi-ev-status ${statusCls}">${escHtml(t.status || "-")}</span>
     </div>`;
     }).join("");
     return `<div class="pi-ev-section" id="pi-ev-section-${safeLabel}">
@@ -2034,11 +2034,11 @@
       case "ok":
         await loadSprintMgmt();
         _smgmtShowToast(
-          `Planned ${data.sprint_label} \xB7 ${(data.tickets || []).length} tickets (${data.total_minutes}m) \u2014 pending sign-off`
+          `Planned ${data.sprint_label} \xB7 ${(data.tickets || []).length} tickets (${data.total_minutes}m): pending sign-off`
         );
         break;
       case "no_milestone":
-        _smgmtShowToast("No active milestone \u2014 nothing to plan.");
+        _smgmtShowToast("No active milestone. Nothing to plan.");
         break;
       case "empty":
         _smgmtShowToast(data.reason || "No eligible tickets to plan.");
@@ -2190,7 +2190,7 @@ Replace the existing draft (${data.existing_label})?`
   }
   function _histFmtSecs(secs) {
     if (secs == null || isNaN(secs))
-      return "\u2014";
+      return "-";
     secs = Math.round(secs);
     if (secs < 60)
       return secs + "s";
@@ -2775,7 +2775,7 @@ Replace the existing draft (${data.existing_label})?`
     if (doc) {
       let body = "";
       if (doc.status === "skipped") {
-        body = '<span class="ps-skipped">Skipped \u2014 nothing merged</span>';
+        body = '<span class="ps-skipped">Skipped: nothing merged</span>';
       } else if (doc.status === "failed") {
         body = '<span class="ps-skipped">Documenter failed</span>';
       } else if ((doc.files_touched || []).length) {
@@ -2852,7 +2852,7 @@ Replace the existing draft (${data.existing_label})?`
     </div>`;
     }).join("");
     const failed = r.checks.filter((c) => !c.ok).length;
-    const summary = allClear ? "All clear \u2014 no loose ends" : failed + (failed === 1 ? " item unresolved" : " items unresolved");
+    const summary = allClear ? "All clear: no loose ends" : failed + (failed === 1 ? " item unresolved" : " items unresolved");
     return `<div class="recon">
     <div class="recon-head ${allClear ? "clear" : "flagged"}">
       <i class="ti ${allClear ? "ti-checks" : "ti-alert-triangle"}"></i>
@@ -3094,7 +3094,8 @@ Replace the existing draft (${data.existing_label})?`
         ${_histReconcileHtml(s)}
       </div>` : "";
     return `<div class="hist-metrics-v2${metricsOpen ? " open" : ""}">
-    <div class="hist-metrics-head" onclick="event.stopPropagation();_histToggleAgentTime('${lbl}')">
+    <div class="hist-metrics-head" role="button" tabindex="0" aria-expanded="${metricsOpen}" onclick="event.stopPropagation();_histToggleAgentTime('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();_histToggleAgentTime('${lbl}');}">
       <i class="ti ${chev} hist-chev"></i>
       <span class="hist-metrics-label">Agent time</span>
       ${barHtml}
@@ -3146,7 +3147,8 @@ Replace the existing draft (${data.existing_label})?`
         ${_histCardOutcomeHtml(s, group)}
       </div>` : "";
     return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
-    <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
+    <div class="hist-child-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
       <div class="hist-child-head-left">
         <i class="ti ${chev} hist-chev"></i>
         <span class="hist-child-title">${escHtml(display)}` + (fromLine ? ` <span class="hist-child-from">${escHtml(fromLine)}</span>` : "") + `</span>
@@ -3238,7 +3240,8 @@ Replace the existing draft (${data.existing_label})?`
       ${_histReconPassedHtml(s)}
     </div>` : "";
     return `<div class="hist-details${expanded ? " expanded" : ""}">
-    <div class="hist-details-head" onclick="event.stopPropagation();_histToggleMetrics('${lbl}')">
+    <div class="hist-details-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="event.stopPropagation();_histToggleMetrics('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();_histToggleMetrics('${lbl}');}">
       <i class="ti ti-chart-bar hist-details-icon" aria-hidden="true"></i>
       <span class="hist-details-label">Metrics &amp; reconciliation</span>
       <i class="ti ${chev} hist-chev hist-details-chev" aria-hidden="true"></i>
@@ -3281,7 +3284,7 @@ Replace the existing draft (${data.existing_label})?`
     if (state === "ready_to_merge") {
       return `${reconcileBtn}<button type="button" class="hist-head-btn hist-head-btn--bulk"
       onclick="event.stopPropagation();smgmtFinishSprint('${lbl}')"
-      title="Complete sprint \u2014 merge to develop">
+      title="Complete sprint: merge to develop">
       <i class="ti ti-circle-check"></i> Complete</button>`;
     }
     if (state === "draft" && s.parent) {
@@ -3315,7 +3318,7 @@ Replace the existing draft (${data.existing_label})?`
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i> Delete</button>`;
     }
-    return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon"
+    return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon" aria-label="Delete sprint"
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i></button>`;
   }
@@ -3441,7 +3444,8 @@ Replace the existing draft (${data.existing_label})?`
       ${locked ? _histLinksHtml(s) : ""}
     </div>` : "";
     return `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
-    <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
+    <div class="hist-card-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
       <div class="hist-card-head-left">
         <i class="ti ${chev} hist-chev"></i>
         ${child ? '<span class="hist-child-arrow">\u21B3</span>' : ""}
@@ -3718,7 +3722,7 @@ Replace the existing draft (${data.existing_label})?`
       return;
     let msg = toDelete.length ? "Delete " + toDelete.length + " merged branch" + (toDelete.length !== 1 ? "es" : "") + "?\n\n" + toDelete.join("\n") : "No merged branches to delete for this sprint.";
     if (skipped.length) {
-      msg += "\n\nSkipped (unmerged \u2014 never deleted):\n" + skipped.join("\n");
+      msg += "\n\nSkipped (unmerged, never deleted):\n" + skipped.join("\n");
     }
     if (!confirm(msg))
       return;
@@ -3841,7 +3845,7 @@ Replace the existing draft (${data.existing_label})?`
         (c) => !c.ok && c.name === "stale_labels"
       ) ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>` : "";
       const clean = (_histStaleBySprint[s.label] || {}).count ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>` : "";
-      return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a> \u2014 ${n} to tidy${clear}${clean}</li>`;
+      return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a>: ${n} to tidy${clear}${clean}</li>`;
     }).join("")}</ul>` : "";
     return `<div class="hist-tidy"><button type="button" class="hist-tidy-chip" data-ref="history.tidy-chip" aria-expanded="${_histTidyOpen}" onclick="_histToggleTidy()">\u26A0 ${total} to tidy</button>${list}</div>`;
   }
@@ -3957,7 +3961,7 @@ Replace the existing draft (${data.existing_label})?`
     if (!el)
       return;
     if (!sprints || !sprints.length) {
-      const emptyMsg = _histShowClosed ? "No sprint history yet \u2014 finished and deleted sprints appear here." : "Inbox clear \u2014 no sprints need action. Toggle Show completed for the archive.";
+      const emptyMsg = _histShowClosed ? "No sprint history yet. Finished and deleted sprints appear here." : "Inbox clear. No sprints need action. Toggle Show completed for the archive.";
       el.innerHTML = `<div class="hist-ledger-empty" role="status">
       <i class="ti ti-inbox-off" aria-hidden="true"></i>
       <span>${emptyMsg}</span>
@@ -4212,7 +4216,7 @@ ${listing}`
       return;
     }
     if (typeof finishSprintAndWait !== "function") {
-      alert("Finish helper unavailable \u2014 refresh the page.");
+      alert("Finish helper unavailable. Refresh the page.");
       return;
     }
     const total = targets.length;
@@ -4236,7 +4240,7 @@ ${listing}`
         if (kind === "bulk") {
           if (typeof bulkCompleteLineageAndWait !== "function") {
             throw new Error(
-              "Bulk complete helper unavailable \u2014 refresh the page."
+              "Bulk complete helper unavailable. Refresh the page."
             );
           }
           await bulkCompleteLineageAndWait(label);
@@ -4901,7 +4905,7 @@ ${listing}`
       const err = await res.json().catch(() => ({}));
       const detail = err.detail || `HTTP ${res.status}`;
       if (res.status === 409 && /merge conflict/i.test(detail)) {
-        throw new Error(`Merge conflict \u2014 bulk complete stopped: ${detail}`);
+        throw new Error(`Merge conflict, bulk complete stopped: ${detail}`);
       }
       throw new Error(detail);
     }
@@ -5002,7 +5006,7 @@ ${listing}`
       _smgmtBoardLog("\u2713 Complete finished", "ok");
       _smgmtBoardFinish({
         ok: true,
-        message: `\u2713 ${sprintLabelDisplay(label)} completed \u2014 ${order.length} sprint(s) settled.`,
+        message: `\u2713 ${sprintLabelDisplay(label)} completed. ${order.length} sprint(s) settled.`,
         onDone: _onDone
       });
     } catch (e) {
@@ -5035,7 +5039,7 @@ ${listing}`
   function _recCheckRow(c) {
     const ok = !!c.ok;
     const icon = ok ? "ti-circle-check" : "ti-alert-triangle";
-    const color = ok ? "var(--green,#1a7f37)" : "var(--amber,#9a6700)";
+    const color = ok ? "var(--green)" : "var(--amber)";
     const name = {
       summary_issue: "Summary issue",
       sprint_pr: "Sprint PR",
@@ -5043,7 +5047,7 @@ ${listing}`
     }[c.name] || c.name;
     return `<div style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;font-size:13px">
       <i class="ti ${icon}" style="color:${color};margin-top:2px"></i>
-      <span><b>${_recEsc(name)}</b> \u2014 ${_recEsc(c.detail || (ok ? "ok" : "needs attention"))}</span>
+      <span><b>${_recEsc(name)}</b>: ${_recEsc(c.detail || (ok ? "ok" : "needs attention"))}</span>
     </div>`;
   }
   function _recRender(preview) {
@@ -5054,7 +5058,7 @@ ${listing}`
     if (!preview || preview.exists === false) {
       body.innerHTML = `<div style="font-size:13px;color:var(--text-muted)">
       This sprint has no lifecycle row in this dashboard's DB${preview && preview.wrong_project ? " for this project" : ""}, so Reconcile cannot change lifecycle here.
-      ${preview && preview.exists === false ? '<div style="margin-top:8px">If git branches are already merged, use <b>Bulk complete</b> on the lineage parent \u2014 that seeds the DB row and marks each step completed.</div>' : ""}
+      ${preview && preview.exists === false ? '<div style="margin-top:8px">If git branches are already merged, use <b>Bulk complete</b> on the lineage parent. That seeds the DB row and marks each step completed.</div>' : ""}
     </div>`;
       if (applyBtn)
         applyBtn.classList.add("hidden");
@@ -5067,15 +5071,15 @@ ${listing}`
     const allClear = preview.all_clear;
     const stateBlock = wouldChange ? `<div style="font-size:13px;margin-bottom:10px">
          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-           <span>DB: <b style="color:var(--amber,#9a6700)">${_recEsc(dbState)}</b></span>
+           <span>DB: <b style="color:var(--amber)">${_recEsc(dbState)}</b></span>
            <i class="ti ti-arrow-right" aria-hidden="true"></i>
-           <span>GitHub truth: <b style="color:var(--green,#1a7f37)">${_recEsc(ghState)}</b></span>
+           <span>GitHub truth: <b style="color:var(--green)">${_recEsc(ghState)}</b></span>
          </div>
          <div style="color:var(--text-muted);margin-top:4px">Apply will set the DB lifecycle to <b>${_recEsc(ghState)}</b>${preview.reason ? ` (${_recEsc(preview.reason)})` : ""}.</div>
        </div>` : `<div style="font-size:13px;margin-bottom:10px;color:var(--text-muted)">
          Lifecycle already matches GitHub (<b>${_recEsc(dbState)}</b>). ${allClear === false ? "Some post-sprint checks below are unresolved." : "Nothing to change."}
        </div>`;
-    const checksBlock = checks.length ? `<div style="border-top:1px solid var(--border,#d0d7de);padding-top:8px;margin-top:6px">
+    const checksBlock = checks.length ? `<div style="border-top:1px solid var(--border);padding-top:8px;margin-top:6px">
          <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
          ${checks.map(_recCheckRow).join("")}
        </div>` : "";
@@ -5098,7 +5102,7 @@ ${listing}`
     bd.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1000;display:flex;align-items:center;justify-content:center";
     bd.innerHTML = `
     <div id="rec-modal" role="dialog" aria-modal="true"
-         style="background:var(--card,#fff);color:var(--text,#1f2328);width:min(520px,92vw);max-height:80vh;overflow:auto;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px 20px">
+         style="background:var(--card);color:var(--text);width:min(520px,92vw);max-height:80vh;overflow:auto;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px 20px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
         <h3 style="margin:0;font-size:15px">Reconcile ${_recEsc(_recDisplay(label))} against GitHub</h3>
         <button type="button" onclick="_recClose()" aria-label="Close"
@@ -5109,7 +5113,7 @@ ${listing}`
           <span class="nt-spinner" aria-hidden="true"></span> Checking GitHub (via mirror)\u2026
         </div>
       </div>
-      <div id="rec-error" class="hidden" style="color:var(--red,#cf222e);font-size:13px;margin-top:8px"></div>
+      <div id="rec-error" class="hidden" style="color:var(--red);font-size:13px;margin-top:8px"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
         <button type="button" class="rm-btn" onclick="_recClose()">Close</button>
         <button type="button" id="rec-apply-btn" class="rm-btn rm-btn-prim hidden" disabled
@@ -5571,7 +5575,7 @@ ${listing}`
       if (errEl) {
         errEl.textContent = message;
         errEl.hidden = false;
-        errEl.style.cssText = "color:var(--red,#e5484d);font-size:13px;margin-top:10px;text-align:left;white-space:pre-wrap;max-height:160px;overflow:auto";
+        errEl.style.cssText = "color:var(--red);font-size:13px;margin-top:10px;text-align:left;white-space:pre-wrap;max-height:160px;overflow:auto";
       }
     }
     const doneEl = document.getElementById("smgmt-op-done");
@@ -5840,7 +5844,7 @@ ${listing}`
   }
   function planReadinessSentence(display, rd) {
     if (!rd)
-      return `${display} \u2014 checking readiness`;
+      return `${display}: checking readiness`;
     if (rd.ready)
       return `${display} ready to run`;
     const parts = [];
@@ -6209,7 +6213,7 @@ ${listing}`
     return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
   }
   function planNewSprintTargetHtml() {
-    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> \u2014 drop a ticket here</span></div>`;
+    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint">: drop a ticket here</span></div>`;
   }
   function planNextSprintLabel(labels) {
     let max = 0;
@@ -6350,7 +6354,7 @@ ${listing}`
     };
     const todo = _state.tickets.filter((t) => !planTicketSize(t));
     if (!repo) {
-      toast("No repo configured \u2014 cannot estimate");
+      toast("No repo configured, cannot estimate");
       return;
     }
     if (!todo.length) {
@@ -6636,7 +6640,7 @@ ${listing}`
         const d = await aggResp.json().catch(() => null);
         const detail = d && typeof d.detail === "string" ? d.detail : "";
         if (aggResp.status === 429 || /rate limit/i.test(detail)) {
-          msg = detail || "GitHub API rate limit reached \u2014 retry shortly.";
+          msg = detail || "GitHub API rate limit reached. Retry shortly.";
         }
         throw new Error(msg);
       }
@@ -6922,28 +6926,28 @@ ${listing}`
       cards += `</div>`;
     }
     if (mergeLabels.length > 0) {
-      const mergeLabel = mergeLabels.length === 1 ? "Ready to merge \u2014 1" : `Ready to merge \u2014 ${mergeLabels.length}`;
+      const mergeLabel = mergeLabels.length === 1 ? "Ready to merge: 1" : `Ready to merge: ${mergeLabels.length}`;
       cards += sectionLabel(mergeLabel, "smgmt-section-merge");
       cards += `<div class="smgmt-board-section smgmt-board-section--merge">`;
       cards += mergeLabels.map(_buildCard).join("");
       cards += `</div>`;
     }
     if (reworkLabels.length > 0) {
-      const reworkLabel = reworkLabels.length === 1 ? "Needs rework \u2014 1" : `Needs rework \u2014 ${reworkLabels.length}`;
+      const reworkLabel = reworkLabels.length === 1 ? "Needs rework: 1" : `Needs rework: ${reworkLabels.length}`;
       cards += sectionLabel(reworkLabel, "smgmt-section-rework");
       cards += `<div class="smgmt-board-section smgmt-board-section--rework">`;
       cards += reworkLabels.map(_buildCard).join("");
       cards += `</div>`;
     }
     if (runningLabels.length > 0) {
-      const runLabel = runningLabels.length === 1 ? "Running \u2014 1" : `Running \u2014 ${runningLabels.length}`;
+      const runLabel = runningLabels.length === 1 ? "Running: 1" : `Running: ${runningLabels.length}`;
       cards += sectionLabel(runLabel, "smgmt-section-running");
       cards += `<div class="smgmt-board-section smgmt-board-section--running">`;
       cards += runningLabels.map(_buildCard).join("");
       cards += `</div>`;
     }
     {
-      const draftLabel = draftLabels.length === 1 ? "Draft \u2014 1" : `Draft \u2014 ${draftLabels.length}`;
+      const draftLabel = draftLabels.length === 1 ? "Draft: 1" : `Draft: ${draftLabels.length}`;
       cards += sectionLabel(draftLabel, "smgmt-section-draft");
       cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
       cards += draftLabels.map(_buildCard).join("");
@@ -7320,7 +7324,7 @@ ${listing}`
         circle = '<div class="smgmt-ticket-circle skipped">\u2212</div>';
       const elapsed = `<span class="smgmt-ticket-elapsed">${escHtml(_fmtElapsed(iss.elapsed_secs))}</span>`;
       const rejLabel = o === "failed" ? '<span class="smgmt-lbl-rejected">TESTER REJECTED</span>' : "";
-      const viewLogBtn = safeLabel && safeRepo ? `<button class="btn-view-log" title="View issue log"
+      const viewLogBtn = safeLabel && safeRepo ? `<button class="btn-view-log" title="View issue log" aria-label="View issue log"
               onclick="event.stopPropagation();openLvIssueLog(${iss.number},'${safeLabel}','${safeRepo}')">
            <i class="ti ti-file-text"></i></button>` : "";
       return `<div class="smgmt-ticket" data-issue="${iss.number}" data-labels="" draggable="false">
@@ -7337,11 +7341,11 @@ ${listing}`
     <div class="ticket-expand" id="ex-${safeLabel}-${iss.number}" style="display:none">
       <div class="ex-row">
         <span class="ex-label">Conflicts</span>
-        <span class="ex-conflicts-val">\u2014</span>
+        <span class="ex-conflicts-val">-</span>
       </div>
       <div class="ex-row">
         <span class="ex-label">Execution</span>
-        <span class="ex-exec-val">\u2014</span>
+        <span class="ex-exec-val">-</span>
       </div>
       <div class="ex-actions">
         <button class="ex-btn" onclick="event.stopPropagation();_smgmtReEstimate(${iss.number},this)"><i class="ti ti-sparkles" style="font-size:12px"></i> Re-estimate</button>
@@ -7479,7 +7483,7 @@ ${listing}`
                   <i class="ti ti-player-play"></i> Run Sprint</button>`;
     }
     const runDisabled = !canRun ? "disabled" : "";
-    const runTitle = !canRun ? 'title="No dispatchable tickets \u2014 remaining items are already SIT/UAT or in progress"' : "";
+    const runTitle = !canRun ? 'title="No dispatchable tickets. Remaining items are already SIT/UAT or in progress"' : "";
     return `<button class="smgmt-run-btn" ${runDisabled} ${runTitle}
                   onclick="smgmtRunSprint('${escHtml(label)}')">
                   <i class="ti ti-player-play"></i> Run Sprint</button>`;
@@ -7617,7 +7621,7 @@ ${listing}`
     const live = isRunningView ? (typeof _smgmtLingerLive === "function" ? _smgmtLingerLive(label) : null) || _smgmtLiveCache[label] || null : null;
     const runningComplete = live ? (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0) : 0;
     const runningTotal = live ? live.total_count || tickets.length : tickets.length;
-    const runningRatio = runningTotal > 0 ? `${runningComplete}/${runningTotal}` : "\u2014";
+    const runningRatio = runningTotal > 0 ? `${runningComplete}/${runningTotal}` : "-";
     const runningElapsed = live && live.time_spent_sec > 0 ? `<span class="smgmt-sprint-meta" id="smgmt-elapsed-${escHtml(label)}">elapsed ${_fmtRunningTime(live.time_spent_sec)}</span>` : `<span class="smgmt-sprint-meta" id="smgmt-elapsed-${escHtml(label)}"></span>`;
     const runningBadgeHtml = showRunningChrome ? `<span class="smgmt-running-badge" id="smgmt-running-badge-${escHtml(label)}"><span class="smgmt-running-badge-dot"></span>${isLinger ? "done" : runningRatio}</span>` : "";
     const runningStripeHtml = showRunningChrome ? '<div class="smgmt-running-stripe"></div>' : "";
@@ -7629,14 +7633,14 @@ ${listing}`
     const dagHasLevels = cachedDagData && (cachedDagData.levels || []).length > 0;
     const dagHasCycles = cachedDagData && (cachedDagData.cycles || []).length > 0;
     const dagOrderBtnDisabled = !dagHasLevels || dagHasCycles ? "disabled" : "";
-    const dagOrderBtnTitle = dagHasCycles ? "Apply DAG Order \u2014 disabled: circular dependencies detected" : !dagHasLevels ? "Apply DAG Order \u2014 loading DAG preview\u2026" : cachedDagData && cachedDagData.partial ? "Apply DAG Order (partial preview \u2014 some tickets unestimated)" : "Apply DAG Order";
+    const dagOrderBtnTitle = dagHasCycles ? "Apply DAG Order (disabled: circular dependencies detected)" : !dagHasLevels ? "Apply DAG Order (loading DAG preview\u2026)" : cachedDagData && cachedDagData.partial ? "Apply DAG Order (partial preview: some tickets unestimated)" : "Apply DAG Order";
     const dagOrderBtn = showDagOrderBtn ? `<button class="smgmt-dag-order-btn" id="dag-order-btn-${escHtml(label)}"
                ${dagOrderBtnDisabled}
                title="${escHtml(dagOrderBtnTitle)}"
                onclick="smgmtApplyDagOrder('${escHtml(label)}')">
          <i class="ti ti-sort-ascending-2"></i> Apply DAG Order</button>` : "";
     const isStaleNoTickets = !isRunning && !!(_smgmtData && _smgmtData._staleNoTicketLabels instanceof Set && _smgmtData._staleNoTicketLabels.has(label));
-    const staleNoticeHtml = isStaleNoTickets ? `<span class="smgmt-stale-no-tickets-notice" title="No open tickets remain on this sprint"><i class="ti ti-alert-circle"></i> stale \u2014 no tickets</span>` : "";
+    const staleNoticeHtml = isStaleNoTickets ? `<span class="smgmt-stale-no-tickets-notice" title="No open tickets remain on this sprint"><i class="ti ti-alert-circle"></i> stale: no tickets</span>` : "";
     return `
     <div class="smgmt-sprint-card sc-v5${outcomeCardClass}${runningClass}${collapsedClass}" id="smgmt-card-${escHtml(label)}">
       ${runningStripeHtml}
@@ -7896,7 +7900,7 @@ ${listing}`
           <i class="ti ti-layout-kanban" style="font-size:14px;color:var(--green)"></i>
           <span class="smgmt-sprint-name">${escHtml(sprintLabelDisplay(label))}</span>
           <span class="smgmt-running-badge" id="smgmt-running-badge-${escHtml(label)}">
-            <span class="smgmt-running-badge-dot"></span>${totalCount > 0 ? `${completeCount}/${totalCount}` : "\u2014"}
+            <span class="smgmt-running-badge-dot"></span>${totalCount > 0 ? `${completeCount}/${totalCount}` : "-"}
           </span>
         </div>
         <div class="smgmt-sprint-header-right">
@@ -7997,12 +8001,12 @@ ${listing}`
       const failed = c.failed || 0;
       const total = outcome && Array.isArray(outcome.issues) ? outcome.issues.length : 0;
       if (total > 0 && failed > 0) {
-        return `${done} of ${total} passed, ${failed} need${failed === 1 ? "s" : ""} rework \u2014 re-run or merge what passed.`;
+        return `${done} of ${total} passed, ${failed} need${failed === 1 ? "s" : ""} rework. Re-run or merge what passed.`;
       }
-      return "Some tickets need rework \u2014 re-run or merge what passed.";
+      return "Some tickets need rework. Re-run or merge what passed.";
     }
     if (isLinger)
-      return "Sprint finished \u2014 snapshot kept 1 hour.";
+      return "Sprint finished. Snapshot kept 1 hour.";
     if (isReadyToMerge || isAwaitingMerge) {
       return "All tickets passed. Ready to merge.";
     }
@@ -8015,14 +8019,14 @@ ${listing}`
         return `Ready to run.${held} Waiting on ${blocker} to finish.`;
       }
       if (!planState || planState === "draft" || planState === "planning") {
-        return tickets.length === 0 ? "No tickets yet \u2014 drag some from the backlog." : _smgmtGoalRequired() ? "Set a sprint goal to enable the run." : "Ready to run.";
+        return tickets.length === 0 ? "No tickets yet. Drag some from the backlog." : _smgmtGoalRequired() ? "Set a sprint goal to enable the run." : "Ready to run.";
       }
       return held ? `Ready to run.${held}` : "Ready to run.";
     }
     if (_smgmtAnySprintRunning) {
       return "Blocked: another sprint is running.";
     }
-    return tickets.length === 0 ? "No tickets \u2014 add some from the backlog." : "Ready to run.";
+    return tickets.length === 0 ? "No tickets. Add some from the backlog." : "Ready to run.";
   }
   function _smgmtRunningBlockerShort() {
     if (!_smgmtRunningLabels || _smgmtRunningLabels.size === 0)
@@ -8080,7 +8084,7 @@ ${listing}`
     ) ? _estDataCache[ticket.number] : void 0;
     const sizePillHtml = sizeValue && !(_cachedEst && _cachedEst.size) ? `<span class="smgmt-ticket-size-pill" title="\u2248${_sizeMinutes(sizeValue)} min">${escHtml(sizeValue)}</span>` : "";
     const staleBadgeHtml = ticket.estimate_stale && hasEstimate ? `<button class="smgmt-stale-badge" data-stale="true" tabindex="0"
-         title="Estimate may be outdated \u2014 issue body changed since last estimate"
+         title="Estimate may be outdated. Issue body changed since last estimate"
          onclick="event.stopPropagation();_smgmtReEstimate(${ticket.number},this)"
          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtReEstimate(${ticket.number},this);}">stale</button>` : "";
     const reEstBtnHtml = _smgmtEstimatorAvailable && !ticket.estimate_stale ? `<button class="smgmt-reestimate-btn" tabindex="0" title="Re-estimate this ticket"
@@ -8109,10 +8113,10 @@ ${listing}`
       ${_smgmtTicketEstHtml(ticket)}
       ${planningAgentHtml}
       <span class="smgmt-ticket-status ${statusClass}">${escHtml(statusLabel)}</span>
-      <button class="btn-view-log" tabindex="0" title="View issue log"
+      <button class="btn-view-log" tabindex="0" title="View issue log" aria-label="View issue log"
               onclick="event.stopPropagation();openLvIssueLog(${ticket.number},'${sk}',_smgmtRepo()||'')">
         <i class="ti ti-file-text"></i></button>
-      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-haspopup="true" aria-expanded="false"
+      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-label="Ticket actions" aria-haspopup="true" aria-expanded="false"
               onclick="event.stopPropagation();_smgmtRowMenuOpen(event, ${ticket.number}, '${sk}', ${hasEstimate})"
               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtRowMenuOpen(event,${ticket.number},'${sk}',${hasEstimate});}">
         <i class="ti ti-menu-2"></i></button>
@@ -8123,11 +8127,11 @@ ${listing}`
     <div class="ticket-expand" id="ex-${sk}-${ticket.number}" style="display:none">
       <div class="ex-row">
         <span class="ex-label">Conflicts</span>
-        <span class="ex-conflicts-val">\u2014</span>
+        <span class="ex-conflicts-val">-</span>
       </div>
       <div class="ex-row">
         <span class="ex-label">Execution</span>
-        <span class="ex-exec-val">\u2014</span>
+        <span class="ex-exec-val">-</span>
       </div>
       <div class="ex-actions">
         <button class="ex-btn" onclick="event.stopPropagation();_smgmtReEstimate(${ticket.number},this)"><i class="ti ti-sparkles" style="font-size:12px"></i> Re-estimate</button>
@@ -8157,7 +8161,7 @@ ${listing}`
     const hasActiveSelection = typeof _smgmtSelectedIssues !== "undefined" && _smgmtSelectedIssues.size > 0;
     if (!hasActiveSelection) {
       if (sorted.length === 0) {
-        const msg = _blBacklogAll.length === 0 ? "No backlog tickets \u2014 all caught up" : "No tickets match the active filters";
+        const msg = _blBacklogAll.length === 0 ? "No backlog tickets. All caught up" : "No tickets match the active filters";
         ticketsEl.innerHTML = `<div style="padding:var(--space-3) var(--space-4);text-align:center;color:var(--text-sub);font-size:12px;">${msg}</div>`;
       } else {
         ticketsEl.innerHTML = sorted.map((t) => _smgmtBacklogTicketHtml(t, allSprintNums)).join("");
@@ -8233,7 +8237,7 @@ ${listing}`
       <span class="smgmt-ticket-title" title="${escHtml(ticket.title)}">${escHtml(ticket.title)}</span>
       ${schedDepHtml}${sizePillHtml}${estHtml}${labelChipsHtml}
       ${addToSprintBtn}
-      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-haspopup="true" aria-expanded="false"
+      <button class="smgmt-row-menu-btn" tabindex="0" title="Ticket actions" aria-label="Ticket actions" aria-haspopup="true" aria-expanded="false"
               onclick="event.stopPropagation();_smgmtRowMenuOpen(event, ${ticket.number}, null, ${hasEstimate})"
               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();_smgmtRowMenuOpen(event,${ticket.number},null,${hasEstimate});}">
         <i class="ti ti-menu-2"></i></button>
@@ -8399,7 +8403,7 @@ ${listing}`
     if (outcome === void 0) {
       ticketsHtml = '<div class="slp-no-tickets">Loading outcome data\u2026</div>';
     } else if (!outcome) {
-      ticketsHtml = '<div class="slp-no-tickets">No run data for this sprint \u2014 tickets may have moved to a child sprint.</div>';
+      ticketsHtml = '<div class="slp-no-tickets">No run data for this sprint. Tickets may have moved to a child sprint.</div>';
     } else {
       const statsLine = _smgmtAncestorStatsLine(outcome);
       const statsHtml = statsLine ? `<div class="slp-ancestor-stats">${escHtml(statsLine)}</div>` : "";
@@ -8477,7 +8481,7 @@ ${listing}`
         const done = c.done || 0;
         const carried = (c.failed || 0) + (c.skipped || 0);
         steps.push({
-          text: `${escHtml(display)} needs a merge decision \u2014 ${done} merged, ${carried} reworked`,
+          text: `${escHtml(display)} needs a merge decision: ${done} merged, ${carried} reworked`,
           priority: "high"
         });
       }
@@ -8508,7 +8512,7 @@ ${listing}`
       const blocker = _smgmtAnySprintRunning && typeof _smgmtRunningBlockerShort === "function" ? _smgmtRunningBlockerShort() : "";
       const sentence = planReadinessSentence(nextDisplay, nextRd);
       steps.push({
-        text: blocker && nextRd && nextRd.ready ? `${escHtml(sentence)} \u2014 blocked: ${escHtml(blocker)} running` : escHtml(sentence),
+        text: blocker && nextRd && nextRd.ready ? `${escHtml(sentence)}, blocked: ${escHtml(blocker)} running` : escHtml(sentence),
         priority: "med"
       });
     }
@@ -8523,12 +8527,12 @@ ${listing}`
       const goalNote = "needs a goal";
       const draftRd = planGetReadiness(draftLabel);
       steps.push({
-        text: draftRd && !draftRd.ready ? escHtml(planReadinessSentence(draftDisplay, draftRd)) : `Finish planning ${escHtml(draftDisplay)} \u2014 ${goalNote} \xB7 ${headroomH}h headroom left`,
+        text: draftRd && !draftRd.ready ? escHtml(planReadinessSentence(draftDisplay, draftRd)) : `Finish planning ${escHtml(draftDisplay)}: ${goalNote} \xB7 ${headroomH}h headroom left`,
         priority: "low"
       });
     } else {
       steps.push({
-        text: "No draft sprint yet \u2014 create one to start planning.",
+        text: "No draft sprint yet. Create one to start planning.",
         priority: "low"
       });
     }
@@ -8546,7 +8550,7 @@ ${listing}`
         const carried = (outcome && outcome.counts || {}).failed || 0;
         text = `${escHtml(display)} merged \xB7 ${escHtml(childShort)} failed (${carried} carried into ${escHtml(childShort)})`;
       }
-      resolved.push({ text: `${text} \u2014 resolved`, resolved: true });
+      resolved.push({ text: `${text}: resolved`, resolved: true });
     }
     if (steps.length === 0) {
       steps.push({ text: "Board is up to date.", priority: "low" });
@@ -9370,6 +9374,115 @@ ${log || ""}`;
     };
   }
 
+  // apps/dashboard/static/src/shell/resync.js
+  var resync_exports = {};
+  __export(resync_exports, {
+    STALE_AFTER_MS: () => STALE_AFTER_MS,
+    TICK_MS: () => TICK_MS,
+    initResync: () => initResync,
+    isStale: () => isStale,
+    lastSyncedText: () => lastSyncedText,
+    renderSyncedLine: () => renderSyncedLine,
+    runResync: () => runResync,
+    syncedToastText: () => syncedToastText
+  });
+  var STALE_AFTER_MS = 5 * 60 * 1e3;
+  var TICK_MS = 30 * 1e3;
+  function lastSyncedText(iso, now) {
+    if (!iso)
+      return "";
+    const t = Date.parse(iso);
+    if (Number.isNaN(t))
+      return "";
+    const mins = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 6e4));
+    return mins < 1 ? "Last synced just now" : "Last synced " + mins + " min ago";
+  }
+  function isStale(iso, now) {
+    const t = Date.parse(iso || "");
+    if (Number.isNaN(t))
+      return false;
+    return (now == null ? Date.now() : now) - t > STALE_AFTER_MS;
+  }
+  function syncedToastText(res) {
+    const n = (res.added || 0) + (res.changed || 0) + (res.removed || 0);
+    return n === 0 ? "Already up to date" : "Synced " + n + " change" + (n === 1 ? "" : "s");
+  }
+  async function runResync({ project, button, fetchFn, toast, reload, onSynced }) {
+    if (button.disabled)
+      return false;
+    const idleLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = "Syncing";
+    button.setAttribute("aria-busy", "true");
+    try {
+      const resp = await fetchFn("/api/mirror/resync?project=" + encodeURIComponent(project), {
+        method: "POST",
+        headers: { "X-Commander-Client": "dashboard" }
+      });
+      let body = null;
+      try {
+        body = await resp.json();
+      } catch (_) {
+      }
+      if (!resp.ok) {
+        const retry = resp.headers && resp.headers.get && resp.headers.get("Retry-After");
+        const reason = body && body.detail || (resp.status === 429 && retry ? "Retry in " + retry + "s" : "HTTP " + resp.status);
+        throw new Error(reason);
+      }
+      toast(syncedToastText(body), "success");
+      if (onSynced)
+        onSynced(body.last_synced_at);
+      if (reload)
+        await reload();
+      return true;
+    } catch (e) {
+      toast("Resync failed: " + (e && e.message ? e.message : e), "error");
+      return false;
+    } finally {
+      button.disabled = false;
+      button.textContent = idleLabel;
+      button.removeAttribute("aria-busy");
+    }
+  }
+  function renderSyncedLine(el, iso, now) {
+    if (!el)
+      return;
+    const stale = isStale(iso, now);
+    el.textContent = stale ? "Showing data from " + Math.floor(((now == null ? Date.now() : now) - Date.parse(iso)) / 6e4) + " min ago" : lastSyncedText(iso, now);
+    el.classList.toggle("is-stale", stale);
+    el.hidden = !el.textContent;
+  }
+  function initResync({ button, line, getProject, fetchFn, toast, reload, setIntervalFn, clock }) {
+    let iso = null;
+    const now = () => clock ? clock() : Date.now();
+    const paint = () => renderSyncedLine(line, iso, now());
+    const timer = (setIntervalFn || setInterval)(paint, TICK_MS);
+    button.addEventListener("click", () => {
+      runResync({
+        project: getProject(),
+        button,
+        fetchFn,
+        toast,
+        reload,
+        onSynced: (ts) => {
+          iso = ts || iso;
+          paint();
+        }
+      });
+    });
+    return {
+      setSynced(ts) {
+        if (ts) {
+          iso = ts;
+          paint();
+        }
+      },
+      stop() {
+        clearInterval(timer);
+      }
+    };
+  }
+
   // apps/dashboard/static/src/run/run-tickets.js
   var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS2 = ["coder", "tester"];
@@ -9444,10 +9557,10 @@ ${log || ""}`;
     });
   }
   var CHIP = {
-    ok: "background:#DCFCE7;color:#166534",
-    failed: "background:#FEE2E2;color:#991B1B",
-    running: "background:#DBEAFE;color:#1E40AF",
-    pending: "background:#F4F4F5;color:#71717A"
+    ok: "background:var(--green-bg);color:var(--green)",
+    failed: "background:var(--red-bg);color:var(--red)",
+    running: "background:var(--blue-bg);color:var(--blue)",
+    pending: "background:var(--surface-2);color:var(--text-sub)"
   };
   var MARK = { ok: "\u2713", failed: "\u2715", running: "\u25CF", pending: "\u25CB" };
   function _chip(step, startedAt, nowMs) {
@@ -9467,26 +9580,26 @@ ${log || ""}`;
     if (!segs.length)
       return "";
     const total = segs.reduce((a, s) => a + Number(s.duration), 0);
-    const parts = segs.map((s) => `<span class="run-tk-seg" data-step="${_esc5(s.name)}" style="width:${(Number(s.duration) / total * 100).toFixed(1)}%;background:${s.state === "failed" ? "#DC2626" : "#2563EB"}"></span>`).join("");
+    const parts = segs.map((s) => `<span class="run-tk-seg" data-step="${_esc5(s.name)}" style="width:${(Number(s.duration) / total * 100).toFixed(1)}%;background:${s.state === "failed" ? "var(--red)" : "var(--blue)"}"></span>`).join("");
     return `<div class="run-tk-timeline" data-ref="run.timeline" style="display:flex;height:4px;border-radius:2px;overflow:hidden;gap:1px;margin-top:4px">${parts}</div>`;
   }
   function rowHtml(r, opts = {}) {
     const { logAttrs = "", retry = {}, nowMs = Date.now() } = opts;
     const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
-    const iconColor = r.failed ? "#B91C1C" : r.status === "done" ? "#16A34A" : r.current ? "#2563EB" : "#A1A1AA";
+    const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
     const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc5(r.issue)}" data-status="${_esc5(r.status)}"`;
-    const style = r.failed ? "background:#FEF2F2" : r.current ? "background:#EFF6FF;box-shadow:inset 3px 0 0 #2563EB" : "";
+    const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
     const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
     const tl = timelineHtml(r.steps);
     const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc5(r.title || `Ticket #${r.issue}`)}</span>`;
     let body;
     if (r.failed) {
-      body = `<div style="flex:1;min-width:0">${title}${tl}<div class="run-tk-reason" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:#991B1B;margin-top:2px">${_esc5(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc5(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+      body = `<div style="flex:1;min-width:0">${title}${tl}<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc5(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc5(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc5(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
       body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
     }
     const cls = "row run-tk-row" + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
-    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:#71717A">#${_esc5(r.issue)}</span>${body}</div>`;
+    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc5(r.issue)}</span>${body}</div>`;
   }
   var FILTERS = ["all", "failed", "queued"];
   var COLLAPSE_MIN = 2;
@@ -9515,13 +9628,13 @@ ${log || ""}`;
     });
     let list = "";
     if (!rows.length) {
-      list = `<div class="row" style="padding:12px 16px;color:#71717A">No tickets</div>`;
+      list = `<div class="row" style="padding:12px 16px;color:var(--text-sub)">No tickets</div>`;
     } else if (filter === "failed") {
-      list = g.failed.map(one).join("") || `<div class="row" style="padding:12px 16px;color:#71717A">No failed tickets</div>`;
+      list = g.failed.map(one).join("") || `<div class="row" style="padding:12px 16px;color:var(--text-sub)">No failed tickets</div>`;
     } else if (filter === "queued") {
-      list = g.queued.map(one).join("") || `<div class="row" style="padding:12px 16px;color:#71717A">No queued tickets</div>`;
+      list = g.queued.map(one).join("") || `<div class="row" style="padding:12px 16px;color:var(--text-sub)">No queued tickets</div>`;
     } else {
-      const groupRow = (key, label, grp) => `<div class="row run-tk-group" data-group="${key}" style="display:flex;gap:10px;padding:8px 16px;color:#52525B"><span class="mono">${_range(grp)}</span><span>${label}</span><button class="btn sm run-tk-expand" type="button" data-group="${key}" style="margin-left:auto">Expand</button></div>`;
+      const groupRow = (key, label, grp) => `<div class="row run-tk-group" data-group="${key}" style="display:flex;gap:10px;padding:8px 16px;color:var(--text-muted)"><span class="mono">${_range(grp)}</span><span>${label}</span><button class="btn sm run-tk-expand" type="button" data-group="${key}" style="margin-left:auto">Expand</button></div>`;
       let upNextDone = false;
       list = rows.map((r) => {
         if (r.status === "done" && g.done.length >= COLLAPSE_MIN && !expanded.done) {
@@ -9530,14 +9643,14 @@ ${log || ""}`;
         if (r.status === "queued" && g.queued.length >= COLLAPSE_MIN && !expanded.queued) {
           if (r !== g.queued[0])
             return "";
-          return groupRow("queued", `${g.queued.length} queued`, g.queued) + `<div class="row run-tk-upnext" data-ref="run.up-next" style="padding:4px 16px;color:#71717A;font-size:12px">Up next: #${_esc5(r.issue)}${r.title ? ` ${_esc5(r.title)}` : ""}</div>`;
+          return groupRow("queued", `${g.queued.length} queued`, g.queued) + `<div class="row run-tk-upnext" data-ref="run.up-next" style="padding:4px 16px;color:var(--text-sub);font-size:12px">Up next: #${_esc5(r.issue)}${r.title ? ` ${_esc5(r.title)}` : ""}</div>`;
         }
         return one(r);
       }).join("");
     }
     const pill = (key, label, n) => `<button class="btn sm run-tk-filter${filter === key ? " pri" : ""}" type="button" data-filter="${key}" aria-pressed="${filter === key}">${label}${n === null ? "" : ` <span class="run-tk-count">${n}</span>`}</button>`;
-    const note = child ? `Retry collects failed tickets into <b style="color:#18181B">${_esc5(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
-    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid #F0F0F2;background:#FAFAFA;border-radius:0 0 10px 10px;color:#52525B;font-size:12px">${note}</div></section>`;
+    const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc5(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
+    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
   }
   var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {} };
   function _mount2() {
@@ -9659,11 +9772,11 @@ ${log || ""}`;
     interrupted: "Interrupted"
   };
   var SEG_COLOR = {
-    done: "#16A34A",
-    failed: "#DC2626",
-    running: "#2563EB",
-    skipped: "#A1A1AA",
-    queued: "#E4E4E7"
+    done: "var(--green)",
+    failed: "var(--red)",
+    running: "var(--blue)",
+    skipped: "var(--text-sub)",
+    queued: "var(--border)"
   };
   function runStatusLabel(run, stopping = false) {
     if (!run)
@@ -9889,11 +10002,11 @@ ${log || ""}`;
   }
   var EVENT_LABEL = { dispatched: "Dispatched by", babysitter_reset: "Babysitter reset", heartbeat_expired: "Heartbeat expired", timeout: "Timed out", failure: "Failure" };
   var EVENT_STYLE = {
-    dispatched: "background:#DBEAFE;color:#1E40AF",
-    babysitter_reset: "background:#FEF3C7;color:#92400E",
-    heartbeat_expired: "background:#FEF3C7;color:#92400E",
-    timeout: "background:#FEE2E2;color:#991B1B",
-    failure: "background:#FEE2E2;color:#991B1B"
+    dispatched: "background:var(--blue-bg);color:var(--blue)",
+    babysitter_reset: "background:var(--amber-bg);color:var(--amber)",
+    heartbeat_expired: "background:var(--amber-bg);color:var(--amber)",
+    timeout: "background:var(--red-bg);color:var(--red)",
+    failure: "background:var(--red-bg);color:var(--red)"
   };
   function fmtEventTime(iso) {
     const t = Date.parse(iso);
@@ -9906,14 +10019,14 @@ ${log || ""}`;
   function eventRowHtml(e) {
     const type = EVENT_LABEL[e.type] ? e.type : "failure";
     const detail = type === "dispatched" ? e.dispatcher || "unknown" : e.message || "";
-    return `<div class="row run-ev-row" data-event-type="${_esc7(type)}" style="display:flex;align-items:center;gap:10px;padding:6px 16px"><span class="mono run-ev-time" style="color:#71717A">${_esc7(fmtEventTime(e.at))}</span><span class="st run-ev-type" style="${EVENT_STYLE[type]}">${_esc7(EVENT_LABEL[type])}</span><span class="run-ev-detail" style="min-width:0;overflow-wrap:anywhere">${_esc7(detail)}</span></div>`;
+    return `<div class="row run-ev-row" data-event-type="${_esc7(type)}" style="display:flex;align-items:center;gap:10px;padding:6px 16px"><span class="mono run-ev-time" style="color:var(--text-sub)">${_esc7(fmtEventTime(e.at))}</span><span class="st run-ev-type" style="${EVENT_STYLE[type]}">${_esc7(EVENT_LABEL[type])}</span><span class="run-ev-detail" style="min-width:0;overflow-wrap:anywhere">${_esc7(detail)}</span></div>`;
   }
   function eventsHtml(events) {
-    const list = events && events.length ? events.map(eventRowHtml).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:#71717A">No events yet</div>`;
-    return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
+    const list = events && events.length ? events.map(eventRowHtml).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
+    return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
   }
   function logTailShellHtml(target) {
-    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b><span class="mono" style="color:#71717A;font-size:12px">#${_esc7(target.issue)} \xB7 ${_esc7(target.agent)}</span><a class="btn sm run-log-full" style="margin-left:auto" href="${_esc7(fullLogUrl(target))}" data-fd-log="${_esc7(target.issue)}" data-fd-sprint="${_esc7(target.sprint)}" data-fd-project="${_esc7(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:#18181B;color:#E4E4E7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
+    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc7(target.issue)} \xB7 ${_esc7(target.agent)}</span><a class="btn sm run-log-full" style="margin-left:auto" href="${_esc7(fullLogUrl(target))}" data-fd-log="${_esc7(target.issue)}" data-fd-sprint="${_esc7(target.sprint)}" data-fd-project="${_esc7(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
   }
   function applyLogText(body, text) {
     const was = isAtBottom(body);
@@ -9938,10 +10051,10 @@ ${log || ""}`;
     let lastHtml = "";
     if (last) {
       const when = fmtLastRun(last.finished_at, now);
-      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc7(last.status)}">${_esc7(last.status)}</span> <span class="mono">${_esc7(last.sprint_label || "")}</span> <span style="color:#71717A">${when ? `finished ${_esc7(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc7(last.sprint_label || "")}">View in History</a></div>`;
+      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc7(last.status)}">${_esc7(last.status)}</span> <span class="mono">${_esc7(last.sprint_label || "")}</span> <span style="color:var(--text-sub)">${when ? `finished ${_esc7(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc7(last.sprint_label || "")}">View in History</a></div>`;
     }
-    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc7(next.label)}</span> <span style="color:#71717A">${_esc7(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc7(next.label)}">Run</button></div>` : "";
-    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:#fff;border:1px solid #E4E4E7;border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
+    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc7(next.label)}</span> <span style="color:var(--text-sub)">${_esc7(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc7(next.label)}">Run</button></div>` : "";
+    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
   }
   var _s3 = { run: null, runId: null, target: null, key: "", timer: null, events: null, evSig: "" };
   var _el = (id) => typeof document !== "undefined" ? document.getElementById(id) : null;
@@ -10512,10 +10625,10 @@ ${log || ""}`;
   var TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
   var KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
   var TYPE_COLOR = {
-    failed: "background:#FEE2E2;color:#991B1B",
-    merge: "background:#DCFCE7;color:#166534",
-    uat: "background:#DBEAFE;color:#1E40AF",
-    not_ready: "background:#FEF3C7;color:#92400E"
+    failed: "background:var(--red-bg);color:var(--red)",
+    merge: "background:var(--green-bg);color:var(--green)",
+    uat: "background:var(--blue-bg);color:var(--blue)",
+    not_ready: "background:var(--amber-bg);color:var(--amber)"
   };
   function rowType(row) {
     return row.type || KIND_TO_TYPE[row.kind] || "not_ready";
@@ -10608,9 +10721,9 @@ ${log || ""}`;
       }
       let style = "";
       if (pct != null && pct >= 90)
-        style = ' style="background:#FEE2E2;color:#991B1B;border-color:#FCA5A5"';
+        style = ' style="background:var(--red-bg);color:var(--red);border-color:var(--red)"';
       else if (pct != null && pct >= 80)
-        style = ' style="background:#FEF3C7;color:#92400E;border-color:#FCD34D"';
+        style = ' style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber)"';
       const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
       const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
       const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
@@ -10828,7 +10941,7 @@ ${log || ""}`;
     const legend = legendText(counts);
     const s = progressSegments(counts);
     const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "#16A34A", s.doneCount + " done") + seg("failed", s.failed, "#DC2626", s.failedCount + " failed") + seg("running", s.running, "#2563EB", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
   }
   function shownCounts(p) {
     const c = p.counts || {};
@@ -10889,9 +11002,9 @@ ${log || ""}`;
   var COLUMNS2 = ["Project", "Env", "Branch", "Commit", "Status", "Port", "Drift vs develop"];
   var ENV_ORDER = { prd: 0, uat: 1 };
   var STATUS = {
-    running: { label: "Running", bg: "#DCFCE7", fg: "#166534" },
-    stopped: { label: "Stopped", bg: "#FEE2E2", fg: "#991B1B" },
-    unknown: { label: "Unknown", title: "Status unknown: this environment is not hosted on this machine, so its run state cannot be checked.", bg: "#F4F4F5", fg: "#52525B" }
+    running: { label: "Running", bg: "var(--green-bg)", fg: "var(--green)" },
+    stopped: { label: "Stopped", bg: "var(--red-bg)", fg: "var(--red)" },
+    unknown: { label: "Unknown", title: "Status unknown: this environment is not hosted on this machine, so its run state cannot be checked.", bg: "var(--surface-2)", fg: "var(--text-muted)" }
   };
   function statusKey(state) {
     return state === "running" ? "running" : state === "stopped" ? "stopped" : "unknown";
@@ -10910,7 +11023,7 @@ ${log || ""}`;
     const k = statusKey(state);
     const s = STATUS[k];
     const d = driftInfo(card.commits_behind);
-    const driftCell = d.behind ? '<span class="ov-chip" style="background:#FEF3C7;color:#92400E">' + esc(d.text) + "</span>" : esc(d.text);
+    const driftCell = d.behind ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc(d.text) + "</span>" : esc(d.text);
     return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td><strong>' + esc(card.project) + '</strong></td><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
@@ -11079,6 +11192,7 @@ ${log || ""}`;
   }
   globalThis.commanderShellCache = shell_cache_exports;
   globalThis.commanderHealth = createHealthTracker((ok) => setLiveState(ok));
+  globalThis.commanderResync = resync_exports;
   globalThis.runHeaderUpdate = runHeaderUpdate;
   globalThis.runHeaderInit = runHeaderInit;
   runHeaderInit();

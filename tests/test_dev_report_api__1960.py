@@ -65,9 +65,9 @@ def test_dev_report_api__404_when_no_artifact_exists_and_no_force(client):
     # and that's OK because it means the AC is not properly implemented
     assert r.status_code == 404
     error_body = r.json()
-    assert "error" in error_body
-    assert past_date in error_body["error"]
-    assert "No dev report artifact found" in error_body["error"]
+    assert "detail" in error_body
+    assert past_date in error_body["detail"]
+    assert "No dev report artifact found" in error_body["detail"]
 
 
 def test_dev_report_api__force_regenerates_and_stores(client):

@@ -205,7 +205,13 @@ def run_issue_estimate(job_id: str, issue_id: int, repo: str) -> None:
         except Exception:
             pass
 
-        project_root = _project_root_path(repo)
+        try:
+            project_root = _project_root_path(repo)
+        except Exception as e:
+            job["status"] = "failed"
+            job["error"] = f"Could not resolve project '{repo}': {e}"
+            _persist_job(job)
+            return
         estimates_dir = _commander_dir(project_root) / "estimates"
         estimates_dir.mkdir(parents=True, exist_ok=True)
         (estimates_dir / f"issue-{issue_id}.json").write_text(
@@ -248,7 +254,13 @@ def run_sprint_estimate(job_id: str, sprint_label: str, repo: str) -> None:
         _persist_job(job)
         return
 
-    project_root = _project_root_path(repo)
+    try:
+        project_root = _project_root_path(repo)
+    except Exception as e:
+        job["status"] = "failed"
+        job["error"] = f"Could not resolve project '{repo}': {e}"
+        _persist_job(job)
+        return
     estimates_dir = _commander_dir(project_root) / "estimates"
     estimates_dir.mkdir(parents=True, exist_ok=True)
 

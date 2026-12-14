@@ -9,6 +9,9 @@ on:
     paths:
       - 'tests/**'
       - 'scripts/check_no_live_http_in_tests.py'
+      - 'scripts/check_no_unmocked_ticket_create_in_tests.py'
+      - 'scripts/unmocked_ticket_create_allowlist.txt'
+      - 'apps/dashboard/tests/**'
       - 'tests/.live-http-allowlist'
       - '.github/workflows/no-live-http.yml'
   push:
@@ -33,3 +36,6 @@ jobs:
 
       - name: Run check
         run: python3 scripts/check_no_live_http_in_tests.py tests/
+
+      - name: Run unmocked ticket-create check
+        run: python3 scripts/check_no_unmocked_ticket_create_in_tests.py

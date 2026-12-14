@@ -40,18 +40,21 @@ test('AC2 filters change visible rows and counts', () => {
   assert.equal(count(q, /class="row run-tk-row/g), 2);
 });
 
-test('AC3 done group collapses to one row and expands; up next shown', () => {
+test('AC3 done group collapses to one row and expands; queued tickets listed in full', () => {
   const c = runTicketsHtml(run());
-  assert.equal(count(c, /run-tk-group"/g), 2); // done + queued groups
+  assert.equal(count(c, /run-tk-group"/g), 1); // done group only; queued are individual rows
   assert.match(c, /data-group="done"/);
+  assert.doesNotMatch(c, /data-group="queued"/);
   assert.doesNotMatch(c, /data-issue="1"/);
-  assert.match(c, /Up next: #5/);
+  assert.match(c, /data-issue="5"/); assert.match(c, /data-issue="6"/);
+  assert.match(c, /Next up/);
+  assert.doesNotMatch(c, /Up next:/);
   const e = runTicketsHtml(run(), { expanded: { done: true } });
   assert.match(e, /data-issue="1"/); assert.match(e, /data-issue="2"/);
   assert.doesNotMatch(e, /data-group="done"/);
 });
 
-test('AC4 log card requests tail endpoint for current ticket/agent and appends lines', async () => {
+test('AC4 log card requests dispatch log endpoint for current ticket/agent and appends lines', async () => {
   const mounts = {
     'run-log-mount': { firstChild: null, _h: '', set innerHTML(v) { this._h = v; this.firstChild = v ? {} : null; this.body.textContent = ''; },
       body: { textContent: '', scrollHeight: 0, scrollTop: 0, clientHeight: 0 }, querySelector() { return this.body; } },
@@ -62,14 +65,14 @@ test('AC4 log card requests tail endpoint for current ticket/agent and appends l
   const f = async (u) => {
     urls.push(u);
     if (u.endsWith('/events')) return { ok: true, json: async () => ({ events: [] }) };
-    if (u.includes('/log/tail')) return { ok: true, json: async () => ({ content: 'line1\nline2' }) };
-    return { ok: true, json: async () => ({ status: 'running', sprint_label: 'sprint-9', current_issue: 4, current_step: 'tester', repo: 'o/r' }) };
+    if (u.includes('/api/sprints/dispatch/r1/log')) return { ok: true, text: async () => 'line1\nline2' };
+    return { ok: true, json: async () => ({ status: 'running', sprint_label: 'sprint-9', current_issue: 4, current_step: 'tester', repo: 'o/r', run_id: 'r1' }) };
   };
   await runLogEventsUpdate({ dispatch: { run_id: 'r1' } }, f);
   await new Promise((r) => setImmediate(r));
   runLogEventsStop();
   delete globalThis.document;
-  assert.ok(urls.includes('/runs/sprint-9/4/tester/log/tail'), urls.join(','));
+  assert.ok(urls.includes('/api/sprints/dispatch/r1/log?issue=4&step=tester&tail=200'), urls.join(','));
   assert.equal(mounts['run-log-mount'].body.textContent, 'line1\nline2');
 });
 

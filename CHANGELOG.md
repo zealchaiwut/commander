@@ -1,5 +1,11 @@
 # Changelog
 
+## Sprint 1040
+
+**Project board (#2881):** new `POST /api/mirror/resync` runs one mirror sync for a project on demand (reusing the existing mirror sync, 10s per-project rate limit, 429 with `Retry-After`). `last_synced_at` is added to `/api/home` and `/api/sidebar`. The project header gains a Resync from GitHub button and a Last synced line that ticks every 30s; the board reloads in place. Bundle rebuilt.
+
+- [#2881](https://github.com/zealchaiwut/commander/issues/2881) Resync from GitHub button and last-synced time on the project board — 2026-12-14
+
 ## Sprint 1038
 
 Dashboard revamp follow-ups. **Brain removal (#2859):** the Brain tab, its `routers/brain.py` and `brain_service.py` routes, the Clean up empty sprints button and the Plan next sprint button are removed from the UI (the plan-next route stays); tests covering only those surfaces were deleted or updated. **Settings (#2860):** Dev report and Diagnostics move under Global settings. **Overview (#2861, #2862):** header title and subtitle stack, Environments lists prd first and is always visible; "Started by" reads Claude Code from the `X-Commander-Client` header and last-run results replace "All clear". **Data cleanup (#2863):** new `scripts/cleanup_revamp_data.py` (`--dry-run` default, `--apply`, `--db`) archives mislabelled August sprints and deletes empty draft sprints. **CLI (#2864):** `cmdr status` prints the resolver-based report with a progress bar, failures and a Needs you section (see `docs/cmdr.md`).

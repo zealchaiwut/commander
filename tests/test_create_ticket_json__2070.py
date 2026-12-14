@@ -6,24 +6,31 @@ AC3: JSON path is covered by response_model (TicketCreateResponse).
 AC4: Behavioral tests for JSON path; regression test for multipart path.
 AC5: Verify both code paths execute successfully without breaking changes.
 """
-import os
 import pytest
-import httpx
 
+@pytest.fixture
+def gh_double(monkeypatch):
+    """In-process GitHub double (issue #2883): no gh call, no estimator, no network."""
+    import server
+    created = []
 
-# Resolved from UAT .env at runtime; see tester skill Step 0.
-# Default fallback kept only as last-resort if env vars not exported.
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "8001")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
+    def fake_create_issue(title, body="", labels=None, repo_name=None, milestone=None):
+        created.append({"title": title, "labels": labels, "repo": repo_name})
+        return 4242, "https://github.com/example/repo/issues/4242"
+
+    monkeypatch.setattr(server.github_client, "create_issue", fake_create_issue)
+    monkeypatch.setattr(server.github_client, "get_repo_for_operation", lambda p=None: None)
+    monkeypatch.setattr(server.github_client, "invalidate", lambda *a, **k: None)
+    monkeypatch.setattr(server, "_run_estimator_for_issue", lambda *a, **k: None)
+    return created
 
 
 @pytest.fixture
-def client():
-    with httpx.Client(base_url=BASE_URL, timeout=30.0) as c:
-        yield c
+def client(gh_double):
+    from fastapi.testclient import TestClient
+    import server
+    # No `with` block: lifespan/startup does not run.
+    return TestClient(server.app, raise_server_exceptions=False)
 
 
 # ── Acceptance Criteria ────────────────────────────────────────────────────────

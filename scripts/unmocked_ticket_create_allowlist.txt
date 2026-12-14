@@ -1,8 +1,4 @@
 # Test files that still POST /api/tickets/create to a live UAT server (issue #2883).
 # These create real GitHub tickets. Convert each to TestClient + a github_client.create_issue
 # double, then delete its line and lower max-entries. The list may only shrink.
-# max-entries: 4
-test_create_ticket_json__2070.py
-test_json_validation_error_format__2119.py
-test_estimate_single_tickets__267.py
-test_fix_new_ticket_buttons_to_open_current_ui__272.py
+# max-entries: 0

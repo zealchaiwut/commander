@@ -1390,7 +1390,7 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
 
 def _gate_sprint_pr(
     *, sprint_branch: str, target: str = "develop", repo: str, cwd: Path,
-    python: Optional[str] = None, **kw
+    python: Optional[str] = None, run_id: Optional[str] = None, **kw
 ) -> tuple[bool, str]:
     """Baseline-delta check for the sprint → develop PR (AC #2316 + #2329).
 
@@ -1452,39 +1452,91 @@ def _gate_sprint_pr(
     import shutil
     import tempfile
 
-    tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
-    wt = str(Path(tmpdir) / "wt")
-    try:
-        subprocess.run(
-            ["git", "fetch", "origin", sprint_branch],
-            cwd=str(cwd), capture_output=True, text=True, timeout=120,
+    import datetime as _dt
+
+    if run_id:
+        log_path = commander_dir / "logs" / "dispatch" / run_id / "sprint-pr-gate.log"
+    else:
+        stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        log_path = commander_dir / "logs" / (
+            f"sprint-pr-gate-{sprint_branch.replace('/', '-')}-{stamp}.log"
         )
-        add = subprocess.run(
-            ["git", "worktree", "add", "--detach", wt, f"origin/{sprint_branch}"],
-            cwd=str(cwd), capture_output=True, text=True, timeout=120,
-        )
-        if add.returncode != 0:
-            return False, (
-                f"could not create worktree for origin/{sprint_branch}: "
-                f"{(add.stderr or add.stdout).strip()[:300]}"
-            )
+
+    def _write_log(text: str, attempt: int) -> None:
+        # Written before the worktree is removed so the evidence outlives it.
         try:
-            py_kw = {"python": python} if python else {}
-            result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
-            output = (result.stdout or "") + (result.stderr or "")
-        except subprocess.TimeoutExpired:
-            return False, f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
-        except Exception as exc:
-            return False, f"baseline-delta check could not run: {exc}"
-    finally:
-        try:
-            subprocess.run(
-                ["git", "worktree", "remove", "--force", wt],
-                cwd=str(cwd), capture_output=True, text=True, timeout=60,
-            )
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "a" if attempt > 1 else "w", encoding="utf-8") as fh:
+                if attempt > 1:
+                    fh.write(f"\n\n===== attempt {attempt} =====\n")
+                fh.write(text)
         except Exception:  # noqa: BLE001
             pass
-        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def _measure(attempt: int):
+        """One pytest run in a fresh worktree -> (rc, output, error_msg)."""
+        tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
+        wt = str(Path(tmpdir) / "wt")
+        try:
+            subprocess.run(
+                ["git", "fetch", "origin", sprint_branch],
+                cwd=str(cwd), capture_output=True, text=True, timeout=120,
+            )
+            add = subprocess.run(
+                ["git", "worktree", "add", "--detach", wt, f"origin/{sprint_branch}"],
+                cwd=str(cwd), capture_output=True, text=True, timeout=120,
+            )
+            if add.returncode != 0:
+                return None, "", (
+                    f"could not create worktree for origin/{sprint_branch}: "
+                    f"{(add.stderr or add.stdout).strip()[:300]}"
+                )
+            try:
+                py_kw = {"python": python} if python else {}
+                result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
+                out = (result.stdout or "") + (result.stderr or "")
+                rc = result.returncode
+                _write_log(f"# pytest rc={rc}\n{out}", attempt)
+                return rc, out, None
+            except subprocess.TimeoutExpired:
+                return None, "", f"baseline-delta check timed out after {timeout}s on {sprint_branch}"
+            except Exception as exc:
+                return None, "", f"baseline-delta check could not run: {exc}"
+        finally:
+            try:
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", wt],
+                    cwd=str(cwd), capture_output=True, text=True, timeout=60,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    rc, output, err = _measure(1)
+    if err:
+        return False, err
+    _c = _parse_pytest_output(output)
+    if _c.passed + _c.failed == 0:
+        # An empty run (killed, OOM, INTERNALERROR) must not read as 0/0 green.
+        # Retry once in a fresh worktree before refusing.
+        rc, output, err = _measure(2)
+        if err:
+            return False, err
+        _c = _parse_pytest_output(output)
+        if _c.passed + _c.failed == 0:
+            return False, (
+                f"the suite executed no tests on {sprint_branch} "
+                f"(0 passed, 0 failed) after one retry; pytest rc={rc} "
+                f"(negative = killed by signal {abs(rc) if rc is not None and rc < 0 else 'N'}); "
+                f"last 1500 chars of output: {output[-1500:]!r}; "
+                f"gate log: {log_path}"
+            )
+    if rc is not None and rc < 0:
+        return False, (
+            f"pytest was killed by signal {abs(rc)} (rc={rc}) on {sprint_branch} "
+            f"after a partial summary; result is not trustworthy; "
+            f"last 1500 chars of output: {output[-1500:]!r}; gate log: {log_path}"
+        )
 
     failed_ids = parse_failed_test_ids(output)
     error_ids = parse_errored_test_ids(output)
@@ -1509,7 +1561,8 @@ def _gate_sprint_pr(
         errored_now=errored_now,
         erroring_test_ids_now=error_ids,
     )
-    return check.allowed, check.summary()
+    summary = check.summary()
+    return check.allowed, f"{summary} (gate log: {log_path})" if not check.allowed else summary
 
 
 def _open_sprint_pr(
@@ -1530,6 +1583,7 @@ def _open_sprint_pr(
 
     gate_ok, gate_msg = _gate_sprint_pr(
         sprint_branch=branch, target="develop", repo=repo, cwd=cwd, python=python,
+        run_id=getattr(run, "run_id", None),
     )
     if not gate_ok:
         run.sprint_pr_error = f"baseline gate refused: {gate_msg}"

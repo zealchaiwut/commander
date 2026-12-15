@@ -1,5 +1,11 @@
 # Changelog
 
+## Sprint 1043
+
+**Sprint-PR baseline gate (#2918):** the gate in `dispatch_runner` that runs pytest before the sprint → develop PR now keeps the pytest return code and output instead of discarding them. The full output is written to a gate log (`logs/dispatch/<run_id>/sprint-pr-gate.log` under the project's `.commander`, or `logs/sprint-pr-gate-<branch>-<stamp>.log` without a run id) before the temporary worktree is removed. An empty run (0 passed, 0 failed: killed, OOM or INTERNALERROR) is retried once in a fresh worktree. A negative rc with a partial summary also refuses. Refusals now carry the rc, the last 1500 characters of output and the log path rather than an opaque 0/0 message.
+
+- [#2918](https://github.com/zealchaiwut/commander/issues/2918) Sprint-PR baseline gate keeps rc and output — 2026-12-15
+
 ## Sprint 1041
 
 **Agent GitHub writes (#2913):** spawned agents now always receive a `GH_TOKEN`. `agent_cli.resolve_gh_token()` uses `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token` (5s timeout, cached for the process lifetime), because launchd-spawned children cannot reach the macOS Keychain and `gh issue edit` failed silently. `POST /api/sprints/{label}/dispatch` runs `check_gh_token(repo)` first and returns 400 with a clear message when the token is missing or lacks issue-edit scope. When a coder or tester step reports success but the SIT/UAT label is missing, `ticket_verify.verify_step` has Commander apply it through the state machine (a tester with an unmerged open PR is still a failure). `tests/test_agent_cli__claude_bin.py` was fixed for the new token handling.

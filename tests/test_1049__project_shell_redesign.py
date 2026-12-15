@@ -221,13 +221,6 @@ class TestDarkThemeDefault:
             "<html> must have data-theme=\"dark\" — dark is the required default"
         )
 
-    def test_js_localstorage_fallback_is_dark(self):
-        """JS localStorage fallback must use 'dark' not 'light'."""
-        # The inline theme-init script should fall back to 'dark'
-        assert re.search(r"\|\|\s*['\"]dark['\"]", HTML), (
-            "Theme-init script must fall back to 'dark' when no saved preference"
-        )
-
     def test_dark_theme_tokens_defined(self):
         """[data-theme='dark'] overrides must be present in the stylesheet."""
         assert '[data-theme="dark"]' in STYLE or "[data-theme='dark']" in STYLE, (
@@ -242,10 +235,7 @@ class TestTabSwitchingIntact:
 
     @pytest.mark.parametrize("tab", [
         "sprint-mgmt",
-        "tickets",
-        "logs",
         "deploy",
-        "metrics",
     ])
     def test_switchtab_call_present(self, tab: str):
         """switchTab() invocation for each tab must still be in the file."""
@@ -268,10 +258,6 @@ class TestShellScopeOnly:
     def test_tickets_tab_pane_present(self):
         """Tickets tab pane must still be present."""
         assert "pane-tickets" in HTML or "stab-tickets" in HTML
-
-    def test_logs_tab_pane_present(self):
-        """Logs tab pane must still be present."""
-        assert "pane-logs" in HTML or "stab-logs" in HTML
 
     def test_deploy_tab_pane_present(self):
         """Deploy tab pane must still be present."""

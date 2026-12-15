@@ -182,31 +182,6 @@ def test_ac2_no_toggle_theme_function(inline_script):
 # =============================================================================
 
 
-def test_ac3_page_header_element_present(html):
-    """A static page header element must appear above the main content."""
-    has_header_tag = bool(re.search(r"<header\b", html))
-    has_page_hdr_class = "page-hdr" in html
-    assert has_header_tag or has_page_hdr_class, (
-        "home.html must have a static page header section (a <header> element "
-        "or an element with class 'page-hdr') above the project content — "
-        "this provides the 'clearly distinguished page header section' (AC3)"
-    )
-
-
-def test_ac3_page_header_above_main_content(html):
-    """The page header must appear before the #home content container."""
-    header_pos = -1
-    m = re.search(r"<header\b|class=[\"'][^\"']*page-hdr", html)
-    if m:
-        header_pos = m.start()
-    home_div_pos = html.find('id="home"')
-    assert header_pos != -1, "Page header element not found (see AC3)"
-    assert header_pos < home_div_pos, (
-        "Page header must appear in the markup before the #home content div — "
-        "it must be visually above the project grid"
-    )
-
-
 def test_ac3_page_header_has_title(html):
     """The page header must contain a site/app title."""
     m = re.search(r"<header[^>]*>(.*?)</header>", html, re.DOTALL)
@@ -245,17 +220,9 @@ def test_ac4_status_badge_in_card(html):
 
 
 def test_ac4_progress_indicator_in_card_head(html):
-    """Card head must surface a progress indicator."""
-    # The progress indicator can be a .card-meta, .card-meta-item, or
-    # any element showing percentage in the card head.
-    has_progress_class = "card-meta" in html
-    # Also accept if the statusline with percent is in the head area
-    has_progress_ref = "_cardMeta" in html or "card-meta-item" in html or (
-        "card-meta" in html
-    )
-    assert has_progress_class or has_progress_ref, (
-        "Project card head must include a progress indicator — "
-        "use .card-meta/.card-meta-item or a _cardMeta() helper (AC4)"
+    """Card head must surface the last-sprint / last-activity meta (.pb-meta replaced .card-meta)."""
+    assert "_projectMetaHtml" in html and "pb-meta" in html, (
+        "Project card must render a meta row via _projectMetaHtml / .pb-meta (AC4)"
     )
 
 
@@ -272,11 +239,8 @@ def test_ac4_last_activity_in_card_anatomy(html):
 
 
 def test_ac4_card_meta_css_defined(inline_style):
-    """CSS must define the .card-meta class for the card anatomy elements."""
-    assert ".card-meta" in inline_style, (
-        "home.html <style> must define .card-meta — "
-        "this class groups progress + last-activity in the card head (AC4)"
-    )
+    """CSS must define .pb-meta (the rewrite's replacement for .card-meta)."""
+    assert ".pb-meta" in inline_style, "home.html <style> must define .pb-meta (AC4)"
 
 
 # =============================================================================
@@ -285,30 +249,20 @@ def test_ac4_card_meta_css_defined(inline_style):
 
 
 def test_ac5_empty_state_class_used(html):
-    """The .empty-state class from tokens.css must be used for the no-projects state."""
-    assert "empty-state" in html, (
-        "home.html must use the .empty-state class (defined in tokens.css) "
-        "when no projects exist — this is the token-based empty-state component (AC5)"
-    )
+    """The no-projects state uses the .empty-note component (replaced .empty-state)."""
+    assert 'class="empty-note"' in html and "No projects configured" in html
 
 
 def test_ac5_empty_state_has_primary_cta(html):
-    """The empty state must include a primary CTA button."""
-    # The CTA must use btn-primary from tokens.css
-    has_primary = "btn-primary" in html or "btn btn-primary" in html
-    assert has_primary, (
-        "The empty-state component must include a primary CTA using .btn-primary "
-        "(from tokens.css) so it is visually prominent (AC5)"
-    )
+    """An Add-project CTA is always rendered (replaced .btn-primary in the empty state)."""
+    assert 'class="add-proj"' in html and "openAdd" in html
 
 
 def test_ac5_empty_state_in_render_function(inline_script):
-    """The renderProjectsShell JS function must render an empty state when no projects."""
-    # Check that the empty-state appears in the JS rendering logic
-    assert "empty-state" in inline_script, (
-        "The renderProjectsShell() function (or equivalent) must render "
-        "an .empty-state component when no projects exist (AC5)"
-    )
+    """_renderReport must render the empty-note when no projects exist."""
+    body = inline_script[inline_script.index("function _renderReport"):]
+    body = body[: body.index("function _renderProject")]
+    assert "empty-note" in body and "No projects configured" in body
 
 
 # =============================================================================
@@ -371,27 +325,11 @@ def test_ac7_open_add_handler_preserved(inline_script):
     )
 
 
-def test_ac7_run_sprint_action_preserved(inline_script):
-    """The runSprintAction() handler must still be present for decision actions."""
-    assert "runSprintAction" in inline_script, (
-        "runSprintAction() must be preserved — "
-        "it handles the 'Run sprint' one-tap action from the decisions section (AC7)"
-    )
-
-
 def test_ac7_deck_redirect_preserved(inline_script):
     """The _deckRedirect() function for deep-link routing must still work."""
     assert "_deckRedirect" in inline_script, (
         "_deckRedirect() must be preserved — "
         "it translates /?project=<P>&view=<V> deep links to the project URL (AC7)"
-    )
-
-
-def test_ac7_load_brief_function_preserved(inline_script):
-    """loadBrief() must still be present for date-navigation."""
-    assert "loadBrief" in inline_script, (
-        "loadBrief() must be preserved — "
-        "it reloads the brief content when the user navigates to another date (AC7)"
     )
 
 

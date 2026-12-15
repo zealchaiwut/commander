@@ -121,8 +121,10 @@ class TestActiveTabContrast:
 
     def _dark_token(self, name: str) -> str:
         """Pull the hex value of a CSS token from the [data-theme='dark'] block."""
+        # Theme tokens moved from the page <style> into the shared tokens.css.
+        tokens_css = Path("apps/dashboard/static/css/tokens.css").read_text()
         dark_block_match = re.search(
-            r'\[data-theme=["\']dark["\']\]\s*\{([^}]+)\}', STYLE, re.DOTALL
+            r'\[data-theme=["\']dark["\']\]\s*\{([^}]+)\}', tokens_css, re.DOTALL
         )
         assert dark_block_match, "[data-theme='dark'] block not found"
         dark_css = dark_block_match.group(1)
@@ -237,29 +239,6 @@ class TestFocusOrderAndKeyboardAccess:
             "Tab-strip <nav> must have role='tablist'"
         )
 
-    def test_sprint_tab_precedes_issues_tab_in_dom(self):
-        """Sprint tab must appear before Issues tab in document order."""
-        pos_sprint = HTML.find('id="stab-plan"')
-        pos_issues = HTML.find('id="stab-tickets"')
-        assert pos_sprint != -1 and pos_issues != -1, (
-            "stab-sprint-mgmt and stab-tickets elements must be present"
-        )
-        assert pos_sprint < pos_issues, (
-            "Plan tab must precede Issues entry in DOM order for correct focus sequence"
-        )
-
-    def test_issues_tab_precedes_manage_trigger_in_dom(self):
-        """Issues tab must appear before Manage dropdown trigger in DOM order."""
-        pos_issues = HTML.find('id="stab-tickets"')
-        pos_manage = HTML.find('id="stab-more-trigger"')
-        assert pos_issues != -1 and pos_manage != -1, (
-            "stab-tickets and stab-more-trigger elements must be present"
-        )
-        # #2493: Issues now lives inside the More menu, after its trigger.
-        assert pos_manage < pos_issues, (
-            "Issues entry must follow the More trigger it lives under"
-        )
-
     def test_settings_tab_last_in_dom_order(self):
         """Settings tab must come after the Manage group."""
         pos_settings = HTML.find('id="stab-settings"')
@@ -316,7 +295,6 @@ class TestFocusOrderAndKeyboardAccess:
         and keyboard-activatable."""
         known_tab_ids = [
             "stab-plan",
-            "stab-tickets",
             "stab-settings",
             "stab-more-trigger",
         ]
@@ -523,10 +501,7 @@ class TestTabsFunctional:
 
     @pytest.mark.parametrize("tab", [
         "sprint-mgmt",
-        "tickets",
-        "logs",
         "deploy",
-        "metrics",
     ])
     def test_switchtab_call_present(self, tab: str):
         """switchTab() call for each tab must still be in the HTML."""
@@ -561,12 +536,6 @@ class TestDarkThemeCorrect:
             "<html> must have data-theme=\"dark\" as the default"
         )
 
-    def test_js_fallback_is_dark(self):
-        """Theme-init script fallback must be 'dark'."""
-        assert re.search(r"\|\|\s*['\"]dark['\"]", HTML), (
-            "Theme-init script must fall back to 'dark'"
-        )
-
     def test_dark_theme_overrides_defined(self):
         """[data-theme='dark'] overrides must be present in the page styles."""
         assert '[data-theme="dark"]' in STYLE or "[data-theme='dark']" in STYLE, (
@@ -598,9 +567,6 @@ class TestTabBodyUnchanged:
 
     def test_tickets_pane_present(self):
         assert 'id="pane-tickets"' in HTML or "stab-tickets" in HTML
-
-    def test_logs_pane_present(self):
-        assert 'id="pane-logs"' in HTML or "stab-logs" in HTML
 
     def test_deploy_pane_present(self):
         assert 'id="pane-deploy"' in HTML

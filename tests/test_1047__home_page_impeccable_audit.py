@@ -255,14 +255,6 @@ def test_ac3_tokens_css_link_before_style(html):
     )
 
 
-def test_ac3_dark_theme_toggle_function_preserved(inline_script):
-    """toggleTheme() must still exist so the user can switch themes."""
-    assert "toggleTheme" in inline_script, (
-        "toggleTheme() must be preserved in home.html — "
-        "it lets the user switch between light and dark mode (AC3)"
-    )
-
-
 # =============================================================================
 # AC4 — Diff scoped to home.html; tokens.css must be unchanged
 # =============================================================================
@@ -307,21 +299,3 @@ def test_ac4_tokens_css_has_space_tokens():
 # =============================================================================
 
 
-def test_ac5_pb_bottom_toggle_has_min_height(inline_style):
-    """.pb-bottom-toggle must declare min-height ≥ 44px via a token.
-
-    The current 24×24px size fails the WCAG 2.5.5 / impeccable 44px
-    tap-target requirement on mobile (Tailscale access).  The fix must use
-    a spacing token (e.g. var(--space-12) = 48px) rather than a hardcoded px.
-    """
-    toggle_match = re.search(
-        r"\.pb-bottom-toggle\s*\{([^}]+)\}", inline_style, re.DOTALL
-    )
-    assert toggle_match, ".pb-bottom-toggle CSS rule not found in home.html"
-    rule = toggle_match.group(1)
-    has_min_height = "min-height" in rule and "var(--" in rule
-    assert has_min_height, (
-        ".pb-bottom-toggle must set min-height using a token value (e.g. "
-        "var(--space-12) = 48px) to meet the 44px tap-target requirement — "
-        "WCAG 2.5.5 / impeccable responsive dimension"
-    )

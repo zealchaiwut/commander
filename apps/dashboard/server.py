@@ -166,6 +166,12 @@ async def _periodic_db_integrity_loop() -> None:
         await asyncio.sleep(_DB_QUICK_CHECK_INTERVAL)
 
 
+def _warm_snapshot() -> None:
+    """Prime the sidebar snapshot; other keys warm on first request."""
+    from routers.sidebar import get_sidebar  # noqa: PLC0415
+    get_sidebar()
+
+
 # ── Lifespan ─────────────────────────────────────────────────────────────────
 
 @asynccontextmanager
@@ -207,7 +213,21 @@ async def lifespan(app: FastAPI):
     _bootstrap_repos = _mirror_sync_repos()
     await asyncio.to_thread(github_events_sync.bootstrap_full_sync, _bootstrap_repos)
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))
+    import snapshot_cache  # noqa: PLC0415
+    snapshot_cache.start()
+    # Warm the always-polled keys so the first request sees data (#2923).
+    try:
+        await asyncio.to_thread(_warm_snapshot)
+    except Exception:
+        logger.warning("snapshot warm-up failed", exc_info=True)
+    task8 = asyncio.create_task(snapshot_cache.run_loop())
     yield
+    task8.cancel()
+    try:
+        await task8
+    except asyncio.CancelledError:
+        pass
+    snapshot_cache.stop()
     task1.cancel()
     task2.cancel()
     task3.cancel()

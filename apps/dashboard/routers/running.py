@@ -41,12 +41,17 @@ def get_running_snapshot(
     Reads exclusively from in-memory state, local disk files, and the SQLite
     agent_runs DB. No GitHub API client methods are invoked.
     """
-    snapshot = build_running_snapshot(project)
-    if snapshot is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No running sprint found for project {project!r}",
-        )
-    if isinstance(snapshot, dict):
-        add_stale(snapshot, [project])
-    return snapshot
+    import snapshot_cache  # noqa: PLC0415
+
+    def _load():
+        snapshot = build_running_snapshot(project)
+        if snapshot is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No running sprint found for project {project!r}",
+            )
+        if isinstance(snapshot, dict):
+            add_stale(snapshot, [project])
+        return snapshot
+
+    return snapshot_cache.serve(("running", project), _load)

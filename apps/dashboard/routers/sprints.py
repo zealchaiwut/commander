@@ -398,10 +398,15 @@ def get_dispatch_run(run_id: str):
     """Live status of a dispatch run: current ticket, step, and outcomes."""
     from services.sprint_manager.dispatch_runner import run_state
 
-    data = run_state(run_id, _commander_repo_root())
-    if data is None:
-        raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
-    return data
+    import snapshot_cache  # noqa: PLC0415
+
+    def _load():
+        data = run_state(run_id, _commander_repo_root())
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
+        return data
+
+    return snapshot_cache.serve(("dispatch", run_id), _load)
 
 
 @router.get("/api/sprints/dispatch/{run_id}/events")

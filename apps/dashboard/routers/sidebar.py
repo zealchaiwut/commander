@@ -74,6 +74,11 @@ def _uat_pending_repos(projs: list[dict]) -> set[str]:
 
 @router.get("/api/sidebar", dependencies=[Depends(_require_local_only)])
 def get_sidebar():
+    import snapshot_cache  # noqa: PLC0415
+    return snapshot_cache.serve(("sidebar",), _build_sidebar)
+
+
+def _build_sidebar():
     srv = _server()
     projs = projects_module.load_projects()
     try:

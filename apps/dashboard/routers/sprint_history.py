@@ -7,7 +7,7 @@ endpoints belong here in ``routers/``, never in ``server.py`` (COMMANDER_GATE_MO
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
 from . import sprint_history_service
@@ -79,13 +79,10 @@ class SprintHistoryItem(BaseModel):
 
 class SprintHistoryResponse(BaseModel):
     sprints: list[SprintHistoryItem]
-    offset: int
     limit: int
-    total: int
-    # Issue #2856: one source for the History "All" chip and tab badge.
+    # Issue #2924: keyset cursor (null on the last page). Totals/per-status
+    # counts live on GET /api/sprints/history/counts, not here.
     next_cursor: str | None = None
-    history_total: int | None = None
-    needs_attention_count: int | None = None
 
 
 def _attention_repo(project: str | None) -> str | None:
@@ -99,7 +96,6 @@ def _attention_repo(project: str | None) -> str | None:
 @router.get("/api/sprints/history", response_model=SprintHistoryResponse)
 def get_sprint_history(
     background_tasks: BackgroundTasks,
-    offset: int = 0,
     limit: int = 20,
     project: str | None = None,
     active_only: bool = False,
@@ -111,20 +107,16 @@ def get_sprint_history(
     ``active_only`` returns actionable sprints + the few most-recent closed ones
     (the History pane's default fast view).
     """
-    result = sprint_history_service.get_sprint_history(
-        offset=offset,
-        limit=limit,
-        project=project,
-        active_only=active_only,
-        include_deleted=include_deleted,
-        cursor=cursor,
-    )
-    from . import counts_service  # noqa: PLC0415
-    result["history_total"] = result.get("total")
     try:
-        result["needs_attention_count"] = counts_service.needs_attention_count(_attention_repo(project))
-    except Exception:
-        result["needs_attention_count"] = None
+        result = sprint_history_service.get_sprint_history(
+            limit=limit,
+            project=project,
+            active_only=active_only,
+            include_deleted=include_deleted,
+            cursor=cursor,
+        )
+    except sprint_history_service.InvalidHistoryCursor as exc:
+        raise HTTPException(400, detail=str(exc))
     if project:
 
         async def _broadcast(data: dict):

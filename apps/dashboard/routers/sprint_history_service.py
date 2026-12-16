@@ -572,6 +572,7 @@ def _record_from_history(rec: dict) -> dict:
         "failure_reason": rec.get("failure_reason") or (failed_tickets[-1]["failure_reason"] if failed_tickets else None),
         "post_sprint": rec.get("post_sprint"),
         "_sort_key": rec.get("created_at") or "",
+        "_started_at": rec.get("started_at") or rec.get("created_at") or "",
         "_source": "history",
     }
 
@@ -661,6 +662,7 @@ def _record_from_lifecycle(row: dict, sprints_dirs: Path | list[Path]) -> dict:
         "post_sprint": enrich.get("post_sprint"),
         "_sort_key": row.get("ended_at") or row.get("started_at") or row.get("created_at") or "",
         "ended_at": row.get("ended_at"),
+        "_started_at": row.get("started_at") or row.get("created_at") or "",
         "_source": "lifecycle",
     }
 
@@ -706,6 +708,7 @@ def _record_from_files(label: str, sprints_dirs: Path | list[Path]) -> dict:
         "plan_status": enrich.get("plan_status"),
         "post_sprint": enrich.get("post_sprint"),
         "_sort_key": sort_key,
+        "_started_at": (plan.get("started_at") or state_file.get("start_timestamp") or ""),
         "_source": "files",
     }
 
@@ -1613,6 +1616,60 @@ def _collect_records(sprints_dir, project, active_only, include_deleted):
     return records, ran_by_label, search_dirs, db
 
 
+class InvalidHistoryCursor(ValueError):
+    """Raised for a malformed ``cursor`` on the history feed (HTTP 400)."""
+
+
+def _norm_started_at(value) -> str:
+    """Comparable UTC ISO string for mixed Z / offset / naive timestamps ('' if unusable)."""
+    if not value:
+        return ""
+    from datetime import datetime, timezone
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def _history_key(rec: dict) -> tuple:
+    """Keyset sort key: started_at, then the sprint id as tie-break.
+
+    The id is the numeric label (so ``sprint-172`` > ``sprint-50`` and a child
+    ``1024.1`` follows ``1024``), then label/project text for uniqueness. Rows
+    without a started_at (file-only sprints) all tie and order by that id.
+    """
+    label = rec.get("label") or ""
+    return (_norm_started_at(rec.get("_started_at")), _label_nums(label),
+            label, (rec.get("project") or "").strip())
+
+
+def encode_history_cursor(key: tuple) -> str:
+    import base64, json  # noqa: E401, PLC0415
+    raw = json.dumps(list(key), separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_history_cursor(cursor: str | None) -> tuple | None:
+    """Decode a cursor; ``None``/empty means the first page."""
+    if not cursor:
+        return None
+    import base64, json  # noqa: E401, PLC0415
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        val = json.loads(raw)
+        if (not isinstance(val, list) or len(val) != 4
+                or not isinstance(val[0], str) or not isinstance(val[2], str)
+                or not isinstance(val[3], str) or not isinstance(val[1], list)
+                or not all(isinstance(n, int) for n in val[1])):
+            raise ValueError("shape")
+        return (val[0], tuple(val[1]), val[2], val[3])
+    except Exception as exc:  # noqa: BLE001
+        raise InvalidHistoryCursor("Invalid cursor") from exc
+
+
 def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
                        project: str | None = None, active_only: bool = False,
                        include_deleted: bool = False, cursor: str | None = None) -> dict:
@@ -1625,36 +1682,24 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
     failed / partial_finished lineage groups (plus optional recent completed
     tail when keep_completed > 0). Running, draft, and planned are excluded.
     """
-    offset = max(0, int(offset))
     limit = max(0, int(limit))
+    # Keyset paging (issue #2924): order by (started_at, label, project) DESC and
+    # resume strictly after the cursor's key. No OFFSET, so pages never overlap
+    # or skip, and rows sharing a started_at are separated by the label/project
+    # tie-break. An invalid cursor raises InvalidHistoryCursor (router -> 400).
+    after = decode_history_cursor(cursor)
     records, ran_by_label, search_dirs, db = _collect_records(
         sprints_dir, project, active_only, include_deleted)
     total = len(records)
+    keyed = sorted(((_history_key(r), r) for r in records),
+                   key=lambda kr: kr[0], reverse=True)
+    pool = [(k, r) for k, r in keyed if after is None or k < after]
+    page = pool[:limit] if limit else pool
+    window = [r for _, r in page]
     next_cursor = None
-    if cursor is not None or (offset == 0 and limit):
-        # Cursor paging: whole lineage groups (parent + rerun children share a
-        # group number) so a family never straddles a page boundary. The cursor
-        # is the group number of the last group returned; the next page holds
-        # strictly lower group numbers, so pages never overlap or skip.
-        try:
-            bound = int(cursor) if cursor is not None else None
-        except (TypeError, ValueError):
-            bound = None
-        pool = [r for r in records if bound is None or _label_group_key(r) < bound]
-        window, last_key = [], None
-        for r in pool:
-            k = _label_group_key(r)
-            if limit and len(window) >= limit and k != last_key:
-                break
-            window.append(r)
-            last_key = k
-        if len(window) < len(pool):
-            next_cursor = str(last_key)
-        offset = total - len(pool)
-    else:
-        window = records[offset:offset + limit] if limit else records[offset:]
-        if limit and offset + limit < total:
-            next_cursor = str(_label_group_key(window[-1])) if window else None
+    if limit and len(pool) > limit and page:
+        next_cursor = encode_history_cursor(page[-1][0])
+    offset = total - len(pool)
 
     # Titles for synthesized (agent_runs) issue rows come from the local issues
     # mirror — one query, no GitHub call — so completed sprints still show text.
@@ -1685,11 +1730,11 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
 
     for r in window:
         r.pop("_sort_key", None)
+        r.pop("_started_at", None)
         r.pop("_source", None)
         r.pop("ended_at", None)
 
-    return {"sprints": window, "offset": offset, "limit": limit, "total": total,
-            "next_cursor": next_cursor}
+    return {"sprints": window, "limit": limit, "next_cursor": next_cursor}
 
 
 def get_history_counts(project: str | None = None, sprints_dir: Path | None = None,

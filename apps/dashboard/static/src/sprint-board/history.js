@@ -2859,7 +2859,7 @@ export async function _histLoadLedger(repo, opts) {
       const historyUrl =
         "/api/sprints/history?limit=" +
         _HIST_PAGE_SIZE +
-        "&offset=0" +
+        "&cursor=" +
         activeParam +
         "&project=" +
         encodeURIComponent(repo || "");
@@ -2899,17 +2899,15 @@ export async function _histLoadLedger(repo, opts) {
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;
-      _histTotal = Number.isFinite(data.history_total)
-        ? data.history_total
-        : Number.isFinite(data.total) ? data.total : sprints.length;
-      _histServerAttention = Number.isFinite(data.needs_attention_count)
-        ? data.needs_attention_count : null;
+      // Totals come only from /history/counts (#2924); the list carries none.
+      _histTotal = sprints.length;
+      _histServerAttention = null;
       if (_histCounts) {
         if (Number.isFinite(_histCounts.all)) _histTotal = _histCounts.all;
         if (Number.isFinite(_histCounts.needs_attention))
           _histServerAttention = _histCounts.needs_attention;
       }
-      _histHasCursor = "next_cursor" in data;
+      _histHasCursor = true;
       _histNextCursor = data.next_cursor || null;
       _histLoadMoreFailed = false;
       // Seed _histRunStats from inline run_stats so per-card lazy-fetches become no-ops.
@@ -2962,9 +2960,8 @@ export async function _histLoadMore() {
     const resp = await fetch(
       "/api/sprints/history?limit=" +
         _HIST_PAGE_SIZE +
-        (_histHasCursor
-          ? "&cursor=" + encodeURIComponent(_histNextCursor || "")
-          : "&offset=" + _histLedgerData.length) +
+        "&cursor=" +
+        encodeURIComponent(_histNextCursor || "") +
         activeParam +
         "&project=" +
         encodeURIComponent(repo),
@@ -2975,8 +2972,6 @@ export async function _histLoadMore() {
     _histSeedRunStatsFromInline(page);
     _histLedgerData = _histMergePage(_histLedgerData, page);
     globalThis._histLedgerData = _histLedgerData;
-    if (Number.isFinite(data.history_total)) _histTotal = data.history_total;
-    else if (Number.isFinite(data.total)) _histTotal = data.total;
     _histNextCursor = data.next_cursor || null;
     if (!page.length || (_histHasCursor && !_histNextCursor)) _histTotal = _histLedgerData.length; // nothing more
   } catch (_) {
@@ -2989,12 +2984,12 @@ export async function _histLoadMore() {
 
 function _histLoadMoreHtml() {
   const remaining = _histTotal - (_histLedgerData || []).length;
-  if ((remaining <= 0 || (_histHasCursor && !_histNextCursor)) && !_histLoadMoreFailed) return "";
+  if ((_histNextCursor ? false : true) && !_histLoadMoreFailed) return "";
   const err = _histLoadMoreFailed
     ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
     : "";
   return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : (remaining > 0 ? "Load more (" + remaining + " left)" : "Load more")}</button>${err}
   </div>`;
 }
 

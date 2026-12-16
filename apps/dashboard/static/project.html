@@ -12985,7 +12985,7 @@ function _projConnectSse() {
       if (typeof snavRefresh === 'function') snavRefresh();
       if (typeof loadHomeData === 'function') loadHomeData(true).catch(() => {});
       if (typeof loadSprintMgmt === 'function') loadSprintMgmt(true);
-      if (typeof _histLoadLedger === 'function') _histLoadLedger(repo, { force: true });
+      if (_smgmtSubView === 'history' && typeof _histLoadLedger === 'function') _histLoadLedger(repo, { force: true });
     } catch (_) {}
   };
 }

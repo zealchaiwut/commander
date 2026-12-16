@@ -30,9 +30,20 @@ export function childSprintLabel(sprintLabel) {
   return `${m[1]}.${m[2] ? Number(m[2]) + 1 : 1}`;
 }
 
-function _failureReason(run, issue) {
+function _failureText(run, issue) {
   const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
-  const text = String((o && o.detail) || run.error || "").trim();
+  return String((o && o.detail) || run.error || "").trim();
+}
+
+/** One short line: `step · category · first failing test` (test omitted when unknown). */
+export function failureLine(step, text, category) {
+  const m = /(?:FAILED\s+\S*?::|\b)(test_\w+)/.exec(text || "");
+  const cat = category || (step === "tester" && m ? "test failure" : "step failed");
+  return [step, cat, m && m[1]].filter(Boolean).join(" · ");
+}
+
+function _failureReason(run, issue) {
+  const text = _failureText(run, issue);
   if (!text) return "Step failed";
   const first = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] || text;
   return first.length > 200 ? `${first.slice(0, 197)}…` : first;
@@ -54,7 +65,8 @@ export function deriveRows(run) {
     const row = {
       issue: t.issue, title: titles[String(t.issue)] || "", size: (run.ticket_sizes || {})[String(t.issue)] || "", status: t.status, steps,
       failed: t.status === "failed", current: false, currentStep: null,
-      startedAt: null, reason: "", failedStep: null,
+      startedAt: null, reason: "", failedStep: null, fullReason: "", failureLine: "",
+      retryQueued: t.status === "queued" && outs.some((o) => !o.ok),
     };
     if (t.status === "running" && !currentTaken) {
       currentTaken = true;
@@ -70,6 +82,9 @@ export function deriveRows(run) {
         ((steps.find((x) => x.state === "failed") || {}).name) || "coder";
       const s = steps.find((x) => x.name === row.failedStep);
       if (s) s.state = "failed";
+      const o = outs.filter((x) => !x.ok).pop();
+      row.fullReason = _failureText(run, t.issue) || row.reason;
+      row.failureLine = failureLine(row.failedStep, row.fullReason, o && o.category);
     }
     return row;
   });
@@ -94,17 +109,6 @@ function _chip(step, startedAt, nowMs) {
     `style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
 }
 
-/** Proportional per-step bar; "" when no step has a duration (never render 0s). */
-export function timelineHtml(steps) {
-  const segs = (steps || []).filter((s) => Number(s.duration) > 0);
-  if (!segs.length) return "";
-  const total = segs.reduce((a, s) => a + Number(s.duration), 0);
-  const parts = segs.map((s) =>
-    `<span class="run-tk-seg" data-step="${_esc(s.name)}" style="width:${(Number(s.duration) / total * 100).toFixed(1)}%;` +
-    `background:${s.state === "failed" ? "var(--red)" : "var(--blue)"}"></span>`).join("");
-  return `<div class="run-tk-timeline" data-ref="run.timeline" style="display:flex;height:4px;border-radius:2px;overflow:hidden;gap:1px;margin-top:4px">${parts}</div>`;
-}
-
 export function rowHtml(r, opts = {}) {
   const { logAttrs = "", retry = {}, nowMs = Date.now() } = opts;
   const icon = r.failed ? "✕" : r.status === "done" ? "✓" : r.status === "skipped" ? "–"
@@ -114,20 +118,22 @@ export function rowHtml(r, opts = {}) {
     ` data-issue="${_esc(r.issue)}" data-status="${_esc(r.status)}"`;
   const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
   const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
-  const tl = timelineHtml(r.steps);
   const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
   const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
   let body;
   if (r.failed) {
-    body = `<div style="flex:1;min-width:0">${title}${tl}` +
-      `<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(r.reason)}</div>` +
+    body = `<div style="flex:1;min-width:0">${title}` +
+      `<div class="run-tk-reason" title="${_esc(r.failureLine)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(r.failureLine)}</div>` +
       (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") +
       `</div>${chips}` +
       `<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a>` +
       `<button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"` +
       `${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying…" : "Retry"}</button>`;
+  } else if (r.retryQueued) {
+    body = `<div style="flex:1;min-width:0">${title}</div>` +
+      `<span class="run-tk-retry-queued" data-ref="run.retry-queued" style="color:var(--text-sub);font-size:12px">retry queued (${_esc(r.issue)}.1)</span>`;
   } else {
-    body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
+    body = `<div style="flex:1;min-width:0">${title}</div>${chips}`;
   }
   const cls = "row run-tk-row" + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
   return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}">` +
@@ -172,13 +178,14 @@ export function runTicketsHtml(run, opts = {}) {
   } else if (filter === "queued") {
     list = g.queued.map(one).join("") || `<div class="row" style="padding:12px 16px;color:var(--text-sub)">No queued tickets</div>`;
   } else {
-    const groupRow = (key, label, grp) =>
+    const groupRow = (key, label, grp, open = false) =>
       `<div class="row run-tk-group" data-group="${key}" style="display:flex;gap:10px;padding:8px 16px;color:var(--text-muted)">` +
       `<span class="mono">${_range(grp)}</span><span>${label}</span>` +
-      `<button class="btn sm run-tk-expand" type="button" data-group="${key}" style="margin-left:auto">Expand</button></div>`;
+      `<button class="btn sm run-tk-expand" type="button" data-group="${key}" aria-expanded="${open}" style="margin-left:auto">${open ? "Collapse" : "Expand"}</button></div>`;
     list = rows.map((r) => {
-      if (r.status === "done" && g.done.length >= COLLAPSE_MIN && !expanded.done) {
-        return r === g.done[0] ? groupRow("done", `${g.done.length} done`, g.done) : "";
+      if (r.status === "done" && g.done.length >= COLLAPSE_MIN) {
+        if (!expanded.done) return r === g.done[0] ? groupRow("done", `${g.done.length} done`, g.done) : "";
+        if (r === g.done[0]) return groupRow("done", `${g.done.length} done`, g.done, true) + one(r);
       }
       if (r.status === "queued" && g.queued.length > QUEUED_EXPAND_MAX && !expanded.queued) {
         const idx = g.queued.indexOf(r);
@@ -219,7 +226,7 @@ function _paint() {
     logAttrs: (r) => {
       const run = _s.run || {};
       return `data-fd-log="${_esc(r.issue)}" data-fd-sprint="${_esc(run.sprint_label || "")}" ` +
-        `data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
+        `data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.fullReason || r.reason || "")}"`;
     },
   });
   _syncTimer();

@@ -11135,14 +11135,9 @@ function _smgmtSseStartFallback(label, repo) {
     if (_smgmtSseEs.has(label)) { _smgmtSseFallbackStop(label); return; }  // SSE came back
     // Attempt SSE reconnect first
     _smgmtSseConnect(label, repo);
-    // Also poll /api/running for a board state snapshot during the outage
-    try {
-      const resp = await fetch('/api/running?project=' + encodeURIComponent(repo));
-      if (resp && resp.ok) {
-        const live = await resp.json();
-        if (live && live.sprint_label) _smgmtSseHandleSnapshot(live.sprint_label, live);
-      }
-    } catch (_) {}
+    // Issue #2922: no /api/running poll during the outage — the shared status poll
+    // keeps the sidebar/badges fresh; one immediate refresh here.
+    try { if (window.commanderStatus) window.commanderStatus.refresh(); } catch (_) {}
   }, _SMGMT_SSE_FALLBACK_MS));
 }
 
@@ -12677,7 +12672,18 @@ async function init() {
   // window.__refreshIntervals exposes the handle for DevTools diagnostics (UAT step 3).
   snavRefresh();
   _snavRefreshAll();
-  window.__refreshIntervals = [visibilityInterval(() => { loadHomeData(true); snavRefresh(); _snavRefreshAll(); }, 30000)];
+  // Issue #2922: no timers here — the one shared /api/status poll (10s, pauses when
+  // hidden) drives refreshes, and only when the running/attention state changed.
+  window.__refreshIntervals = [];
+  if (window.commanderStatus) {
+    let _lastSig = null;
+    window.commanderStatus.subscribe((st) => {
+      const sig = JSON.stringify((st && st.projects || []).map(p => [p.project, p.running, p.needs_attention && p.needs_attention.count]));
+      if (_lastSig !== null && sig !== _lastSig) { loadHomeData(true); snavRefresh(); _snavRefreshAll(); }
+      _lastSig = sig;
+    });
+    window.commanderStatus.start();
+  }
 
   // Update toolbar sticky top based on actual header height
   _smgmtUpdateToolbarTop();
@@ -17114,9 +17120,15 @@ function _smgmtRpTimelineHtml(data, live) {
 }
 
 /** Fetch timeline data and update the running-pane timeline widget. */
+const _rpTimelineFetchedAt = {};
 function _smgmtRpTimelineFetch(label, project, live) {
   const el = document.getElementById('smgmt-rp-timeline');
   if (!el || !label || !project) return;
+  // Issue #2922: no recurring timeline requests — fetch on pane entry, then at most
+  // once per 10 min (size/estimate drift), never on every live snapshot.
+  const _k = project + '|' + label, _now = Date.now();
+  if (_rpTimelineFetchedAt[_k] && _now - _rpTimelineFetchedAt[_k] < _SMGMT_TIMELINE_REFRESH_MS && el.innerHTML) return;
+  _rpTimelineFetchedAt[_k] = _now;
   fetch('/api/sprints/' + encodeURIComponent(label) + '/timeline?project=' + encodeURIComponent(project))
     .then(function(r) { return r.ok ? r.json() : Promise.reject(r.status); })
     .then(function(data) {
@@ -18323,11 +18335,10 @@ function _smgmtLivePollRestart() {
     }
   }
 
-  // First paint: always use /api/running snapshot (issue #1789 cutover from flag #1647).
+  // First paint: one-shot /api/running snapshot (issue #1789 cutover from flag #1647).
+  // No recurring timeline refetch (issue #2922): the timeline is fetched on pane entry
+  // and when the shared /api/status poll reports a change (see _smgmtTimelineRefreshTick).
   _smgmtRunningFirstPaint();
-  // Periodic timeline re-fetch (every 10 min) for size/estimate drift.
-  const _vi = typeof visibilityInterval === 'function' ? visibilityInterval : setInterval;
-  _smgmtTimelineRefreshId = _vi(_smgmtTimelineRefreshTick, _SMGMT_TIMELINE_REFRESH_MS);
 }
 
 /** First-paint for the Running view via single /api/running snapshot (issue #1789 cutover).

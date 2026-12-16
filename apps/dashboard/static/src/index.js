@@ -197,6 +197,8 @@ import * as resync from "./shell/resync.js";
 globalThis.commanderResync = resync;
 
 // Run view live header (issue #2500)
+import { getSharedStatusPoller } from "./shell/status-poller.js";
+globalThis.commanderStatus = getSharedStatusPoller();
 import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
 globalThis.runHeaderUpdate = runHeaderUpdate;
 globalThis.runHeaderInit = runHeaderInit;

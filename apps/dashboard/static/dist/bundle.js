@@ -5812,9 +5812,14 @@ ${listing}`
       return;
     }
     try {
-      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
-      if (r.ok)
-        _s.run = await r.json();
+      const cs = globalThis.commanderStatus;
+      if (cs && cs.dispatchRunCached)
+        _s.run = await cs.dispatchRunCached(runId) || _s.run;
+      else {
+        const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+        if (r.ok)
+          _s.run = await r.json();
+      }
     } catch (_) {
     }
     _paint();
@@ -5834,10 +5839,18 @@ ${listing}`
       if (_planRuns.has(id))
         m.innerHTML = planRunTicketsHtml(_planRuns.get(id));
       try {
-        const r = await f(`/api/sprints/dispatch/${encodeURIComponent(id)}`);
-        if (!r.ok)
+        const cs = globalThis.commanderStatus;
+        let run;
+        if (cs && cs.dispatchRunCached)
+          run = await cs.dispatchRunCached(id);
+        else {
+          const r = await f(`/api/sprints/dispatch/${encodeURIComponent(id)}`);
+          if (!r.ok)
+            return;
+          run = await r.json();
+        }
+        if (!run)
           return;
-        const run = await r.json();
         _planRuns.set(id, run);
         if (m.isConnected !== false)
           m.innerHTML = planRunTicketsHtml(run);
@@ -9801,6 +9814,180 @@ ${log || ""}`;
     };
   }
 
+  // apps/dashboard/static/src/shell/status-poller.js
+  var STATUS_POLL_MS = 1e4;
+  var MAX_IN_FLIGHT = 3;
+  function createLimitedFetch(fetchImpl, max = MAX_IN_FLIGHT) {
+    let inFlight = 0;
+    const queue = [];
+    const stats = { peak: 0, started: 0 };
+    function pump() {
+      while (inFlight < max && queue.length) {
+        const job = queue.shift();
+        inFlight++;
+        stats.started++;
+        if (inFlight > stats.peak)
+          stats.peak = inFlight;
+        Promise.resolve().then(() => fetchImpl(job.url, job.opts)).then(job.resolve, job.reject).finally(() => {
+          inFlight--;
+          pump();
+        });
+      }
+    }
+    function limitedFetch(url, opts) {
+      return new Promise((resolve, reject) => {
+        queue.push({ url, opts, resolve, reject });
+        pump();
+      });
+    }
+    limitedFetch.stats = stats;
+    limitedFetch.inFlight = () => inFlight;
+    return limitedFetch;
+  }
+  function runVersion(status, runId) {
+    for (const p of status && status.projects || []) {
+      const r = p && p.running;
+      if (r && r.run_id === runId) {
+        return [r.status, r.done, r.failed, r.running, r.queued, r.current_issue, r.current_step].join("|");
+      }
+    }
+    return "ended";
+  }
+  function createStatusPoller({
+    fetchFn = globalThis.fetch && globalThis.fetch.bind(globalThis),
+    doc = globalThis.document,
+    intervalMs = STATUS_POLL_MS,
+    setIntervalFn = globalThis.setInterval,
+    clearIntervalFn = globalThis.clearInterval,
+    getProject = () => null
+  } = {}) {
+    const limitedFetch = createLimitedFetch(fetchFn);
+    const subs = /* @__PURE__ */ new Set();
+    const runCache = /* @__PURE__ */ new Map();
+    let latest = null;
+    let timer = null;
+    let started = false;
+    let refreshing = null;
+    const hidden = () => !!doc && doc.visibilityState === "hidden";
+    async function refresh() {
+      if (refreshing)
+        return refreshing;
+      refreshing = (async () => {
+        try {
+          const proj = getProject();
+          const url = "/api/status" + (proj ? `?project=${encodeURIComponent(proj)}` : "");
+          const r = await limitedFetch(url);
+          if (!r || !r.ok)
+            return latest;
+          latest = await r.json();
+          for (const fn of [...subs]) {
+            try {
+              fn(latest);
+            } catch (_) {
+            }
+          }
+        } catch (_) {
+        }
+        return latest;
+      })().finally(() => {
+        refreshing = null;
+      });
+      return refreshing;
+    }
+    function stopTimer() {
+      if (timer !== null) {
+        clearIntervalFn(timer);
+        timer = null;
+      }
+    }
+    function startTimer() {
+      stopTimer();
+      timer = setIntervalFn(() => {
+        if (!hidden())
+          refresh();
+      }, intervalMs);
+    }
+    function onVisibility() {
+      if (hidden()) {
+        stopTimer();
+        return;
+      }
+      refresh();
+      startTimer();
+    }
+    function start() {
+      if (started)
+        return;
+      started = true;
+      if (doc && doc.addEventListener)
+        doc.addEventListener("visibilitychange", onVisibility);
+      if (!hidden()) {
+        refresh();
+        startTimer();
+      }
+    }
+    function stop() {
+      started = false;
+      stopTimer();
+      if (doc && doc.removeEventListener)
+        doc.removeEventListener("visibilitychange", onVisibility);
+    }
+    function subscribe(fn) {
+      subs.add(fn);
+      if (latest) {
+        try {
+          fn(latest);
+        } catch (_) {
+        }
+      }
+      return () => subs.delete(fn);
+    }
+    async function dispatchRunCached(runId, { force = false } = {}) {
+      if (!runId)
+        return null;
+      const version = runVersion(latest, runId);
+      const hit = runCache.get(runId);
+      if (hit && !force && (hit.pending || hit.version === version)) {
+        return hit.pending ? hit.pending : hit.data;
+      }
+      const entry = hit || { version: null, data: null, pending: null };
+      runCache.set(runId, entry);
+      entry.pending = (async () => {
+        try {
+          const r = await limitedFetch(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+          if (r && r.ok) {
+            entry.data = await r.json();
+            entry.version = version;
+          }
+        } catch (_) {
+        }
+        return entry.data;
+      })().finally(() => {
+        entry.pending = null;
+      });
+      return entry.pending;
+    }
+    return {
+      start,
+      stop,
+      refresh,
+      subscribe,
+      limitedFetch,
+      dispatchRunCached,
+      getLatest: () => latest,
+      _isRunning: () => timer !== null
+    };
+  }
+  var _shared = null;
+  function getSharedStatusPoller() {
+    if (!_shared) {
+      _shared = createStatusPoller({
+        getProject: () => typeof globalThis._snavRepo === "function" ? globalThis._snavRepo() : null
+      });
+    }
+    return _shared;
+  }
+
   // apps/dashboard/static/src/run/run-header.js
   var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
@@ -9957,12 +10144,9 @@ ${log || ""}`;
     return r.json();
   }
   async function runHeaderUpdate(live, f = globalThis.fetch) {
-    try {
-      const r = await f("/api/status");
-      _s2.queue = r && r.ok ? (await r.json()).overnight_queue || null : null;
-    } catch (_) {
-      _s2.queue = null;
-    }
+    const cs = globalThis.commanderStatus;
+    const st = cs && cs.getLatest ? cs.getLatest() : null;
+    _s2.queue = st && st.overnight_queue || null;
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (!runId) {
       _s2.run = null;
@@ -9973,8 +10157,8 @@ ${log || ""}`;
     }
     _s2.runId = runId;
     try {
-      _s2.run = await _fetchRun(runId, f);
-      if (!ACTIVE.has(_s2.run.status))
+      _s2.run = cs && cs.dispatchRunCached ? await cs.dispatchRunCached(runId) || _s2.run : await _fetchRun(runId, f);
+      if (_s2.run && !ACTIVE.has(_s2.run.status))
         _s2.stopping = false;
     } catch (_) {
     }
@@ -10181,9 +10365,14 @@ ${log || ""}`;
       _s3.evSig = "";
     }
     try {
-      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
-      if (r.ok)
-        _s3.run = await r.json();
+      const cs = globalThis.commanderStatus;
+      if (cs && cs.dispatchRunCached)
+        _s3.run = await cs.dispatchRunCached(runId) || _s3.run;
+      else {
+        const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+        if (r.ok)
+          _s3.run = await r.json();
+      }
     } catch (_) {
     }
     await _refreshEvents(runId, f);
@@ -11237,6 +11426,7 @@ ${log || ""}`;
   globalThis.commanderShellCache = shell_cache_exports;
   globalThis.commanderHealth = createHealthTracker((ok) => setLiveState(ok));
   globalThis.commanderResync = resync_exports;
+  globalThis.commanderStatus = getSharedStatusPoller();
   globalThis.runHeaderUpdate = runHeaderUpdate;
   globalThis.runHeaderInit = runHeaderInit;
   runHeaderInit();

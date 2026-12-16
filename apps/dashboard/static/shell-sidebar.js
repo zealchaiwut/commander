@@ -203,6 +203,24 @@
   if (typeof document !== "undefined" && document.body !== undefined) {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load);
     else load();
-    setInterval(function () { if (!document.hidden) load(); }, 60000);
+    // Issue #2922: no own timer. Reload when the shared /api/status poll (10s) reports a
+    // running/attention change; fall back to the old 60s timer only if the poller is absent.
+    var _sig = null;
+    function _hook() {
+      var cs = window.commanderStatus;
+      if (!cs) return false;
+      cs.subscribe(function (st) {
+        var sig = JSON.stringify(((st && st.projects) || []).map(function (p) {
+          return [p.project, p.running, p.needs_attention && p.needs_attention.count];
+        }));
+        if (_sig !== null && sig !== _sig) load();
+        _sig = sig;
+      });
+      cs.start();
+      return true;
+    }
+    window.addEventListener("load", function () {
+      if (!_hook()) setInterval(function () { if (!document.hidden) load(); }, 60000);
+    });
   }
 })();

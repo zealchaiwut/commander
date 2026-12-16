@@ -4,6 +4,15 @@ System map for commander: the major components, how they talk to each other,
 and where data lives. The documentor maintains the auto-managed region below;
 discuss changes with it via the documentor command.
 
+### Hot-endpoint snapshot and shared poller (sprint 1044)
+
+`apps/dashboard/snapshot_cache.py` serves `/api/status`, `/api/sidebar`,
+`/api/running`, `/api/sprints/dispatch/{id}` and `/api/sprints/{label}/timeline`
+from memory. A background task started in the app lifespan refreshes every 5s;
+until it starts, handlers fall back to per-request loading. On the client,
+`static/src/shell/status-poller.js` is the only recurring poller (`/api/status`
+every 10s plus the events feed) and every view reads from it.
+
 <!-- Anything above this line is hand-maintained. -->
 
 <!-- AUTO:architecture START -->

@@ -527,6 +527,15 @@ def request_skip(run_id: str, repo_root: Path) -> bool:
     return True
 
 
+def _shared_progress(repo: Optional[str], label: Optional[str]) -> Optional[dict]:
+    """Server-side {done, total} shared by every progress surface (#2925)."""
+    try:
+        from routers.counts_service import sprint_progress_for  # noqa: PLC0415
+        return sprint_progress_for(repo, label)
+    except Exception:  # noqa: BLE001 — progress is advisory; never break run_state
+        return None
+
+
 def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
     """Run record plus the derived fields the Run header needs (#2500)."""
     data = load_run(run_id, repo_root)
@@ -557,6 +566,7 @@ def run_state(run_id: str, repo_root: Path) -> Optional[dict]:
     counts["remaining"] = counts["running"] + counts["queued"]
     counts["total"] = len(tickets)
     data["ticket_statuses"] = statuses
+    data["progress"] = _shared_progress(data.get("repo"), data.get("sprint_label"))
     data["ticket_titles"] = _ticket_titles(data.get("repo"), tickets)
     data["counts"] = counts
     data["pause_pending"] = (
@@ -2438,7 +2448,7 @@ def start_run(
     return run
 
 
-def list_sprint_runs(repo_root: Path, sprint_label: str, repo: Optional[str] = None) -> list[dict]:
+def list_sprint_runs(repo_root: Path, sprint_label: Optional[str], repo: Optional[str] = None) -> list[dict]:
     """Every dispatch / overnight / queue run for a sprint, newest first (#2696).
 
     Local run files only — no GitHub. Scans the project root and Commander's own
@@ -2462,7 +2472,9 @@ def list_sprint_runs(repo_root: Path, sprint_label: str, repo: Optional[str] = N
                     data = json.loads(f.read_text(encoding="utf-8"))
                 except Exception:  # noqa: BLE001
                     continue
-                if not isinstance(data, dict) or data.get("sprint_label") != sprint_label:
+                if not isinstance(data, dict):
+                    continue
+                if sprint_label is not None and data.get("sprint_label") != sprint_label:
                     continue
                 if repo:
                     rr = data.get("repo") or ""

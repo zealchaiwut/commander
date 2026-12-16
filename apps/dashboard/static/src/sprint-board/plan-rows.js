@@ -37,6 +37,10 @@ export function planCommandFor(kind, label, repo, origin) {
 /** done/total for a running sprint, straight from the live API snapshot. */
 export function planProgress(live, fallbackTotal) {
   if (!live) return { done: 0, total: fallbackTotal || 0 };
+  // Server-computed progress is the single source (#2925); no client recount.
+  if (live.progress && Number.isFinite(live.progress.total)) {
+    return { done: live.progress.done || 0, total: live.progress.total };
+  }
   const done =
     (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
   return { done, total: live.total_count || fallbackTotal || 0 };

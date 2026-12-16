@@ -29,7 +29,8 @@ test('AC2: single line, long reason truncated, no multi-paragraph text in row', 
   const span = /run-ev-detail[^>]*>([^<]*)</.exec(h)[1];
   assert.ok(span.length <= 120 && span.endsWith('…'));
   const multi = eventRowHtml(ev(), false);
-  assert.ok(!multi.includes('line2'));
+  assert.ok(!/run-ev-detail[^>]*>[^<]*line2/.test(multi));
+  assert.ok(!multi.includes('run-ev-raw'));
 });
 
 test('AC3: details control collapsed by default', () => {

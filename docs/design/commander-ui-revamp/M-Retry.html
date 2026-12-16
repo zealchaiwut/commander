@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Commander mobile — Retry sheet</title>
+<!-- Static export of artboard M-Retry.dc.html (Mobile page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-M-Retry
+     Objects are tagged with data-ref; see canvas.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:14px}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.btn{font:600 15px Inter,sans-serif;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.chip{font:600 11px Inter,sans-serif;padding:3px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.opt{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid #E4E4E7;border-radius:12px;cursor:pointer}
+.opt.on{border-color:#18181B;box-shadow:inset 0 0 0 1px #18181B}
+</style>
+</head>
+<body>
+<div style="width:390px;height:844px;position:relative;background:#F4F4F5;overflow:hidden;box-sizing:border-box">
+<div aria-hidden="true" style="padding:14px 16px;background:#fff;border-bottom:1px solid #E4E4E7"><div style="font-size:12px;color:#71717A">Commander</div><div style="font-size:18px;font-weight:700">Sprint 1043</div><div style="height:8px;background:#E4E4E7;border-radius:4px;margin-top:10px"></div></div>
+<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(24,24,27,.45)"></div>
+
+<section data-ref="m.retry-sheet" role="dialog" aria-label="Retry ticket 2849" style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:8px 16px 30px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box">
+<div style="width:40px;height:5px;border-radius:3px;background:#D4D4D8;margin:0 auto 4px"></div>
+<div style="display:flex;align-items:flex-start;gap:10px">
+<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px"><span class="chip" style="background:#FEE2E2;color:#991B1B">Failed at tester</span><span class="mono" style="color:#71717A">#2849</span></div>
+<h2 style="margin:8px 0 0;font-size:17px;line-height:1.35">Stream agent output to a log file</h2></div>
+<a href="M-Run.html" aria-label="Close" style="width:44px;height:44px;margin:-6px -10px 0 0;display:grid;place-items:center;color:#52525B"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+</div>
+
+<div data-ref="m.retry-why" style="background:#FAFAFA;border:1px solid #F0F0F2;border-radius:12px;padding:12px 14px">
+<div style="font-size:12px;font-weight:700;color:#52525B;letter-spacing:.04em">WHY IT FAILED</div>
+<div class="mono" style="font-size:11.5px;line-height:1.65;margin-top:6px;color:#3F3F46"><span style="color:#B91C1C">FAILED</span> test_log_tail_streams<br><span style="color:#B91C1C">FAILED</span> test_log_rotates_per_step<br><span style="color:#B91C1C">FAILED</span> test_version_lists_live_routes</div>
+<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:13px"><span style="color:#52525B">coder 14m · tester 10m · 1st attempt</span><a href="#" style="font-weight:600">Full log</a></div>
+</div>
+
+<fieldset data-ref="m.retry-mode" style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px">
+<legend style="font-size:12px;font-weight:700;color:#52525B;letter-spacing:.04em;padding:0;margin-bottom:8px">RETRY AS</legend>
+<label class="opt on"><input type="radio" name="mode" checked style="margin-top:3px;width:18px;height:18px"><span><b>Tester step only</b><br><span style="font-size:13px;color:#52525B">Keep the coder's branch; re-test and fix</span></span></label>
+<label class="opt"><input type="radio" name="mode" style="margin-top:3px;width:18px;height:18px"><span><b>Whole ticket</b><br><span style="font-size:13px;color:#52525B">Reset branch; coder → tester again</span></span></label>
+</fieldset>
+
+<label style="display:block"><span style="font-size:12px;font-weight:700;color:#52525B;letter-spacing:.04em">NOTE FOR THE AGENT (OPTIONAL)</span>
+<textarea rows="2" style="display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #D4D4D8;border-radius:10px;padding:10px;font:14px Inter,sans-serif">Write the log file before the step ends, not after.</textarea></label>
+
+<div data-ref="m.retry-actions" style="display:flex;flex-direction:column;gap:8px">
+<a class="btn pri" href="M-Run.html">Retry in Sprint 1043.1</a>
+<div style="display:flex;gap:8px"><button class="btn" type="button" style="flex:1">Edit spec</button><button class="btn" type="button" style="flex:1">Move to backlog</button></div>
+<div style="font-size:12px;color:#52525B;text-align:center">Starts when Sprint 1043 finishes.</div>
+</div>
+</section>
+</div>
+</body>
+</html>

@@ -201,7 +201,7 @@ def _project_rows(proj: dict) -> list[dict]:
     sprints = [s for s in sprints if s not in inactive]
     rows[:] = [r for r in rows if r["sprint"] not in inactive]
     for s in sprints:
-        if lifecycle.get(s) == "ready_to_merge":
+        if lifecycle.get(s) == "ready_to_merge" and github_client.sprint_ready_to_merge(s, repo):
             sprint_row("ready_to_merge", s, "finish", "Finish",
                        f"{base}?view=board&sprint={s}&action=finish",
                        reason="Sprint PR ready to merge")

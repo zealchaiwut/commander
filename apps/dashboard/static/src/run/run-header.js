@@ -219,10 +219,9 @@ async function _fetchRun(runId, f = globalThis.fetch) {
 
 /** Called on every Run-view refresh with the live snapshot (carries dispatch.run_id). */
 export async function runHeaderUpdate(live, f = globalThis.fetch) {
-  try {
-    const r = await f("/api/status");
-    _s.queue = r && r.ok ? ((await r.json()).overnight_queue || null) : null;
-  } catch (_) { _s.queue = null; }
+  const cs = globalThis.commanderStatus;
+  const st = cs && cs.getLatest ? cs.getLatest() : null;
+  _s.queue = (st && st.overnight_queue) || null;
   const runId = live && live.dispatch && live.dispatch.run_id;
   if (!runId) {
     _s.run = null; _s.runId = null; _s.stopping = false;
@@ -231,8 +230,8 @@ export async function runHeaderUpdate(live, f = globalThis.fetch) {
   }
   _s.runId = runId;
   try {
-    _s.run = await _fetchRun(runId, f);
-    if (!ACTIVE.has(_s.run.status)) _s.stopping = false;
+    _s.run = (cs && cs.dispatchRunCached) ? ((await cs.dispatchRunCached(runId)) || _s.run) : await _fetchRun(runId, f);
+    if (_s.run && !ACTIVE.has(_s.run.status)) _s.stopping = false;
   } catch (_) { /* keep last good state */ }
   _paint();
 }

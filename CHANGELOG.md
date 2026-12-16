@@ -1,5 +1,11 @@
 # Changelog
 
+## Sprint 1043
+
+**Sprint-PR baseline gate (#2918):** the gate in `dispatch_runner` that runs pytest before the sprint → develop PR now keeps the pytest return code and output instead of discarding them. The full output is written to a gate log (`logs/dispatch/<run_id>/sprint-pr-gate.log` under the project's `.commander`, or `logs/sprint-pr-gate-<branch>-<stamp>.log` without a run id) before the temporary worktree is removed. An empty run (0 passed, 0 failed: killed, OOM or INTERNALERROR) is retried once in a fresh worktree. A negative rc with a partial summary also refuses. Refusals now carry the rc, the last 1500 characters of output and the log path rather than an opaque 0/0 message.
+
+- [#2918](https://github.com/zealchaiwut/commander/issues/2918) Sprint-PR baseline gate keeps rc and output — 2026-12-15
+
 ## Sprint 1042
 
 **Log rotation (#2917):** new stdlib-only `scripts/rotate_dashboard_logs.py <log-dir> [--max-size BYTES] [--retention-days N]` gzips any `*.log` over 10 MB to `<name>.<UTC timestamp>.log.gz`, truncates the original in place (inode unchanged, so launchd's file descriptor keeps working) and deletes `*.log.gz` older than 14 days. Exits non-zero if the directory is missing. The new runbook `docs/runbooks/dashboard-log-rotation.md` includes an example daily launchd plist; nothing is installed automatically. **Tests (#2915):** tests broken by the dashboard UI rewrite were triaged; stale assertions in the `test_1041`, `test_1045`–`test_1049` and `test_1053` modules were rewritten or removed. No product code changed.

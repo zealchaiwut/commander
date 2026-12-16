@@ -97,11 +97,12 @@ def test_ac1_card_body_calls_what_list_before_details():
 # ═════════════════════════════════════════════════════════════════════════════
 
 def test_ac2_rerun_button_has_amber_class():
-    """Re-run button for failed sprints must use the amber CTA class."""
-    assert "hist-head-btn--rerun" in HISTORY_JS, "amber Re-run class must exist"
-    # CSS confirms amber color
-    rerun_css = _css_rule(".hist-head-btn--rerun")
-    assert "amber" in rerun_css, "Re-run button must be amber in CSS"
+    """Failed sprints get the single primary Retry-failed action (#2837 replaced the amber Re-run button)."""
+    body = _fn_body("_histPrimaryAction")
+    failed_pos = body.find('case "failed"')
+    assert failed_pos != -1, "failed display state must map to a primary action"
+    assert "_histRetryFailed" in body[failed_pos:], "failed must trigger the retry action"
+    assert _css_rule(".hist-primary-btn"), "primary action button must be styled"
 
 
 def test_ac2_bulk_complete_button_uses_primary_class():
@@ -112,24 +113,15 @@ def test_ac2_bulk_complete_button_uses_primary_class():
 
 
 def test_ac2_complete_card_has_no_rerun_in_header():
-    """For ready_to_merge / completed states, _histRecoveryBtnHtml must not emit a Re-run button."""
-    fn_name = "_histRecoveryBtnHtml" if _fn_exists("_histRecoveryBtnHtml") else "_histHeadActionsHtml"
-    body = _fn_body(fn_name)
-    # The rerun button must exist somewhere in the function
-    assert "hist-head-btn--rerun" in body, "Re-run button must be generated somewhere"
-    # The full function must gate Re-run on failed/needs_rework/cancelled — check the
-    # whole function body so the window covers the if-condition regardless of whitespace.
-    assert "needs_rework" in body or "failed" in body or "cancelled" in body, \
-        "Re-run must be gated on needs_rework/failed/cancelled within the function"
-    # 'completed' and 'ready_to_merge' must NOT be in the same if-branch as the rerun button.
-    # Check: if 'ready_to_merge' triggers a different return (non-rerun) before the rerun block.
-    ready_idx = body.find("ready_to_merge")
-    rerun_idx = body.find("hist-head-btn--rerun")
-    if ready_idx != -1 and rerun_idx != -1:
-        # If ready_to_merge appears, it should be in a DIFFERENT if-branch (after the rerun block)
-        # or the rerun block should be inside a guard that excludes ready_to_merge
-        assert ready_idx > rerun_idx or "completed" not in body[max(0, rerun_idx - 50):rerun_idx], \
-            "ready_to_merge must not trigger the Re-run button (it has its own Complete action)"
+    """Complete cards get no retry primary action; ready_to_merge gets its own finish action."""
+    body = _fn_body("_histPrimaryAction")
+    assert "default:" in body and "return null" in body, "unlisted states must have no primary action"
+    complete_pos = body.find('case "complete"')
+    assert complete_pos == -1, "complete must not map to any primary action"
+    ready_pos = body.find('case "ready_to_merge"')
+    retry_pos = body.find("_histRetryFailed")
+    assert ready_pos != -1 and ready_pos < retry_pos, \
+        "ready_to_merge must have its own action, not the retry action"
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -206,12 +198,14 @@ def test_child_sprint_card_helpers_exist():
 def test_lineage_parent_includes_reconcile_and_recovery():
     """Lineage parent cards must expose Reconcile/Complete like child cards."""
     child = _fn_body("_histChildCardHtml")
-    assert "_histRecoveryBtnHtml" in child, \
-        "lineage cards must include recovery actions (Reconcile / Complete)"
+    assert "_histRowHtml" in child, \
+        "lineage cards must render via the shared row, which carries the recovery menu"
+    assert "_histRecoveryBtnHtml" in _fn_body("_histRowHtml"), \
+        "the shared row must include recovery actions (Reconcile / Complete)"
     recovery = _fn_body("_histRecoveryBtnHtml")
     assert "smgmtReconcileSprint" in recovery, \
         "recovery helper must wire the Reconcile button"
-    assert "_histToggleCard" in child
+    assert "_histToggleCard" in _fn_body("_histRowHtml")
 
 
 def test_ac4_loose_end_band_css_uses_amber():

@@ -6,6 +6,13 @@
 
 - [#2918](https://github.com/zealchaiwut/commander/issues/2918) Sprint-PR baseline gate keeps rc and output — 2026-12-15
 
+## Sprint 1042
+
+**Log rotation (#2917):** new stdlib-only `scripts/rotate_dashboard_logs.py <log-dir> [--max-size BYTES] [--retention-days N]` gzips any `*.log` over 10 MB to `<name>.<UTC timestamp>.log.gz`, truncates the original in place (inode unchanged, so launchd's file descriptor keeps working) and deletes `*.log.gz` older than 14 days. Exits non-zero if the directory is missing. The new runbook `docs/runbooks/dashboard-log-rotation.md` includes an example daily launchd plist; nothing is installed automatically. **Tests (#2915):** tests broken by the dashboard UI rewrite were triaged; stale assertions in the `test_1041`, `test_1045`–`test_1049` and `test_1053` modules were rewritten or removed. No product code changed.
+
+- [#2915](https://github.com/zealchaiwut/commander/issues/2915) Triage tests broken by dashboard UI rewrite — 2026-12-15
+- [#2917](https://github.com/zealchaiwut/commander/issues/2917) Add log rotation script for dashboard launchd logs — 2026-12-15
+
 ## Sprint 1041
 
 **Agent GitHub writes (#2913):** spawned agents now always receive a `GH_TOKEN`. `agent_cli.resolve_gh_token()` uses `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token` (5s timeout, cached for the process lifetime), because launchd-spawned children cannot reach the macOS Keychain and `gh issue edit` failed silently. `POST /api/sprints/{label}/dispatch` runs `check_gh_token(repo)` first and returns 400 with a clear message when the token is missing or lacks issue-edit scope. When a coder or tester step reports success but the SIT/UAT label is missing, `ticket_verify.verify_step` has Commander apply it through the state machine (a tester with an unmerged open PR is still a failure). `tests/test_agent_cli__claude_bin.py` was fixed for the new token handling.

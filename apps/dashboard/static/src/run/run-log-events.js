@@ -184,8 +184,12 @@ export async function runLogEventsUpdate(live, f = globalThis.fetch) {
   }
   if (_s.runId !== runId) { _s.runId = runId; _s.events = null; _s.evSig = ""; }
   try {
-    const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
-    if (r.ok) _s.run = await r.json();
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.dispatchRunCached) _s.run = (await cs.dispatchRunCached(runId)) || _s.run;
+    else {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+      if (r.ok) _s.run = await r.json();
+    }
   } catch (_) { /* keep last good */ }
   await _refreshEvents(runId, f);
 

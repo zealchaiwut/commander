@@ -17,6 +17,28 @@ def sprint_progress(issues: list[dict], label: str | None) -> dict:
     return {"done": c["done"], "total": c["total"]}
 
 
+def sprint_progress_for(repo: str | None, label: str | None) -> dict | None:
+    """``{done, total}`` for *repo*/*label* from the local issues mirror (no GitHub).
+
+    The one server-side source every surface (Plan row, Run header, sidebar pill,
+    Overview) reads (#2925). ``None`` when the mirror is unavailable.
+    """
+    if not repo or not label:
+        return None
+    try:
+        import db  # noqa: PLC0415
+        rows = db.get_mirrored_issues(repo)
+    except Exception:
+        return None
+    return sprint_progress(rows, label)
+
+
+def newest_run_timestamp(runs: list[dict]) -> str | None:
+    """Newest ``started_at`` across runs of any kind/status; ``None`` when none."""
+    stamps = [r.get("started_at") for r in runs or [] if r and r.get("started_at")]
+    return max(stamps) if stamps else None
+
+
 def attention_counts(rows: list[dict] | None = None) -> dict:
     """``{total, by_repo}`` — number of Needs-attention rows, overall and per repo."""
     if rows is None:

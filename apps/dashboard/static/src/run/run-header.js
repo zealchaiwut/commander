@@ -149,6 +149,13 @@ export function overnightQueueLabel(q) {
   return `Overnight queue ${c}/${t}`;
 }
 
+/** "done/total" from the server snapshot's `progress`; segment counts only as fallback (#2925). */
+export function progressCount(run, c) {
+  const p = run && run.progress;
+  if (p && Number.isFinite(p.total)) return `${p.done || 0}/${p.total}`;
+  return `${c.done}/${c.total}`;
+}
+
 export function runHeaderHtml(run, opts = {}) {
   const { busy = {}, error = "", stopping = false, queue = null } = opts;
   const queueText = overnightQueueLabel(queue);
@@ -186,7 +193,7 @@ export function runHeaderHtml(run, opts = {}) {
     btn("run.header.stop", "Stop", st.stop) +
     `</div></div>` +
     `<div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div>` +
-    `<span class="mono" data-ref="run.header.progress-count">${c.done}/${c.total}</span></div>` +
+    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div>` +
     `<div class="run-hdr-counters" data-ref="run.header.counters">${_esc(countsLine(run))}</div>` +
     (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` +
       (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") +
@@ -219,10 +226,9 @@ async function _fetchRun(runId, f = globalThis.fetch) {
 
 /** Called on every Run-view refresh with the live snapshot (carries dispatch.run_id). */
 export async function runHeaderUpdate(live, f = globalThis.fetch) {
-  try {
-    const r = await f("/api/status");
-    _s.queue = r && r.ok ? ((await r.json()).overnight_queue || null) : null;
-  } catch (_) { _s.queue = null; }
+  const cs = globalThis.commanderStatus;
+  const st = cs && cs.getLatest ? cs.getLatest() : null;
+  _s.queue = (st && st.overnight_queue) || null;
   const runId = live && live.dispatch && live.dispatch.run_id;
   if (!runId) {
     _s.run = null; _s.runId = null; _s.stopping = false;
@@ -231,8 +237,8 @@ export async function runHeaderUpdate(live, f = globalThis.fetch) {
   }
   _s.runId = runId;
   try {
-    _s.run = await _fetchRun(runId, f);
-    if (!ACTIVE.has(_s.run.status)) _s.stopping = false;
+    _s.run = (cs && cs.dispatchRunCached) ? ((await cs.dispatchRunCached(runId)) || _s.run) : await _fetchRun(runId, f);
+    if (_s.run && !ACTIVE.has(_s.run.status)) _s.stopping = false;
   } catch (_) { /* keep last good state */ }
   _paint();
 }

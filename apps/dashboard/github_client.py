@@ -879,6 +879,45 @@ def find_open_pr_for_head(head_branch: str, repo_name: str | None = None) -> dic
     return _cached(key, fetch)
 
 
+def sprint_branch_status(sprint_label: str, repo_name: str | None = None) -> dict:
+    """GitHub state of ``sprint/<label>``: ``{open_pr, merged, ahead_by}`` (#2926).
+
+    ``open_pr`` is True only for an open, unmerged PR with that head branch;
+    ``ahead_by`` counts commits on the branch not reachable from develop.
+    Raises on any gh failure so callers can distinguish "no PR" from "lookup
+    failed". Cached at the usual 30s TTL.
+    """
+    r = _r(repo_name)
+    branch = f"sprint/{sprint_label}"
+    owner = r.split("/")[0]
+
+    def fetch():
+        prs = _json("api", f"repos/{r}/pulls?state=all&head={owner}:{branch}&per_page=100") or []
+        merged = any(p.get("merged_at") for p in prs)
+        open_pr = any(p.get("state") == "open" and not p.get("merged_at") for p in prs)
+        ahead = 0
+        if prs:
+            try:
+                cmp_ = _json("api", f"repos/{r}/compare/develop...{branch}")
+                ahead = int((cmp_ or {}).get("ahead_by") or 0)
+            except subprocess.CalledProcessError:
+                ahead = 0  # branch deleted after merge: nothing ahead
+        return {"open_pr": open_pr, "merged": merged, "ahead_by": ahead}
+    return _cached(f"sprint_branch_status:{r}:{branch}", fetch)
+
+
+def sprint_ready_to_merge(sprint_label: str, repo_name: str | None = None) -> bool:
+    """True only when the sprint-branch PR is open+unmerged AND has commits ahead
+    of develop. Any lookup error is logged and yields False (#2926)."""
+    try:
+        st = sprint_branch_status(sprint_label, repo_name)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error(
+            "ready-to-merge PR lookup failed for %s: %s", sprint_label, exc)
+        return False
+    return bool(st["open_pr"] and not st["merged"] and st["ahead_by"] > 0)
+
+
 def find_open_pr_for_base(base_branch: str, repo_name: str | None = None) -> dict | None:
     """Return the first open PR whose base (target) branch matches base_branch, or None.
 

@@ -201,7 +201,7 @@ def _project_rows(proj: dict) -> list[dict]:
     sprints = [s for s in sprints if s not in inactive]
     rows[:] = [r for r in rows if r["sprint"] not in inactive]
     for s in sprints:
-        if lifecycle.get(s) == "ready_to_merge":
+        if lifecycle.get(s) == "ready_to_merge" and github_client.sprint_ready_to_merge(s, repo):
             sprint_row("ready_to_merge", s, "finish", "Finish",
                        f"{base}?view=board&sprint={s}&action=finish",
                        reason="Sprint PR ready to merge")
@@ -320,6 +320,17 @@ def _latest_run(repo: str) -> dict | None:
     return max(runs, key=lambda r: r["started_at"]) if runs else None
 
 
+def newest_run_started_at(repo: str) -> str | None:
+    """Newest start time across runs of any kind (dispatch/overnight/queue) and status (#2925)."""
+    try:
+        from services.sprint_manager.dispatch_runner import list_sprint_runs  # noqa: PLC0415
+        runs = list_sprint_runs(
+            Path(__file__).resolve().parent.parent.parent.parent, None, repo=repo)
+    except Exception:
+        return None
+    return _counts_service.newest_run_timestamp(runs)
+
+
 def _quality(srv, repo: str) -> tuple[float | None, float | None]:
     """(1st-pass %, rework %) from the existing analytics metrics definition."""
     try:
@@ -391,11 +402,12 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
         "uat_sprint": uat_sprint, "last_sprint": last_done,
         "last_run_duration_sec": _run_duration(run),
         "sprint": sprint, "counts": _sprint_counts(issues, sprint),
-        "progress": _counts_service.sprint_progress(issues, sprint),
+        "progress": _counts_service.sprint_progress(issues, sprint),  # same source as sidebar/run (#2925)
         "now_on": ({"issue": run.get("current_issue"), "step": run.get("current_step")}
                    if active and run.get("current_step") else None),
         "started_by": (run or {}).get("started_by") or ("unknown" if run else None),
-        "last_run": (run or {}).get("started_at") or last_sprint.get("date"),
+        "last_run": newest_run_started_at(repo) or (run or {}).get("started_at")
+                    or last_sprint.get("date"),
         "backlog": home.get("backlog_count", 0),
         "first_pass_rate": first_pass, "rework_rate": rework,
         "href": f"/project/{quote(repo.split('/')[-1], safe='')}/sprint-mgmt",

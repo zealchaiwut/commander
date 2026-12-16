@@ -31,10 +31,15 @@ def get_status(request: Request, project: Optional[str] = None) -> dict:
     ``projects`` (issue #2700); ``?project=`` narrows that list and 404s on an
     unknown project. The existing deck keys are unchanged.
     """
-    extra = status_projects.build_projects_status(request.app, project)
-    snap = {**status_service.build_status(), **extra}
-    snap["overnight_queue"] = _active_overnight_queue()
-    return add_stale(snap, all_project_repos())
+    import snapshot_cache  # noqa: PLC0415
+
+    def _load() -> dict:
+        extra = status_projects.build_projects_status(request.app, project)
+        snap = {**status_service.build_status(), **extra}
+        snap["overnight_queue"] = _active_overnight_queue()
+        return add_stale(snap, all_project_repos())
+
+    return snapshot_cache.serve(("status", project), _load)
 
 
 def _active_overnight_queue() -> Optional[dict]:

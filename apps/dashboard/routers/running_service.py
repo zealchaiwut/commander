@@ -67,6 +67,11 @@ def _local_issue_size_and_minutes(
     return raw_size, raw_minutes
 
 
+def _shared_progress(project, label):
+    from routers import counts_service  # noqa: PLC0415
+    return counts_service.sprint_progress_for(project, label)
+
+
 def _snapshot_from_dispatch(project: str, run: dict) -> dict:
     """Build a Running-pane snapshot from an API dispatch JSON record (#2355)."""
     from services.sprint_manager.dispatch_runner import dispatch_live_fields
@@ -165,6 +170,7 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
         "total_count": total_count,
         "complete_count": complete_count,
         "est_remaining_minutes": 0,
+        "progress": _shared_progress(project, run.get("sprint_label")),
         "issues": issues_out,
         "active_coder_slots": sum(1 for c in steps if c["step"] == "coder"),
         "active_tester_slots": sum(1 for c in steps if c["step"] == "tester"),
@@ -420,6 +426,7 @@ def build_running_snapshot(project: str) -> Optional[dict]:
         "total_count":           total_count,
         "complete_count":        complete_count,
         "est_remaining_minutes": est_remaining_minutes,
+        "progress":              _shared_progress(project, sprint_label),
         "issues":                issues_out,
         "active_coder_slots":    active_coder_slots,
         "active_tester_slots":   active_tester_slots,

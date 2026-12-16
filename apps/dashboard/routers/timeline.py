@@ -33,4 +33,7 @@ def get_sprint_timeline(sprint_label: str, project: str):
     """
     if not _SPRINT_LABEL_RE.match(sprint_label):
         raise HTTPException(status_code=400, detail=f"Invalid sprint label: {sprint_label!r}")
-    return timeline_service.get_timeline(sprint_label, project)
+    import snapshot_cache  # noqa: PLC0415
+    return snapshot_cache.serve(
+        ("timeline", sprint_label, project),
+        lambda: timeline_service.get_timeline(sprint_label, project))

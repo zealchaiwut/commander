@@ -135,6 +135,17 @@ fix-round counts and was meaningless as a sprint total); fix-round badges appear
 on each issue row instead. The strip shows **"Retrying: N tickets"** only while
 one or more tickets are currently in a fix round.
 
+### Shared status poller (sprint 1044)
+
+The page runs one recurring poll, `/api/status` every 10s (project data
+included), plus the events feed (`static/src/shell/status-poller.js`, #2922).
+Sidebar, Overview, Plan, Run and History badges read from it; done/total and
+Overview "Last run" come from the server snapshot (#2925). Polling pauses when
+the tab is hidden and refreshes immediately when visible. Needs-attention lists
+a sprint as "ready to merge" only for an open, unmerged sprint PR with commits
+ahead of develop (#2926); `scripts/close_stale_ready_to_merge.py` (dry-run by
+default, `--apply` to write) closes stale lifecycle rows.
+
 ### History pane
 
 Shows the finished-sprint ledger. Issue rows display the ticket **title** (not

@@ -242,8 +242,12 @@ export async function runTicketsUpdate(live, f = globalThis.fetch) {
   const runId = live && live.dispatch && live.dispatch.run_id;
   if (!runId) { _s.run = null; _paint(); return; }
   try {
-    const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
-    if (r.ok) _s.run = await r.json();
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.dispatchRunCached) _s.run = (await cs.dispatchRunCached(runId)) || _s.run;
+    else {
+      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
+      if (r.ok) _s.run = await r.json();
+    }
   } catch (_) { /* keep last good state */ }
   _paint();
 }
@@ -266,9 +270,15 @@ export async function planRunTicketsFill(root = globalThis.document, f = globalT
     if (!id) return;
     if (_planRuns.has(id)) m.innerHTML = planRunTicketsHtml(_planRuns.get(id));
     try {
-      const r = await f(`/api/sprints/dispatch/${encodeURIComponent(id)}`);
-      if (!r.ok) return;
-      const run = await r.json();
+      const cs = globalThis.commanderStatus;
+      let run;
+      if (cs && cs.dispatchRunCached) run = await cs.dispatchRunCached(id);
+      else {
+        const r = await f(`/api/sprints/dispatch/${encodeURIComponent(id)}`);
+        if (!r.ok) return;
+        run = await r.json();
+      }
+      if (!run) return;
       _planRuns.set(id, run);
       if (m.isConnected !== false) m.innerHTML = planRunTicketsHtml(run);
     } catch (_) { /* keep cached paint */ }

@@ -59,20 +59,17 @@ test('AC1: _smgmtSseFallbackStop properly clears the timer handle', () => {
 
 // ── AC2: Timeline Refresh Poller ─────────────────────────────────────────────
 
-test('AC2: _smgmtLivePollRestart uses _vi defensive pattern for the timeline timer', () => {
+test('AC2: timeline refresh has no own interval (driven by the shared status poll, #2922)', () => {
   const fnStart = html.indexOf('function _smgmtLivePollRestart() {');
   const fnEnd = html.indexOf('/** First-paint for the Running view');
 
   assert.ok(fnStart !== -1, '_smgmtLivePollRestart function not found');
   const fnBody = html.slice(fnStart, fnEnd);
 
-  // Verify: _vi pattern defined AND _smgmtTimelineRefreshId assignment uses _vi
-  assert.match(fnBody, /const _vi = typeof visibilityInterval.*?setInterval/,
-    'AC2: _vi defensive pattern must be defined');
-  assert.ok(fnBody.includes('_smgmtTimelineRefreshId = _vi(_smgmtTimelineRefreshTick'),
-    'AC2: Must call _vi for the timeline refresh timer');
-  assert.ok(!fnBody.includes('_smgmtTimelineRefreshId = setInterval(_smgmtTimelineRefreshTick'),
-    'AC2: Must NOT call raw setInterval');
+  assert.ok(!fnBody.includes('_smgmtTimelineRefreshId = setInterval('),
+    'AC2: Must NOT start a raw setInterval for the timeline');
+  assert.ok(!fnBody.includes('_smgmtTimelineRefreshId = _vi('),
+    'AC2: timeline must not run its own interval; the shared poller drives it');
 });
 
 // ── AC3: Bulk-Post Poll Poller ───────────────────────────────────────────────
@@ -106,16 +103,13 @@ test('AC3: _bcStopPostPoll properly clears the bulk-post timer handle', () => {
 
 // ── Integration: Defensive pattern used consistently ──────────────────────────
 
-test('Integration: All three pollers use _vi defensive pattern', () => {
+test('Integration: remaining pollers use _vi defensive pattern', () => {
   // Verify that all three functions use the defensive pattern
   const ssePattern = /function _smgmtSseStartFallback[\s\S]*?const _vi = typeof visibilityInterval[\s\S]*?_smgmtSseFallbackId\.set\(label, _vi\(/;
-  const pollPattern = /function _smgmtLivePollRestart[\s\S]*?const _vi = typeof visibilityInterval[\s\S]*?_smgmtTimelineRefreshId = _vi\(/;
   const bcPattern = /function _bcStartPostPoll[\s\S]*?const _vi = typeof visibilityInterval[\s\S]*?_bcPostPollId = _vi\(/;
 
   assert.ok(ssePattern.test(html),
     'SSE fallback must use _vi defensive pattern');
-  assert.ok(pollPattern.test(html),
-    'Timeline refresh must use _vi defensive pattern');
   assert.ok(bcPattern.test(html),
     'Bulk-post poll must use _vi defensive pattern');
 });

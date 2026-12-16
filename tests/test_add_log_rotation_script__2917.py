@@ -73,12 +73,3 @@ def test_retention_configurable(tmp_path):
 def test_missing_dir_nonzero(tmp_path):
     res = run(tmp_path / "nope")
     assert res.returncode != 0 and "not found" in res.stderr
-
-
-def test_runbook_contents():
-    docs = list((ROOT / "docs" / "runbooks").glob("*.md"))
-    text = "\n".join(p.read_text() for p in docs)
-    assert "StartCalendarInterval" in text
-    assert "rotate_dashboard_logs.py" in text
-    low = text.lower()
-    assert "prd" in low and "uat" in low

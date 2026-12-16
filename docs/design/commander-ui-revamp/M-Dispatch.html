@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Commander mobile — Dispatch sheet</title>
+<!-- Static export of artboard M-Dispatch.dc.html (Mobile page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-M-Dispatch
+     Objects are tagged with data-ref; see canvas.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:14px}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.btn{font:600 15px Inter,sans-serif;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.chip{font:600 11px Inter,sans-serif;padding:3px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.opt{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid #E4E4E7;border-radius:12px;cursor:pointer}
+.opt.on{border-color:#18181B;box-shadow:inset 0 0 0 1px #18181B}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0}
+</style>
+</head>
+<body>
+<div style="width:390px;height:844px;position:relative;background:#F4F4F5;overflow:hidden;box-sizing:border-box">
+<div aria-hidden="true" style="padding:18px 16px"><div style="font-size:18px;font-weight:700">Plan</div><div style="height:36px;width:200px;background:#fff;border-radius:999px;margin-top:12px"></div><div style="height:90px;background:#fff;border-radius:14px;margin-top:16px"></div></div>
+<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(24,24,27,.45)"></div>
+
+<section data-ref="m.dispatch-sheet" role="dialog" aria-label="Run Sprint 1042" style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:8px 16px 30px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box">
+<div style="width:40px;height:5px;border-radius:3px;background:#D4D4D8;margin:0 auto 4px"></div>
+<div style="display:flex;align-items:flex-start">
+<div style="flex:1"><div style="font-size:12px;color:#71717A">Commander</div><h2 style="margin:2px 0 0;font-size:19px">Run Sprint 1042</h2><div style="font-size:13px;color:#52525B;margin-top:4px">2 tickets · ~45m · branch sprint/sprint-1042</div></div>
+<a href="M-Plan.html" aria-label="Close" style="width:44px;height:44px;margin:-6px -10px 0 0;display:grid;place-items:center;color:#52525B"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+</div>
+
+<div data-ref="m.dispatch-preflight" style="background:#FAFAFA;border:1px solid #F0F0F2;border-radius:12px;padding:10px 14px">
+<div class="chk"><span style="color:#15803D;font-weight:700">✓</span>AC and estimates on every ticket</div>
+<div class="chk"><span style="color:#15803D;font-weight:700">✓</span>No branch collisions · fits 3h budget</div>
+<div class="chk"><span style="color:#B45309;font-weight:700">!</span>Sprint 1043 is still running: this one queues after it</div>
+</div>
+
+<fieldset data-ref="m.dispatch-mode" style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px">
+<legend style="font-size:12px;font-weight:700;color:#52525B;letter-spacing:.04em;padding:0;margin-bottom:8px">HOW TO RUN</legend>
+<label class="opt on"><input type="radio" name="mode" checked style="margin-top:3px;width:18px;height:18px"><span><b>Overnight</b><br><span style="font-size:13px;color:#52525B">Retry failures as child sprints (max 2)</span></span></label>
+<label class="opt"><input type="radio" name="mode" style="margin-top:3px;width:18px;height:18px"><span><b>Run once</b><br><span style="font-size:13px;color:#52525B">Stop and wait for me if a ticket fails</span></span></label>
+</fieldset>
+
+<label data-ref="m.dispatch-signoff" style="display:flex;align-items:center;gap:12px;min-height:44px">
+<span style="flex:1"><b>Merge + sign off when green</b><br><span style="font-size:13px;color:#52525B">Never merges to master</span></span>
+<input type="checkbox" checked role="switch" style="width:44px;height:26px;accent-color:#18181B">
+</label>
+
+<div style="font-size:12px;color:#52525B;display:flex;gap:10px;justify-content:center"><span>ICA · 1 of 2 slots free</span><span>·</span><span>Subscription 41%</span></div>
+<a data-ref="m.dispatch-confirm" class="btn pri" href="M-Plan.html">Queue Sprint 1042</a>
+</section>
+</div>
+</body>
+</html>

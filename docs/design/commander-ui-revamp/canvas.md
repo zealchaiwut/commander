@@ -1,5 +1,7 @@
 # Commander UI revamp — desktop
 
+Mobile: see canvas-mobile.md
+
 | | |
 |---|---|
 | Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc (private to the operator) |

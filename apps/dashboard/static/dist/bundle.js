@@ -10340,13 +10340,40 @@ ${log || ""}`;
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
-  function eventRowHtml(e) {
+  var REASON_MAX = 120;
+  function eventTicket(e) {
+    if (e && e.issue != null && e.issue !== "")
+      return Number(e.issue);
+    const m = /^\s*#(\d+)\b/.exec(e && e.message || "");
+    return m ? Number(m[1]) : null;
+  }
+  function eventRaw(e) {
+    return String(e && (e.raw != null ? e.raw : e.message) || "").trim();
+  }
+  function eventReason(e) {
     const type = EVENT_LABEL[e.type] ? e.type : "failure";
-    const detail = type === "dispatched" ? e.dispatcher || "unknown" : e.message || "";
-    return `<div class="row run-ev-row" data-event-type="${_esc7(type)}" style="display:flex;align-items:center;gap:10px;padding:6px 16px"><span class="mono run-ev-time" style="color:var(--text-sub)">${_esc7(fmtEventTime(e.at))}</span><span class="st run-ev-type" style="${EVENT_STYLE[type]}">${_esc7(EVENT_LABEL[type])}</span><span class="run-ev-detail" style="min-width:0;overflow-wrap:anywhere">${_esc7(detail)}</span></div>`;
+    let r = e.summary ? String(e.summary) : type === "dispatched" ? e.dispatcher || "unknown" : eventRaw(e);
+    r = (r.split(/\r?\n/).find((l) => l.trim()) || "").trim();
+    if (!e.summary)
+      r = r.replace(/^#\d+\s*/, "");
+    return r.length > REASON_MAX ? r.slice(0, REASON_MAX - 1) + "\u2026" : r;
+  }
+  function eventKey(e) {
+    return `${e.type}|${e.at}|${e.message || ""}|${e.dispatcher || ""}`;
+  }
+  var _open = /* @__PURE__ */ new Set();
+  function eventRowHtml(e, isOpen = _open.has(eventKey(e))) {
+    const type = EVENT_LABEL[e.type] ? e.type : "failure";
+    const tk = eventTicket(e);
+    const raw = eventRaw(e);
+    const key = _esc7(eventKey(e));
+    const btn = raw ? `<button type="button" class="btn sm run-ev-toggle" aria-expanded="${isOpen}" data-ev-key="${key}" style="margin-left:auto;flex:none">details</button>` : "";
+    const panel = raw && isOpen ? `<pre class="run-ev-raw mono" style="margin:0;padding:6px 16px 8px 16px;white-space:pre-wrap;font-size:12px;color:var(--text-sub)">${_esc7(raw)}</pre>` : "";
+    const sep = `<span style="color:var(--text-sub)">\xB7</span>`;
+    return `<div class="run-ev-item" data-event-type="${_esc7(type)}"><div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden"><span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc7(fmtEventTime(e.at))}</span>${sep}<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc7(EVENT_LABEL[type])}</span>${sep}<span class="mono run-ev-ticket" style="flex:none">${tk != null ? "#" + _esc7(tk) : "\u2014"}</span>${sep}<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc7(eventReason(e))}</span>${btn}</div>${panel}</div>`;
   }
   function eventsHtml(events) {
-    const list = events && events.length ? events.map(eventRowHtml).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
+    const list = events && events.length ? events.map((e) => eventRowHtml(e)).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
     return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
   }
   function logTailShellHtml(target) {
@@ -10524,6 +10551,23 @@ ${log || ""}`;
       return;
     doc.__runLogEventsInit = true;
     doc.addEventListener("click", (e) => {
+      const t = e.target.closest && e.target.closest(".run-ev-toggle");
+      if (t) {
+        const k = t.dataset.evKey;
+        if (_open.has(k))
+          _open.delete(k);
+        else
+          _open.add(k);
+        const m = _el("run-events-mount");
+        if (m) {
+          m.innerHTML = eventsHtml(_s3.events);
+          _s3.evSig = JSON.stringify(_s3.events);
+          const again = [...m.querySelectorAll(".run-ev-toggle")].find((b2) => b2.dataset.evKey === k);
+          if (again)
+            again.focus();
+        }
+        return;
+      }
       const h = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-history');
       if (h) {
         e.preventDefault();

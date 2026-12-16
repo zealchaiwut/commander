@@ -178,6 +178,25 @@ export function closeAllStabDropdowns() {
 
 document.addEventListener("click", closeAllStabDropdowns);
 
+// More menu keyboard support: Esc closes (focus back to trigger); arrows move between items.
+document.addEventListener("keydown", function (e) {
+  const group = document.getElementById("stab-group-more");
+  if (!group || !group.classList.contains("open")) return;
+  const trigger = document.getElementById("stab-more-trigger");
+  const items = Array.from(group.querySelectorAll('[role="menuitem"]'));
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeAllStabDropdowns();
+    if (trigger) trigger.focus();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    const n = items.length;
+    const next = e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n;
+    if (items[next]) items[next].focus();
+  }
+});
+
 const _subTabsEl = document.getElementById("sub-tabs");
 if (_subTabsEl) {
   _subTabsEl.addEventListener("keydown", function (e) {
@@ -203,8 +222,11 @@ if (_subTabsEl) {
       document.getElementById(prev === "more" ? "stab-more-trigger" : "stab-" + prev).focus();
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (currentId === "more") toggleStabDropdown("more", e);
-      else if (currentId) projNavTop(currentId);
+      if (currentId === "more") {
+        toggleStabDropdown("more", e);
+        const first = document.querySelector("#stab-group-more.open [role=menuitem]");
+        if (first) first.focus();
+      } else if (currentId) projNavTop(currentId);
     }
   });
 }

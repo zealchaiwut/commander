@@ -79,8 +79,8 @@ export function tableHtml(cards, states) {
 }
 
 function manageLink(project) {
-  return '<div style="padding:8px 10px"><a data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy' +
-    '">Manage in More, Deploy</a></div>';
+  return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy' +
+    '" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration=\'underline\'" onmouseout="this.style.textDecoration=\'none\'">Manage in More › Deploy</a></div>';
 }
 
 async function defaultFetch(u) {

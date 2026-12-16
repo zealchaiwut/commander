@@ -5591,6 +5591,35 @@ ${listing}`
     _smgmtBoardFinish2({ ok: false, message, onDone });
   }
 
+  // apps/dashboard/static/src/run/run-first-paint.js
+  function runLoadState(poller = globalThis.commanderStatus) {
+    if (!poller || typeof poller.getLatest !== "function")
+      return "ready";
+    if (poller.getLatest())
+      return "ready";
+    if (typeof poller.getError === "function" && poller.getError())
+      return "error";
+    return "loading";
+  }
+  var BAR = (w, h = 12) => `<span class="run-skel" style="display:inline-block;width:${w};height:${h}px;border-radius:6px;background:var(--surface-2,#eee)"></span>`;
+  function runHeaderSkeletonHtml() {
+    return `<section class="card run-hdr run-skeleton" data-ref="run.header.skeleton" aria-busy="true" style="min-height:112px"><div class="run-hdr-top">${BAR("72px", 22)}${BAR("140px", 22)}</div><div class="run-hdr-barrow">${BAR("100%", 10)}</div><div class="run-hdr-counters">${BAR("260px")}</div></section>`;
+  }
+  function runTicketsSkeletonHtml(rows = 4) {
+    const row = `<div class="row" style="padding:12px 16px;min-height:40px">${BAR("60%", 14)}</div>`;
+    return `<section class="card run-skeleton" data-ref="run.tickets.skeleton" aria-busy="true" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px;min-height:40px">${BAR("80px", 16)}</div>${row.repeat(rows)}</section>`;
+  }
+  function runErrorHtml() {
+    return `<section class="card run-load-error" data-ref="run.load-error" role="alert" style="padding:16px">Could not load the run. <button class="btn sm run-retry-load" type="button">Retry</button></section>`;
+  }
+  function runPlaceholderHtml(state, kind) {
+    if (state === "ready")
+      return null;
+    if (state === "error")
+      return kind === "header" ? runErrorHtml() : "";
+    return kind === "header" ? runHeaderSkeletonHtml() : runTicketsSkeletonHtml();
+  }
+
   // apps/dashboard/static/src/run/run-tickets.js
   var _esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS = ["coder", "tester"];
@@ -5766,12 +5795,18 @@ ${listing}`
     const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
     return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
   }
-  var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {} };
+  var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
   function _mount() {
     return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
   }
   function _paint() {
     const m = _mount();
+    const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
+    if (m && ph !== null) {
+      m.innerHTML = ph;
+      _syncTimer();
+      return;
+    }
     if (m)
       m.innerHTML = runTicketsHtml(_s.run, {
         retry: _s.retry,
@@ -5806,11 +5841,18 @@ ${listing}`
   }
   async function runTicketsUpdate(live, f = globalThis.fetch) {
     const runId = live && live.dispatch && live.dispatch.run_id;
+    if (runLoadState() !== "ready") {
+      _paint();
+      return;
+    }
     if (!runId) {
       _s.run = null;
       _paint();
       return;
     }
+    _s.pending = !_s.run;
+    if (_s.pending)
+      _paint();
     try {
       const cs = globalThis.commanderStatus;
       if (cs && cs.dispatchRunCached)
@@ -5822,6 +5864,7 @@ ${listing}`
       }
     } catch (_) {
     }
+    _s.pending = false;
     _paint();
   }
   var _planRuns = /* @__PURE__ */ new Map();
@@ -5898,6 +5941,9 @@ ${listing}`
     if (!doc || doc.__runTicketsInit)
       return;
     doc.__runTicketsInit = true;
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.onError)
+      cs.onError(() => _paint());
     doc.addEventListener("click", (e) => {
       const fl = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-filter');
       if (fl)
@@ -9871,7 +9917,21 @@ ${log || ""}`;
     let timer = null;
     let started = false;
     let refreshing = null;
+    let lastError = false;
     const hidden = () => !!doc && doc.visibilityState === "hidden";
+    const errSubs = /* @__PURE__ */ new Set();
+    function notifyErr() {
+      for (const fn of [...errSubs]) {
+        try {
+          fn();
+        } catch (_) {
+        }
+      }
+    }
+    function onError(fn) {
+      errSubs.add(fn);
+      return () => errSubs.delete(fn);
+    }
     async function refresh() {
       if (refreshing)
         return refreshing;
@@ -9880,9 +9940,13 @@ ${log || ""}`;
           const proj = getProject();
           const url = "/api/status" + (proj ? `?project=${encodeURIComponent(proj)}` : "");
           const r = await limitedFetch(url);
-          if (!r || !r.ok)
+          if (!r || !r.ok) {
+            lastError = true;
+            notifyErr();
             return latest;
+          }
           latest = await r.json();
+          lastError = false;
           for (const fn of [...subs]) {
             try {
               fn(latest);
@@ -9890,6 +9954,8 @@ ${log || ""}`;
             }
           }
         } catch (_) {
+          lastError = true;
+          notifyErr();
         }
         return latest;
       })().finally(() => {
@@ -9975,6 +10041,8 @@ ${log || ""}`;
       stop,
       refresh,
       subscribe,
+      onError,
+      getError: () => lastError,
       limitedFetch,
       dispatchRunCached,
       getLatest: () => latest,
@@ -10137,14 +10205,15 @@ ${log || ""}`;
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
     return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div></section>`;
   }
-  var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
+  var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {
     return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
   }
   function _paint3() {
     const m = _mount3();
-    if (m)
-      m.innerHTML = runHeaderHtml(_s2.run, _s2);
+    if (!m)
+      return;
+    m.innerHTML = runPlaceholderHtml(_s2.pending ? "loading" : runLoadState(), "header") ?? runHeaderHtml(_s2.run, _s2);
   }
   async function _fetchRun(runId, f = globalThis.fetch) {
     const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
@@ -10157,6 +10226,10 @@ ${log || ""}`;
     const st = cs && cs.getLatest ? cs.getLatest() : null;
     _s2.queue = st && st.overnight_queue || null;
     const runId = live && live.dispatch && live.dispatch.run_id;
+    if (runLoadState() !== "ready") {
+      _paint3();
+      return;
+    }
     if (!runId) {
       _s2.run = null;
       _s2.runId = null;
@@ -10165,12 +10238,16 @@ ${log || ""}`;
       return;
     }
     _s2.runId = runId;
+    _s2.pending = !_s2.run;
+    if (_s2.pending)
+      _paint3();
     try {
       _s2.run = cs && cs.dispatchRunCached ? await cs.dispatchRunCached(runId) || _s2.run : await _fetchRun(runId, f);
       if (_s2.run && !ACTIVE.has(_s2.run.status))
         _s2.stopping = false;
     } catch (_) {
     }
+    _s2.pending = false;
     _paint3();
   }
   async function runHeaderAction(action, f = globalThis.fetch) {
@@ -10206,6 +10283,13 @@ ${log || ""}`;
     if (!doc || doc.__runHeaderInit)
       return;
     doc.__runHeaderInit = true;
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.onError)
+      cs.onError(() => _paint3());
+    doc.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest(".run-retry-load") && cs && cs.refresh)
+        cs.refresh();
+    });
     doc.addEventListener("click", (e) => {
       const b = e.target.closest && e.target.closest('[data-ref="run.header"] .run-hdr-btn');
       if (b && !b.disabled)

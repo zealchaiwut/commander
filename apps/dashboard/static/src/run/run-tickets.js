@@ -5,6 +5,8 @@
  * Retry posts to /api/sprints/{label}/retry-child. Desktop, light theme.
  */
 
+import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
+
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -202,7 +204,7 @@ export function runTicketsHtml(run, opts = {}) {
 }
 
 // ── DOM driver ───────────────────────────────────────────────────────────────
-const _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {} };
+const _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
 
 function _mount() {
   return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
@@ -210,6 +212,8 @@ function _mount() {
 
 function _paint() {
   const m = _mount();
+  const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
+  if (m && ph !== null) { m.innerHTML = ph; _syncTimer(); return; }
   if (m) m.innerHTML = runTicketsHtml(_s.run, {
     retry: _s.retry, filter: _s.filter, expanded: _s.expanded,
     logAttrs: (r) => {
@@ -240,7 +244,10 @@ function _syncTimer() {
 
 export async function runTicketsUpdate(live, f = globalThis.fetch) {
   const runId = live && live.dispatch && live.dispatch.run_id;
+  if (runLoadState() !== "ready") { _paint(); return; }
   if (!runId) { _s.run = null; _paint(); return; }
+  _s.pending = !_s.run; // keep the skeleton until the first run payload lands
+  if (_s.pending) _paint();
   try {
     const cs = globalThis.commanderStatus;
     if (cs && cs.dispatchRunCached) _s.run = (await cs.dispatchRunCached(runId)) || _s.run;
@@ -249,6 +256,7 @@ export async function runTicketsUpdate(live, f = globalThis.fetch) {
       if (r.ok) _s.run = await r.json();
     }
   } catch (_) { /* keep last good state */ }
+  _s.pending = false;
   _paint();
 }
 
@@ -324,6 +332,8 @@ export function toggleGroup(key) {
 export function runTicketsInit(doc = globalThis.document) {
   if (!doc || doc.__runTicketsInit) return;
   doc.__runTicketsInit = true;
+  const cs = globalThis.commanderStatus;
+  if (cs && cs.onError) cs.onError(() => _paint());
   doc.addEventListener("click", (e) => {
     const fl = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-filter');
     if (fl) return setFilter(fl.dataset.filter);

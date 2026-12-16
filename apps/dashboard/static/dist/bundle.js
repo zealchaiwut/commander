@@ -986,6 +986,26 @@
     });
   }
   document.addEventListener("click", closeAllStabDropdowns);
+  document.addEventListener("keydown", function(e) {
+    const group = document.getElementById("stab-group-more");
+    if (!group || !group.classList.contains("open"))
+      return;
+    const trigger = document.getElementById("stab-more-trigger");
+    const items = Array.from(group.querySelectorAll('[role="menuitem"]'));
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeAllStabDropdowns();
+      if (trigger)
+        trigger.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement);
+      const n = items.length;
+      const next = e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n;
+      if (items[next])
+        items[next].focus();
+    }
+  });
   var _subTabsEl = document.getElementById("sub-tabs");
   if (_subTabsEl) {
     _subTabsEl.addEventListener("keydown", function(e) {
@@ -1010,9 +1030,12 @@
         document.getElementById(prev === "more" ? "stab-more-trigger" : "stab-" + prev).focus();
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        if (currentId === "more")
+        if (currentId === "more") {
           toggleStabDropdown("more", e);
-        else if (currentId)
+          const first = document.querySelector("#stab-group-more.open [role=menuitem]");
+          if (first)
+            first.focus();
+        } else if (currentId)
           projNavTop(currentId);
       }
     });
@@ -6575,7 +6598,7 @@ ${listing}`
     return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
   }
   function planNewSprintTargetHtml() {
-    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint">: drop a ticket here</span></div>`;
+    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> \u2014 drop a ticket here</span></div>`;
   }
   function planNextSprintLabel(labels) {
     let max = 0;
@@ -11426,7 +11449,7 @@ ${log || ""}`;
     return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
   }
   function manageLink(project) {
-    return '<div style="padding:8px 10px"><a data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy">Manage in More, Deploy</a></div>';
+    return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + `/deploy" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Manage in More \u203A Deploy</a></div>`;
   }
   async function defaultFetch(u) {
     const r = await fetch(u);

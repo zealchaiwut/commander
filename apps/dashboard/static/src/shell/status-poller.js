@@ -70,8 +70,15 @@ export function createStatusPoller({
   let timer = null;
   let started = false;
   let refreshing = null;
+  let lastError = false;
 
   const hidden = () => !!doc && doc.visibilityState === "hidden";
+
+  const errSubs = new Set();
+  function notifyErr() {
+    for (const fn of [...errSubs]) { try { fn(); } catch (_) { /* isolate */ } }
+  }
+  function onError(fn) { errSubs.add(fn); return () => errSubs.delete(fn); }
 
   async function refresh() {
     if (refreshing) return refreshing;
@@ -80,10 +87,11 @@ export function createStatusPoller({
         const proj = getProject();
         const url = "/api/status" + (proj ? `?project=${encodeURIComponent(proj)}` : "");
         const r = await limitedFetch(url);
-        if (!r || !r.ok) return latest;
+        if (!r || !r.ok) { lastError = true; notifyErr(); return latest; }
         latest = await r.json();
+        lastError = false;
         for (const fn of [...subs]) { try { fn(latest); } catch (_) { /* isolate subscribers */ } }
-      } catch (_) { /* keep last good */ }
+      } catch (_) { lastError = true; notifyErr(); /* keep last good */ }
       return latest;
     })().finally(() => { refreshing = null; });
     return refreshing;
@@ -141,7 +149,7 @@ export function createStatusPoller({
   }
 
   return {
-    start, stop, refresh, subscribe, limitedFetch, dispatchRunCached,
+    start, stop, refresh, subscribe, onError, getError: () => lastError, limitedFetch, dispatchRunCached,
     getLatest: () => latest,
     _isRunning: () => timer !== null,
   };

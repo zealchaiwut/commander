@@ -5,6 +5,7 @@
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
 
+import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
 
 const _esc = (s) =>
@@ -207,7 +208,7 @@ export function runHeaderHtml(run, opts = {}) {
 }
 
 // ── DOM driver ───────────────────────────────────────────────────────────────
-const _s = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
+const _s = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
 
 function _mount() {
   return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
@@ -215,7 +216,8 @@ function _mount() {
 
 function _paint() {
   const m = _mount();
-  if (m) m.innerHTML = runHeaderHtml(_s.run, _s);
+  if (!m) return;
+  m.innerHTML = runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "header") ?? runHeaderHtml(_s.run, _s);
 }
 
 async function _fetchRun(runId, f = globalThis.fetch) {
@@ -230,16 +232,20 @@ export async function runHeaderUpdate(live, f = globalThis.fetch) {
   const st = cs && cs.getLatest ? cs.getLatest() : null;
   _s.queue = (st && st.overnight_queue) || null;
   const runId = live && live.dispatch && live.dispatch.run_id;
+  if (runLoadState() !== "ready") { _paint(); return; }
   if (!runId) {
     _s.run = null; _s.runId = null; _s.stopping = false;
     _paint();
     return;
   }
   _s.runId = runId;
+  _s.pending = !_s.run; // keep the skeleton until the first run payload lands
+  if (_s.pending) _paint();
   try {
     _s.run = (cs && cs.dispatchRunCached) ? ((await cs.dispatchRunCached(runId)) || _s.run) : await _fetchRun(runId, f);
     if (_s.run && !ACTIVE.has(_s.run.status)) _s.stopping = false;
   } catch (_) { /* keep last good state */ }
+  _s.pending = false;
   _paint();
 }
 
@@ -267,6 +273,11 @@ export async function runHeaderAction(action, f = globalThis.fetch) {
 export function runHeaderInit(doc = globalThis.document) {
   if (!doc || doc.__runHeaderInit) return;
   doc.__runHeaderInit = true;
+  const cs = globalThis.commanderStatus;
+  if (cs && cs.onError) cs.onError(() => _paint());
+  doc.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".run-retry-load") && cs && cs.refresh) cs.refresh();
+  });
   doc.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest('[data-ref="run.header"] .run-hdr-btn');
     if (b && !b.disabled) runHeaderAction(b.dataset.action);

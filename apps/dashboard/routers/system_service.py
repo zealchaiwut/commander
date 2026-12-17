@@ -172,6 +172,22 @@ def _auth_status() -> str:
     return auth_status()
 
 
+def _backup_health() -> dict:
+    """Off-box backup flag for /api/health (computed per request; env-only, cheap)."""
+    try:
+        import backup  # noqa: PLC0415
+        offbox = bool(backup.off_box_backup_configured())
+    except Exception:
+        offbox = False
+    out: dict = {"offbox": offbox}
+    if not offbox:
+        out["warning"] = (
+            "No off-box DB backup configured (set COMMANDER_BACKUP_REPO); "
+            "local backups do not survive loss of this disk."
+        )
+    return out
+
+
 async def check_health() -> "JSONResponse":
     """Run the full health check and return a cached JSONResponse.
 
@@ -189,7 +205,7 @@ async def check_health() -> "JSONResponse":
     if srv._health_cache is not None:
         ts, cached = srv._health_cache
         if now - ts < srv._HEALTH_CACHE_TTL:
-            return JSONResponse(content={**cached, "auth": _auth_status()}, status_code=200)
+            return JSONResponse(content={**cached, "auth": _auth_status(), "backup": _backup_health()}, status_code=200)
 
     checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     loop = asyncio.get_event_loop()
@@ -234,7 +250,7 @@ async def check_health() -> "JSONResponse":
         "checked_at": checked_at,
     }
     srv._health_cache = (now, response)
-    return JSONResponse(content={**response, "auth": _auth_status()}, status_code=200)
+    return JSONResponse(content={**response, "auth": _auth_status(), "backup": _backup_health()}, status_code=200)
 
 
 def get_environment() -> dict:

@@ -165,6 +165,11 @@ class SprintDispatchBody(BaseModel):
     # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
     # session; absent -> "api" (#2495).
     started_by: str | None = None
+    # Mobile Dispatch sheet (#2938). ``mode`` opts into queue-instead-of-409:
+    # "overnight" retries failures as child sprints, "once" does not. Absent
+    # (desktop, Claude Code) keeps the historical behaviour incl. the 409.
+    mode: str | None = None
+    signoff: bool = False
 
 
 def _commander_repo_root():
@@ -295,6 +300,45 @@ def _started_by(request: Request, body_value: str | None) -> str:
     return (body_value or "").strip() or "api"
 
 
+def _dispatch_or_queue(sprint_label, body, repo, repo_root):
+    """Mobile dispatch (#2938): start now when the project is idle, else queue.
+
+    Both go through the overnight queue service so ``signoff`` is honoured the
+    same way. A running project yields 200 ``status: queued`` naming the
+    running sprint -- never a 409.
+    """
+    from services.sprint_manager import overnight_queue_service as svc  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    from . import overnight_queue as oqr  # noqa: PLC0415
+
+    mode = (body.mode or "").lower()
+    if mode not in ("overnight", "once"):
+        raise HTTPException(status_code=400, detail="mode must be 'overnight' or 'once'")
+    if not repo:
+        raise HTTPException(status_code=400, detail="repo is required to dispatch")
+
+    active = list_dispatch_runs(repo_root, repo=repo)
+    same = [r for r in active if r.get("sprint_label") == sprint_label]
+    if same:
+        return {**same[0], "reused": True, "status": "started", "sprint_label": sprint_label}
+    running = active[0].get("sprint_label") if active else None
+
+    def _clear() -> bool:
+        return not list_dispatch_runs(repo_root, repo=repo)
+
+    rec = svc.create_queue(
+        project=repo, sprints=[sprint_label], signoff=body.signoff, stop_after=None,
+        max_child_retries=svc.DEFAULT_MAX_CHILD_RETRIES if mode == "overnight" else 0,
+        repo_root=repo_root, ops=oqr._build_ops(repo, body.signoff),
+        wait_fn=_clear if running else None,
+    )
+    out = {"queue_id": rec["queue_id"], "sprint_label": sprint_label, "mode": mode,
+           "signoff": body.signoff, "status": "queued" if running else "started"}
+    if running:
+        out["queued_after"] = running
+    return out
+
+
 @router.post("/api/sprints/{sprint_label}/dispatch")
 def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Request):
     """Start a dispatch run for a sprint and return its handle (issue #2315).
@@ -338,6 +382,9 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Reques
         kwargs["baseline_note"] = body.baseline_note
 
     repo = body.repo or config.repo_name or None
+
+    if body.mode is not None:
+        return _dispatch_or_queue(sprint_label, body, repo, repo_root)
 
     existing = _reuse_or_refuse_active(repo_root, sprint_label, repo)
     if existing is not None:

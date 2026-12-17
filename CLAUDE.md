@@ -391,6 +391,16 @@ from a worktree so both sides measure the same thing.
 Re-measure with `scripts/record_test_baseline.py` rather than trusting any
 number written here; it drifts.
 
+**Re-record command (one line, #2952).** The recorder writes to the same
+`.commander` dir the sprint-PR gate reads (`discover_commander_dir` from the
+clone) and prints the absolute path; it refuses if that differs from the gate's
+unless `--force-path`. Default timeout is 2400 s (`COMMANDER_BASELINE_TIMEOUT`).
+`GET /api/baseline/status?project=owner/repo` shows the active file, date and counts.
+
+```bash
+scripts/record_test_baseline.py --repo zealchaiwut/commander --ref origin/develop --worktree --pytest-args 'tests/ -q -m "not live_http"'
+```
+
 ## Running scripts on zeal-server
 
 Two traps that cost real time:

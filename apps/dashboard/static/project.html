@@ -9656,6 +9656,26 @@
         <!-- Running sub-view (issue #798) — running-sprint focus; content is a
              separate ticket. Empty-state keeps the tab from rendering blank. -->
         <div class="smgmt-subview" id="smgmt-subview-running" role="tabpanel" aria-labelledby="stab-run">
+          <!-- Active test baseline (issue #2952): the file the sprint-PR gate reads -->
+          <div id="baseline-status-line" data-ref="running.baseline" style="padding:4px 20px;font-size:12px;color:var(--text-muted)" hidden></div>
+          <script>
+            (function () {
+              var tries = 0;
+              function load() {
+                var repo = (typeof _projectData !== 'undefined' && _projectData && _projectData.repo) || '';
+                if (!repo) { if (++tries < 40) setTimeout(load, 500); return; }
+                fetch('/api/baseline/status?project=' + encodeURIComponent(repo))
+                  .then(function (r) { return r.ok ? r.json() : null; })
+                  .then(function (d) {
+                    var el = document.getElementById('baseline-status-line');
+                    if (!d || !el) return;
+                    el.textContent = 'Test baseline: ' + d.summary + ' — ' + d.path;
+                    el.hidden = false;
+                  }).catch(function () {});
+              }
+              load();
+            })();
+          </script>
           <div class="smgmt-running-empty" id="smgmt-running-empty">
             <i class="ti ti-player-play"></i>
             <p class="smgmt-running-empty-title">No sprint is running</p>

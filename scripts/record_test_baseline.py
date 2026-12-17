@@ -128,7 +128,19 @@ def main() -> None:
             "Both this script and finish_feature.py must use the same scope."
         ),
     )
-    p.add_argument("--timeout", type=int, default=900, help="seconds before giving up")
+    p.add_argument(
+        "--timeout",
+        type=int,
+        default=int(os.environ.get("COMMANDER_BASELINE_TIMEOUT", "2400")),
+        help="seconds before giving up (default: COMMANDER_BASELINE_TIMEOUT or "
+        "2400 — the real suite takes ~22 min)",
+    )
+    p.add_argument(
+        "--force-path",
+        action="store_true",
+        help="write even when the output directory differs from the one the "
+        "sprint-PR gate reads (issue #2952)",
+    )
     p.add_argument("--repo-root", default=None, help="repo to run the suite in (default: cwd)")
     p.add_argument(
         "--worktree",
@@ -146,9 +158,10 @@ def main() -> None:
     p.add_argument(
         "--commander-dir",
         default=None,
-        help="the .commander dir to write the baseline into (default: this "
-        "repo's). For another project pass ~/dev/<project>/.commander, where "
-        "the sprint-PR gate looks",
+        help="the .commander dir to write the baseline into (default: the one "
+        "the sprint-PR gate reads, via discover_commander_dir from the target "
+        "clone). Overrides discovery; a path that differs from the gate's "
+        "needs --force-path",
     )
     p.add_argument("--dry-run", action="store_true", help="measure and print, write nothing")
     args = p.parse_args()
@@ -168,7 +181,7 @@ def main() -> None:
             print(f"ERROR: could not create worktree for {args.ref}: {out}", file=sys.stderr)
             sys.exit(1)
         try:
-            _record(args, wt, label_ref=args.ref)
+            _record(args, wt, label_ref=args.ref, gate_root=run_root)
         finally:
             import shutil
 
@@ -186,10 +199,31 @@ def main() -> None:
             file=sys.stderr,
         )
         sys.exit(1)
-    _record(args, run_root)
+    _record(args, run_root, gate_root=run_root)
 
 
-def _record(args, run_root: Path, label_ref: str | None = None) -> None:
+def gate_commander_dir(root: Path) -> Path:
+    """The .commander dir the sprint-PR gate reads baselines from (issue #2952).
+
+    The gate calls ``discover_commander_dir(cwd)`` with cwd = the project clone;
+    the recorder must resolve the same way from the clone it targets.
+    """
+    from services.sprint_manager.commander_paths import discover_commander_dir
+
+    return discover_commander_dir(Path(root).expanduser().resolve())
+
+
+def resolve_output_dir(args, gate_root: Path) -> tuple[Path, Path]:
+    """Return (dir to write, dir the gate reads)."""
+    gate_dir = gate_commander_dir(gate_root)
+    if args.commander_dir:
+        return Path(args.commander_dir).expanduser(), gate_dir
+    return gate_dir, gate_dir
+
+
+def _record(
+    args, run_root: Path, label_ref: str | None = None, gate_root: Path | None = None
+) -> None:
 
     # `--ref` is a label, not a checkout: this script measures whatever is in
     # run_root. Recording the claimed ref rather than the measured one produced a
@@ -296,19 +330,26 @@ def _record(args, run_root: Path, label_ref: str | None = None) -> None:
         pytest_args=args.pytest_args,
     )
 
-    _cdir = (
-        Path(args.commander_dir).expanduser()
-        if args.commander_dir
-        else REPO_ROOT / ".commander"
-    )
+    _cdir, _gate_dir = resolve_output_dir(args, gate_root or run_root)
+    out_path = baseline_path(args.repo, _cdir).resolve()
+    gate_path = baseline_path(args.repo, _gate_dir).resolve()
+
+    if out_path != gate_path and not args.force_path:
+        print(
+            f"ERROR: would write {out_path} but the sprint-PR gate reads "
+            f"{gate_path}. A baseline written elsewhere is silently ignored "
+            f"(issue #2952). Drop --commander-dir, or pass --force-path.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     if args.dry_run:
         print("\n--dry-run: nothing written. Would write to:")
-        print(f"  {baseline_path(args.repo, _cdir)}")
+        print(f"  {out_path}")
         return
 
     path = save_baseline(baseline, _cdir)
-    print(f"\nWrote baseline to {path}")
+    print(f"\nWrote baseline to {Path(path).resolve()}")
 
 
 if __name__ == "__main__":

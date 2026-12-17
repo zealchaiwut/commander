@@ -378,7 +378,9 @@ app.middleware("http")(contain_unhandled_errors)  # first => innermost (#2229)
 
 @app.middleware("http")
 async def _bearer_auth(request: Request, call_next):
-    from routers.auth import bearer_auth_gate  # noqa: PLC0415
+    from routers.auth import bearer_auth_gate, simple_content_type_gate  # noqa: PLC0415
+    if (early := simple_content_type_gate(request)) is not None:
+        return early
     if (early := bearer_auth_gate(request)) is not None:
         return early
     return await call_next(request)

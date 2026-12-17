@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
@@ -115,6 +116,33 @@ def read_auth_gate(request: Request) -> JSONResponse | None:
         if q and hmac.compare_digest(q, token):
             return None
     return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+
+
+_SIMPLE_CONTENT_TYPES = (
+    "text/plain",
+    "application/x-www-form-urlencoded",
+    "multipart/form-data",
+)
+# GitHub-state-changing writes: reject no-preflight ("simple") content types so
+# a cross-site page cannot fire them without a CORS preflight (issue #2951).
+_GH_WRITE_PATH_RE = re.compile(
+    r"/(uat-signoff|finish|finish-bg|dispatch)/?$"
+)
+
+
+def simple_content_type_gate(request: Request) -> JSONResponse | None:
+    """Return 415 for text/plain / form bodies on GitHub-mutating writes."""
+    if request.method.upper() != "POST":
+        return None
+    if not _GH_WRITE_PATH_RE.search(request.url.path):
+        return None
+    ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ctype in _SIMPLE_CONTENT_TYPES:
+        return JSONResponse(
+            {"detail": "Unsupported Media Type: use application/json"},
+            status_code=415,
+        )
+    return None
 
 
 def bearer_auth_gate(request: Request) -> JSONResponse | None:

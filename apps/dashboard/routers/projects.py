@@ -5,7 +5,6 @@ Routes owned by this module:
   POST   /api/projects
   DELETE /api/projects/{owner}/{repo_name}
   GET    /api/projects/{project}/running-sprint
-  POST   /api/projects/{owner}/{repo_name}/approve-batch
   POST   /api/projects/init
   GET    /api/project-details
   POST   /api/projects/{owner}/{repo_name}/sprint-branch-merge
@@ -289,35 +288,6 @@ def get_running_sprint(project: str):
             return {"label": label, "started_at": started_at, "pid": pid}
 
     return Response(status_code=204)
-
-
-@router.post("/api/projects/{owner}/{repo_name}/approve-batch")
-async def approve_batch(owner: str, repo_name: str, dry_run: bool = False):
-    """Close all open UAT issues in the repo.
-
-    Use dry_run=true to preview what would be closed without taking action.
-    Prefer the per-sprint endpoint (POST /api/sprints/{label}/uat-signoff) for
-    targeted sign-off — this endpoint has no sprint filter and closes everything.
-    """
-    repo = f"{owner}/{repo_name}"
-    srv = _server()
-    try:
-        issues = srv.github_client.list_open_uat_issues(repo_name=repo)
-        if dry_run:
-            return {
-                "dry_run": True,
-                "would_approve": [{"number": i["number"], "title": i.get("title", "")} for i in issues],
-                "count": len(issues),
-            }
-        approved = []
-        for issue in issues:
-            srv.github_client.approve_issue(issue["number"], repo_name=repo)
-            approved.append(issue["number"])
-        for issue_id in approved:
-            await srv.broadcast({"type": "update", "event": {"event_type": "ticket_approved", "issue": issue_id}})
-        return {"approved": approved, "count": len(approved)}
-    except subprocess.CalledProcessError as e:
-        raise _gh_error(e)
 
 
 @router.post("/api/projects/init")

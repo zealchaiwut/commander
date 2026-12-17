@@ -19,7 +19,7 @@ var SNAPSHOT_PATHS = ["/api/status", "/api/overview/attention"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(SHELL_CACHE).then(function (c) {
-    return Promise.all(SHELL.map(function (u) { return c.add(u).catch(function () { /* best effort */ }); });
+    return Promise.all(SHELL.map(function (u) { return c.add(u).catch(function () { /* best effort */ }); }));
   }).then(function () { return self.skipWaiting(); }));
 });
 

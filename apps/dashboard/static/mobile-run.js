@@ -246,7 +246,7 @@
         var act = a === "pause" ? "pause" : "stop";
         st.confirm = false; st.err = "";
         t.disabled = true;
-        win.fetch("/api/sprints/dispatch/" + encodeURIComponent(st.runId) + "/" + act, { method: "POST" }).then(function (r) {
+        (win.commanderMobileToken ? win.commanderMobileToken.write : win.fetch.bind(win))("/api/sprints/dispatch/" + encodeURIComponent(st.runId) + "/" + act, { method: "POST" }).then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
           if (act === "stop") st.stopping = true;
           if (cs && cs.dispatchRunCached) return cs.dispatchRunCached(st.runId, { force: true }).then(function (run) { if (run) st.run = run; });

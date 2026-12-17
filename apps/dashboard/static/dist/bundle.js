@@ -5745,7 +5745,7 @@ ${listing}`
     return `<div class="run-tk-timeline" data-ref="run.timeline" style="display:flex;height:4px;border-radius:2px;overflow:hidden;gap:1px;margin-top:4px">${parts}</div>`;
   }
   function rowHtml(r, opts = {}) {
-    const { logAttrs = "", retry = {}, nowMs = Date.now() } = opts;
+    const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
     const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
     const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
     const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc(r.issue)}" data-status="${_esc(r.status)}"`;
@@ -5755,13 +5755,15 @@ ${listing}`
     const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
     const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
     let body;
-    if (r.failed) {
+    if (compact) {
+      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.status)}</span>${chips}`;
+    } else if (r.failed) {
       body = `<div style="flex:1;min-width:0">${title}${tl}<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
       body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
     }
-    const cls = "row run-tk-row" + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
-    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc(r.issue)}</span>${body}</div>`;
+    const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
+    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc(r.issue)}</span>${body}</div>`;
   }
   var FILTERS = ["all", "failed", "queued"];
   var COLLAPSE_MIN = 2;
@@ -5892,16 +5894,48 @@ ${listing}`
   }
   var _planRuns = /* @__PURE__ */ new Map();
   function planRunTicketsHtml(run) {
-    return runTicketsHtml(run, { filter: "all" });
+    const rows = deriveRows(run);
+    const list = rows.length ? rows.map((r) => rowHtml(r, { compact: true })).join("") : `<div class="row run-tk-empty" data-ref="plan.running-tickets.empty" style="padding:12px 16px;color:var(--text-sub)">No tickets</div>`;
+    return `<div class="run-tk-compact-list" data-ref="run.tickets" data-variant="compact">${list}</div>`;
+  }
+  var _planExpanded = /* @__PURE__ */ new Set();
+  var planIsExpanded = (label) => _planExpanded.has(label);
+  function planToggleExpanded(label, root2 = globalThis.document) {
+    if (_planExpanded.has(label))
+      _planExpanded.delete(label);
+    else
+      _planExpanded.add(label);
+    const open = _planExpanded.has(label);
+    const q = (sel) => root2 && root2.querySelector ? [...root2.querySelectorAll(sel)] : [];
+    const esc2 = (v) => String(v).replace(/"/g, '\\"');
+    q(`[data-expand-toggle="${esc2(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+    q(`[data-ref="plan.running-tickets"][data-label="${esc2(label)}"]`).forEach((m) => {
+      m.hidden = !open;
+    });
+    if (open)
+      planRunTicketsFill(root2);
+    return open;
+  }
+  var _planSub = false;
+  function planRunTicketsSubscribe() {
+    const cs = globalThis.commanderStatus;
+    if (_planSub || !cs || !cs.subscribe)
+      return;
+    _planSub = true;
+    cs.subscribe(() => {
+      planRunTicketsFill();
+    });
   }
   async function planRunTicketsFill(root2 = globalThis.document, f = globalThis.fetch) {
     if (!root2 || !root2.querySelectorAll)
       return;
-    const mounts = [...root2.querySelectorAll('[data-ref="plan.running-tickets"]')];
+    const mounts = [...root2.querySelectorAll('[data-ref="plan.running-tickets"]')].filter((m) => !m.hidden);
     await Promise.all(mounts.map(async (m) => {
       const id = m.dataset.runId;
-      if (!id)
+      if (!id) {
+        m.innerHTML = planRunTicketsHtml(null);
         return;
+      }
       if (_planRuns.has(id))
         m.innerHTML = planRunTicketsHtml(_planRuns.get(id));
       try {
@@ -6040,15 +6074,17 @@ ${listing}`
       primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
       onclick="event.stopPropagation();smgmtRunSprint('${l}')">\u25B6 Run</button>`;
     }
-    const runId = state === "running" && live && live.dispatch && live.dispatch.run_id;
-    const tickets = runId ? `<div class="plan-row-tickets" data-ref="plan.running-tickets" data-run-id="${_esc2(runId)}"></div>` : "";
-    return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete)}${tickets}</div>`;
+    const runId = state === "running" && live && live.dispatch && live.dispatch.run_id || "";
+    const open = !!opts.expanded;
+    const tickets = state === "running" ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc2(runId)}"${open ? "" : " hidden"}></div>` : "";
+    return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open)}${tickets}</div>`;
   }
-  function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete) {
+  function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open) {
     const l = _esc2(label);
+    const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc2(display)} tickets">\u25BE</button>` : "";
     return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${chip}<b class="plan-row-name">${_esc2(display)}</b>
+    ${toggle}${chip}<b class="plan-row-name">${_esc2(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
     ${planMenuHtml(label, display, canDelete)}
@@ -6112,6 +6148,12 @@ ${listing}`
       return;
     doc.__planRowsInit = true;
     doc.addEventListener("click", (e) => {
+      const exp = e.target.closest && e.target.closest("[data-expand-toggle]");
+      if (exp) {
+        e.stopPropagation();
+        planToggleExpanded(exp.dataset.expandToggle, doc);
+        return;
+      }
       const trig = e.target.closest && e.target.closest("[data-menu-trigger]");
       if (trig) {
         e.stopPropagation();
@@ -7251,8 +7293,11 @@ ${listing}`
           display: sprintLabelDisplay(label),
           ticketCount: tickets.length,
           live: isRun ? _smgmtLiveCache[label] || null : null,
-          canDelete: planCanDeleteDraft(_planStates[label])
+          canDelete: planCanDeleteDraft(_planStates[label]),
+          expanded: isRun && planIsExpanded(label)
         });
+        if (isRun)
+          planRunTicketsSubscribe();
         if (isRun && typeof setTimeout === "function") {
           setTimeout(() => planRunTicketsFill(), 0);
         }

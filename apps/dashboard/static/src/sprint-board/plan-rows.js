@@ -6,6 +6,8 @@
  * plan.sprint-row-ready, plan.sprint-actions-menu.
  */
 
+import { planToggleExpanded } from "../run/run-tickets.js";
+
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -86,18 +88,22 @@ export function planSprintRowHtml(label, opts) {
     primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
       onclick="event.stopPropagation();smgmtRunSprint('${l}')">▶ Run</button>`;
   }
-  const runId = state === "running" && live && live.dispatch && live.dispatch.run_id;
-  const tickets = runId
-    ? `<div class="plan-row-tickets" data-ref="plan.running-tickets" data-run-id="${_esc(runId)}"></div>`
+  const runId = (state === "running" && live && live.dispatch && live.dispatch.run_id) || "";
+  const open = !!opts.expanded;
+  const tickets = state === "running"
+    ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc(runId)}"${open ? "" : " hidden"}></div>`
     : "";
-  return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete)}${tickets}</div>`;
+  return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open)}${tickets}</div>`;
 }
 
-function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete) {
+function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open) {
   const l = _esc(label);
+  const toggle = state === "running"
+    ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc(display)} tickets">▾</button>`
+    : "";
   return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${chip}<b class="plan-row-name">${_esc(display)}</b>
+    ${toggle}${chip}<b class="plan-row-name">${_esc(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
     ${planMenuHtml(label, display, canDelete)}
@@ -155,6 +161,12 @@ export function planRowsInit(doc = globalThis.document) {
   if (!doc || doc.__planRowsInit) return;
   doc.__planRowsInit = true;
   doc.addEventListener("click", (e) => {
+    const exp = e.target.closest && e.target.closest("[data-expand-toggle]");
+    if (exp) {
+      e.stopPropagation();
+      planToggleExpanded(exp.dataset.expandToggle, doc);
+      return;
+    }
     const trig = e.target.closest && e.target.closest("[data-menu-trigger]");
     if (trig) {
       e.stopPropagation();

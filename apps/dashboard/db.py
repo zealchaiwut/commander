@@ -1117,12 +1117,33 @@ def _migrate_sprints_to_composite_pk(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+# Per-process cache of DB files whose lifecycle tables are already ensured, so
+# hot-path callers skip repeated DDL + backfills (issue #2954). Keyed by
+# (path, inode) so a deleted/recreated DB file is re-initialised.
+_LIFECYCLE_ENSURED: set[tuple[str, int]] = set()
+
+
+def _lifecycle_cache_key(conn: sqlite3.Connection) -> "tuple[str, int] | None":
+    try:
+        path = next(
+            (r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), ""
+        )
+        if not path:
+            return None  # in-memory / temp DB: never cache
+        return (path, os.stat(path).st_ino)
+    except Exception:
+        return None
+
+
 def _create_sprint_lifecycle_tables(conn: sqlite3.Connection) -> None:
     """Create the sprints + sprint_ticket_order tables (issue #757).
 
     Kept in its own helper so the lifecycle writers can ensure the tables exist
     without running the full init_db() migration first.
     """
+    key = _lifecycle_cache_key(conn)
+    if key is not None and key in _LIFECYCLE_ENSURED:
+        return
     _migrate_sprints_state_check(conn)
     _migrate_sprints_to_composite_pk(conn)
     conn.execute(_SPRINTS_TABLE_DDL)
@@ -1144,6 +1165,8 @@ def _create_sprint_lifecycle_tables(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS ix_sprint_ticket_order_label_pos "
         "ON sprint_ticket_order (label, position)"
     )
+    if key is not None:
+        _LIFECYCLE_ENSURED.add(key)
 
 
 _RUN_ARTIFACT_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -1240,7 +1263,7 @@ def _backfill_immediate_parent_labels(
         return
 
     # AC5: report count before writing so operators see the topology-change scope.
-    logging.info(
+    logging.debug(
         "backfill_immediate_parent: %d child sprint row(s) have NULL immediate_parent "
         "(merge topology may be incorrect — applying plan.json backfill, issue #2048)",
         len(null_rows),
@@ -1266,6 +1289,7 @@ def _backfill_immediate_parent_labels(
             pass
 
     updated = 0
+    skipped = 0
     for label, project in null_rows:
         parent_val: str | None = None
 
@@ -1296,18 +1320,15 @@ def _backfill_immediate_parent_labels(
             )
             updated += 1
         else:
-            logging.warning(
+            skipped += 1
+            logging.debug(
                 "backfill_immediate_parent: label=%r project=%r — "
                 "no plan.json parent found; immediate_parent left NULL "
                 "(merge topology falls back to base sprint, issue #2048)",
                 label, project,
             )
 
-    if updated:
-        logging.info(
-            "backfill_immediate_parent: updated %d/%d rows with immediate_parent from plan.json",
-            updated, len(null_rows),
-        )
+    logging.info("backfill_immediate_parent: backfilled %d, skipped %d", updated, skipped)
 
 
 def _backfill_sprint_project(

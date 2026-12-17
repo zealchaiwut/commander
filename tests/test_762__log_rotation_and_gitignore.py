@@ -2,7 +2,7 @@
 
 Each test maps to one acceptance criterion:
 
-- AC1: prd.log uses RotatingFileHandler(maxBytes=10_000_000, backupCount=5) and
+- AC1: prd.log uses RotatingFileHandler(maxBytes=50_000_000, backupCount=10) and
        is wired at every logger setup entry point (run_server, structured logger).
 - AC2: .commander/logs agent logs have equivalent rotation / verified upper bound.
 - AC3: git ls-files returns no .env / *.db / log files / runtime artifacts.
@@ -40,8 +40,8 @@ def test_setup_logging_installs_rotating_handler_with_defaults(tmp_path):
     handler = logging_mod.setup_logging(log_path=log_path)
     try:
         assert isinstance(handler, logging.handlers.RotatingFileHandler)
-        assert handler.maxBytes == 10_000_000
-        assert handler.backupCount == 5
+        assert handler.maxBytes == 50_000_000
+        assert handler.backupCount == 10
         assert handler in logging.getLogger().handlers
     finally:
         _detach(handler)

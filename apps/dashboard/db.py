@@ -42,6 +42,15 @@ if not DB_PATH.is_absolute():
 # Tests can monkeypatch this directly.
 _LOCAL_BACKUP_DIR = DB_PATH.parent / ".commander" / "db-backups"
 
+
+def _db_path() -> Path:
+    """Current DB_PATH as a Path.
+
+    DB_PATH is a module global that tests and tools reassign; coerce at the
+    point of use so assigning a plain ``str`` works as well as a ``Path``.
+    """
+    return Path(DB_PATH)
+
 # Asia/Bangkok is UTC+7 (no DST)
 _BKK_OFFSET = timezone(timedelta(hours=7))
 
@@ -94,7 +103,7 @@ def _build_restore_hint() -> str:
                 f"\n  Check off-site backups or attempt: sqlite3 commander.db .recover"
             )
         return f"\n  Local backup dir is empty: {backup_dir}"
-    return f"\n  Check {DB_PATH.parent / '.commander' / 'db-backups'} for local backups."
+    return f"\n  Check {_db_path().parent / '.commander' / 'db-backups'} for local backups."
 
 
 def _startup_integrity_check() -> None:
@@ -104,9 +113,9 @@ def _startup_integrity_check() -> None:
     If the backup dir contains only empty or corrupt files, the message says so
     explicitly rather than printing a cp command that would destroy data.
     """
-    if not DB_PATH.exists():
+    if not _db_path().exists():
         return
-    status = check_db_integrity(DB_PATH)
+    status = check_db_integrity(_db_path())
     if status == "ok":
         return
     restore_hint = _build_restore_hint()
@@ -133,7 +142,7 @@ def handle_runtime_disk_io_error(exc: Exception) -> None:
     if not (isinstance(exc, sqlite3.OperationalError)
             and _DISK_IO_STR in str(exc).lower()):
         return
-    status = check_db_integrity(DB_PATH)
+    status = check_db_integrity(_db_path())
     restore_hint = _build_restore_hint()
     _log.critical(
         "FATAL: runtime disk I/O error — integrity: %s%s", status, restore_hint
@@ -219,7 +228,7 @@ def alert_if_corrupt(db_path: "Path | None" = None) -> str:
     Separated from the async periodic loop so it can be tested synchronously
     without async infrastructure (issue #2037 AC5).
     """
-    path = db_path if db_path is not None else DB_PATH
+    path = Path(db_path) if db_path is not None else _db_path()
     status = check_db_quick(path)
     if status != "ok":
         _log.critical(
@@ -233,7 +242,7 @@ def alert_if_corrupt(db_path: "Path | None" = None) -> str:
 
 def run_wal_checkpoint(db_path: "Path | None" = None) -> tuple:
     """Run PRAGMA wal_checkpoint(PASSIVE) and return (busy, log, checkpointed)."""
-    path = db_path if db_path is not None else DB_PATH
+    path = Path(db_path) if db_path is not None else _db_path()
     conn = sqlite3.connect(str(path))
     try:
         row = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
@@ -265,7 +274,7 @@ def get_conn() -> Iterator[sqlite3.Connection]:
     # init_db() (issue #2400), not per connection. The busy timeout is set here
     # and only here: sqlite3.connect(timeout=...) installs the same busy
     # handler as PRAGMA busy_timeout, so one value covers both.
-    conn = sqlite3.connect(DB_PATH, timeout=BUSY_TIMEOUT_MS / 1000.0)
+    conn = sqlite3.connect(_db_path(), timeout=BUSY_TIMEOUT_MS / 1000.0)
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_MS)}")
     try:
@@ -314,11 +323,11 @@ def init_db():
 
     # Write-access guard: verify the path is writable before attempting DDL.
     try:
-        with open(DB_PATH, "a"):
+        with open(_db_path(), "a"):
             pass
     except OSError as exc:
         raise RuntimeError(
-            f"DB_PATH '{DB_PATH.resolve()}' is not writable: {exc}"
+            f"DB_PATH '{_db_path().resolve()}' is not writable: {exc}"
         ) from exc
 
     with get_conn() as conn:

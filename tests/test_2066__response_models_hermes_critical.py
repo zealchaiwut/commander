@@ -74,6 +74,7 @@ def git_no_mutation():
 def isolated_db():
     fd, db_path = tempfile.mkstemp(suffix=".db", prefix="commander-test-2066-")
     os.close(fd)
+    os.unlink(db_path)  # init_db treats a 0-byte DB as corrupt (#1901); let it create the file
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.commit()

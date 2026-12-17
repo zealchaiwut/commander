@@ -113,6 +113,7 @@ def isolated_db():
     """Temporary SQLite DB for each test; patches _db.DB_PATH and DB_PATH env."""
     fd, db_path = tempfile.mkstemp(suffix=".db", prefix="commander-test-2042-")
     os.close(fd)
+    os.unlink(db_path)  # init_db treats a 0-byte DB as corrupt (#1901); let it create the file
 
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL")

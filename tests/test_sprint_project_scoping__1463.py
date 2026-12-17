@@ -20,6 +20,7 @@ def temp_db():
     """Create a temporary database for testing."""
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
+    os.unlink(path)  # init_db treats a 0-byte DB as corrupt (#1901); let it create the file
     os.environ["DB_PATH"] = path
     db.DB_PATH = Path(path)
     yield path

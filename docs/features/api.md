@@ -133,7 +133,7 @@ Called by the Claude Code hooks in `hooks/`.
 | `POST` | `/api/projects` | Add a project by repo name |
 | `DELETE` | `/api/projects/{owner}/{repo_name}` | Remove a tracked project |
 | `GET` | `/api/projects/{project}/running-sprint` | The running sprint for one project, if any |
-| `POST` | `/api/projects/{owner}/{repo_name}/approve-batch` | Batch-approve all UAT tickets for a project |
+| `POST` | `/api/sprints/{label}/uat-signoff` | Per-sprint UAT sign-off (replaces removed repo-wide approve-batch, #2951) |
 | `POST` | `/api/projects/init` | Init a new project (clone repos, create sprint.yaml) |
 | `GET` | `/api/project-details` | Full project detail: tickets grouped by status, sprint label, assignee |
 | `POST` | `/api/projects/{owner}/{repo_name}/sprint-branch-merge` | Merge a sprint branch |

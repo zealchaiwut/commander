@@ -97,6 +97,18 @@ its own endpoints — there is no `/api/auth/*` surface to call.
 
 ---
 
+## Notifications
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/notifications/settings` | Per-event-type phone notification toggles (`ticket_failed`, `run_finished`, `run_stalled`, `sprint_awaiting_signoff`); all default on (issue #2941) |
+| `PUT` | `/api/notifications/settings` | Update the toggles |
+| `POST` | `/api/notifications/push-subscription` | Register a Web Push subscription; `400` unless `secure_context` is `true`. ntfy delivery needs `COMMANDER_NTFY_URL`; unset is a no-op |
+
+`POST /api/sprints/{label}/dispatch` also accepts optional `mode` (`overnight` or `once`) and `signoff` (issue #2938). With `mode` set, a project that is already running gets `200 {status: "queued", queued_after, queue_id}` instead of a 409. Omitting `mode` keeps the previous behaviour.
+
+---
+
 ## Agent Events & Token Usage
 
 Called by the Claude Code hooks in `hooks/`.

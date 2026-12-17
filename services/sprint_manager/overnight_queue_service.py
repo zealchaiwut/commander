@@ -158,7 +158,15 @@ def create_queue(
     background: bool = True,
     usage_summary_fn: Callable[[], Optional[dict]] = lambda: None,
     sprint_tickets_fn: Callable[[str], list[int]] = lambda s: [],
+    wait_fn: Optional[Callable[[], bool]] = None,
+    wait_poll_s: float = 15.0,
 ) -> dict:
+    """Create (and, with ``ops``, start) a queue record.
+
+    ``wait_fn`` (#2938): when given, the engine thread holds the queue in
+    ``queued`` until ``wait_fn()`` returns True (e.g. the project's running
+    sprint finished), unless a stop is requested meanwhile.
+    """
     qid = uuid.uuid4().hex[:12]
     rec = {
         "queue_id": qid, "project": project, "sprints": list(sprints),
@@ -178,6 +186,17 @@ def create_queue(
 
     def _go() -> None:
         try:
+            if wait_fn is not None:
+                import time as _time
+                while not wait_fn():
+                    cur = load_queue(qid, repo_root) or rec
+                    if cur.get("stop_requested"):
+                        return
+                    _time.sleep(wait_poll_s)
+                rec.update({k: v for k, v in (load_queue(qid, repo_root) or {}).items()
+                            if k == "stop_requested"})
+                if rec.get("stop_requested"):
+                    return
             engine = oq.OvernightQueue(config, ops, usage_summary_fn=usage_summary_fn,
                                        sprint_tickets_fn=sprint_tickets_fn)
             rec["engine_started"] = True

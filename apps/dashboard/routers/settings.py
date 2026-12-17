@@ -78,6 +78,29 @@ def put_global_settings(body: dict):
     return settings_service.put_global_settings(body)
 
 
+@router.get("/api/notifications/settings")
+def get_notification_settings():
+    """Per-event-type notification toggles (defaults: all on)."""
+    import notifier
+    return notifier.get_settings()
+
+
+@router.put("/api/notifications/settings")
+def put_notification_settings(body: dict):
+    import notifier
+    return notifier.put_settings(body)
+
+
+@router.post("/api/notifications/push-subscription")
+def post_push_subscription(body: dict):
+    """Register a Web Push subscription; refused unless the client is a secure context."""
+    import notifier
+    from fastapi import HTTPException
+    if not notifier.register_push_subscription(body.get("subscription") or {}, body.get("secure_context") is True):
+        raise HTTPException(status_code=400, detail="Web Push requires a secure context (HTTPS)")
+    return {"ok": True}
+
+
 @router.get("/api/projects/{slug}/settings")
 def get_project_settings(slug: str):
     """Return effective project settings (project overrides merged over global)."""

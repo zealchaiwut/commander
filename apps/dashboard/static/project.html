@@ -6945,6 +6945,9 @@
     #tickets-toast.success { border-color: var(--green); color: var(--green); }
 
     /* ── Global Settings screen (issue #641) ── */
+    .notif-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 0; cursor: pointer; }
+    .notif-row input[type=checkbox] { width: 24px; height: 24px; flex: none; margin: 0; }
+    .notif-row span { min-width: 0; overflow-wrap: anywhere; }
     .gss-page-body { display: flex; flex-direction: column; gap: 16px; }
     .gss-grid { display: flex; flex-direction: column; gap: 16px; }
     .gss-card {
@@ -10157,6 +10160,12 @@
                   <button class="settings-btn" data-value="system" onclick="settingsSetTheme('system')">System</button>
                 </div>
               </div>
+            </div>
+
+            <div class="settings-section" id="notif-settings-section" data-ref="m.notif-toggles">
+              <div class="settings-section-title">Phone notifications</div>
+              <div class="settings-hint" style="margin-bottom:8px">Sent via ntfy (<code>COMMANDER_NTFY_URL</code>). All four are on by default.</div>
+              <div id="notif-toggle-list"></div>
             </div>
 
             <div class="settings-section" id="gss-gh-auth-section">
@@ -28620,8 +28629,52 @@ async function scaffoldApplyConfirm() {
 <script src="/static/shell-sidebar.js" defer></script>
 <script src="/static/mobile-shell.js" defer></script>
 <script src="/static/mobile-token.js" defer></script>
+<script>
+(function () {
+  var LABELS = [
+    ['ticket_failed', 'Ticket failed'],
+    ['run_finished', 'Run finished'],
+    ['run_stalled', 'Run stalled'],
+    ['sprint_awaiting_signoff', 'Sprint waiting for sign-off']
+  ];
+  function tok() { try { return localStorage.getItem('commander_api_token') || ''; } catch (e) { return ''; } }
+  function render(state) {
+    var box = document.getElementById('notif-toggle-list');
+    if (!box) return;
+    box.innerHTML = '';
+    LABELS.forEach(function (p) {
+      var label = document.createElement('label');
+      label.className = 'notif-row';
+      var span = document.createElement('span');
+      span.textContent = p[1];
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = state[p[0]] !== false;
+      cb.setAttribute('data-notif', p[0]);
+      cb.addEventListener('change', function () {
+        var body = {}; body[p[0]] = cb.checked;
+        var h = { 'Content-Type': 'application/json' };
+        if (tok()) h['Authorization'] = 'Bearer ' + tok();
+        fetch('/api/notifications/settings', { method: 'PUT', headers: h, body: JSON.stringify(body) })
+          .then(function (r) { if (!r.ok) cb.checked = !cb.checked; })
+          .catch(function () { cb.checked = !cb.checked; });
+      });
+      label.appendChild(span); label.appendChild(cb);
+      box.appendChild(label);
+    });
+  }
+  function load() {
+    fetch('/api/notifications/settings').then(function (r) { return r.json(); }).then(render).catch(function () {});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script>
+
 <script src="/static/mobile-run.js" defer></script>
+<script src="/static/mobile-create.js" defer></script>
+<script src="/static/mobile-plan.js" defer></script>
 <script src="/static/mobile-retry-sheet.js" defer></script>
+<script src="/static/mobile-dispatch.js" defer></script>
 <script src="/static/dist/bundle.js"></script>
 <!-- Shared Add Project modal logic (single source of truth for home + project) -->
 <script src="/static/add-project-modal.js"></script>

@@ -215,6 +215,8 @@ async def lifespan(app: FastAPI):
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))
     import snapshot_cache  # noqa: PLC0415
     snapshot_cache.start()
+    import notifier  # noqa: PLC0415
+    snapshot_cache.add_tick_hook(notifier.tick)  # reuse shared poller (#2941)
     # Warm the always-polled keys so the first request sees data (#2923).
     try:
         await asyncio.to_thread(_warm_snapshot)

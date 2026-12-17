@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from services.logging import log as _slog
 
 router = APIRouter(tags=["pages"])
@@ -27,6 +27,7 @@ _HTML_NO_CACHE_HEADERS = {
 _VALID_PROJECT_TABS = {
     "sprint-mgmt", "tickets", "sprint-history",
     "notes", "settings", "global-settings", "roadmap",
+    "bulk-create",  # mobile Create tab (#2939); desktop parseUrl already handles it
     "deploy",  # direct/deep-link support for the homepage deploy-status pill
     # "logs", "metrics", "status" removed in #2025 — kept as redirects below
 }
@@ -59,6 +60,22 @@ def _inject_version_into_html(html: str) -> str:
     return re.sub(pattern, _replacer, html)
 
 
+_PWA_HEAD = (
+    '<link rel="manifest" href="/manifest.webmanifest">'
+    '<meta name="theme-color" content="#F4F4F5">'  # M-Now.html > m.header background
+    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">'
+    '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="mobile-web-app-capable" content="yes">'
+    '<script src="/static/pwa-register.js" defer></script>'
+)
+
+
+def _inject_pwa_head(html: str) -> str:
+    if 'rel="manifest"' in html:
+        return html
+    return re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + _PWA_HEAD, html, count=1, flags=re.I)
+
+
 def _serve_html(path: Path) -> HTMLResponse:
     """Read an HTML file, inject cache-busting version stamps, and serve with no-cache headers."""
     try:
@@ -66,9 +83,42 @@ def _serve_html(path: Path) -> HTMLResponse:
     except OSError:
         raise HTTPException(status_code=404, detail="Not found")
     content = _inject_version_into_html(content)
+    content = _inject_pwa_head(content)
     from routers.auth import inject_auth_script  # noqa: PLC0415
     content = inject_auth_script(content)
     return HTMLResponse(content=content, headers=_HTML_NO_CACHE_HEADERS)
+
+
+# ── PWA (issue #2940) ─────────────────────────────────────────────────────────
+
+_MANIFEST = {
+    "name": "Commander",
+    "short_name": "Commander",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "theme_color": "#F4F4F5",
+    "background_color": "#F4F4F5",
+    "icons": [
+        {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    ],
+}
+
+
+@router.get("/manifest.webmanifest")
+async def manifest():
+    return JSONResponse(_MANIFEST, media_type="application/manifest+json")
+
+
+@router.get("/sw.js")
+async def service_worker():
+    """Served from the root so its scope covers the whole app."""
+    return FileResponse(
+        _STATIC_DIR / "sw.js", media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
 
 
 # ── Page routes ───────────────────────────────────────────────────────────────

@@ -90,8 +90,32 @@ def serve(key: Hashable, loader: Callable[[], Any]) -> Any:
     return _unwrap(outcome)
 
 
+_tick_hooks: list[Callable[[], None]] = []
+
+
+def add_tick_hook(fn: Callable[[], None]) -> None:
+    """Run ``fn`` after every refresh pass on the shared loop (idempotent)."""
+    if fn not in _tick_hooks:
+        _tick_hooks.append(fn)
+
+
+def _run_tick_hooks() -> None:
+    for fn in list(_tick_hooks):
+        try:
+            fn()
+        except Exception:
+            logger.exception("snapshot tick hook failed")
+
+
 def refresh_all() -> None:
     """Re-run every registered loader; keep the last good value on failure."""
+    try:
+        _refresh_entries()
+    finally:
+        _run_tick_hooks()
+
+
+def _refresh_entries() -> None:
     now = time.monotonic()
     with _lock:
         items = list(_entries.items())

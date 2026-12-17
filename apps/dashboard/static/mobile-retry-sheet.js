@@ -125,7 +125,8 @@
     }
 
     function post(url, body) {
-      return win.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      var w = win.commanderMobileToken ? win.commanderMobileToken.write : win.fetch.bind(win);
+      return w(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
         .then(function (r) {
           if (r.ok) return r;
           return r.json().then(function (j) { return j; }, function () { return null; }).then(function (j) {

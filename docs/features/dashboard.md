@@ -297,3 +297,15 @@ Below 768px the dashboard swaps the sidebar for a mobile shell. Desktop layout a
 | `mobile-token.js` | `project.html` | Wraps mobile write calls; prompts for the API token on a missing token or a 401/403 |
 
 Data comes from the shared status poller; the mobile screens add no timers except the 3s log tail. The API token is stored in localStorage and sent only in the `Authorization` header, never in a URL. Reads never prompt for a token.
+
+## Mobile Plan, Dispatch, Create, PWA and Notifications (Sprint 1047)
+
+| Script / module | Role |
+|---|---|
+| `mobile-plan.js` | Plan tab: project switcher, running row, ready drafts, needs-a-retry list (from `GET /api/board`). Writes via `mobile-token.js`: Merge + sign off (`complete-after-dispatch` preview then `uat_signoff: true`; on 409 falls back to `finish-bg` + `finish-stream` + `uat-signoff`), Fix readiness (`preflight-fix`), Retry failed (`retry-child`) |
+| `mobile-dispatch.js` | Dispatch sheet: preflight summary, Overnight / Run once, sign-off toggle, ICA slots. Sends `mode` and `signoff` to `POST /api/sprints/{label}/dispatch`; a running project is queued server-side (`status: queued`, `queued_after`), never a 409 |
+| `mobile-create.js` | Create tab: bulk ticket drafting |
+| `sw.js`, `pwa-register.js`, `/manifest.webmanifest` | Installable PWA (HTTPS notes in `docs/runbooks/mobile-pwa-https.md`) |
+| `apps/dashboard/notifier.py` | Phone notifications for ticket failed, run finished, run stalled, sprint awaiting sign-off |
+
+Notifications: set `COMMANDER_NTFY_URL` to the ntfy topic URL; unset or empty makes the notifier a no-op. Events come from the dispatch events feed on the snapshot cache tick, deduped and persisted so restarts do not resend. Per-type toggles default on and are managed with `GET` / `PUT /api/notifications/settings` (Settings, "Phone notifications"). `POST /api/notifications/push-subscription` accepts Web Push only from a secure context.

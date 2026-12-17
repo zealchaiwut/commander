@@ -1,5 +1,15 @@
 # Changelog
 
+## Sprint 1046
+
+**Mobile shell (#2932):** new `static/mobile-shell.js`. Below 768px a bottom tab bar (Now, Plan, Create) and a compact header (title, Live dot, usage chip, ICA chip) replace the sidebar; desktop-only screens show an "Open on desktop" notice. At 768px and wider nothing changes. Pages now use `viewport-fit=cover`. **Now screen (#2933):** new `static/mobile-now.js` on Overview renders running sprints, needs-you rows (Retry, Finish, Fix) and idle projects from the shared poller and `/api/overview/attention`, with first paint from a localStorage snapshot. **Run screen (#2934):** new `static/mobile-run.js` on `project.html?view=run` shows header, controls, a 4-line live log tail (3s, via the poller's limited fetch), tickets and failed rows. **Retry sheet (#2935):** new `static/mobile-retry-sheet.js` bottom sheet opened from failed rows; Retry posts to `POST /api/sprints/{label}/retry-child`, Move to backlog uses `POST /api/issues/{n}/sprint-label`. **API token prompt (#2936):** new `static/mobile-token.js` wraps mobile write calls only; a missing or rejected (401/403) token opens a prompt ("Token missing" or "Token invalid"), the token is kept in localStorage and sent only in the Authorization header. Reads never prompt. No backend changes.
+
+- [#2932](https://github.com/zealchaiwut/commander/issues/2932) Add mobile shell with bottom tab bar below 768px — 2026-12-17
+- [#2933](https://github.com/zealchaiwut/commander/issues/2933) Build M2 Now screen with running, needs-you, idle sections — 2026-12-17
+- [#2934](https://github.com/zealchaiwut/commander/issues/2934) Build mobile Run screen with live log and tickets — 2026-12-17
+- [#2935](https://github.com/zealchaiwut/commander/issues/2935) Add retry bottom sheet to mobile ticket view — 2026-12-17
+- [#2936](https://github.com/zealchaiwut/commander/issues/2936) Add API token prompt and 401/403 handling on mobile — 2026-12-17
+
 ## Sprint 1045
 
 **Run view first paint (#2927):** new `static/src/run/run-first-paint.js`. Until the shared poller (`commanderStatus`) delivers its first snapshot, the Run header and ticket list show a skeleton instead of "No active run"; a failed first poll shows an error with a Retry button. It makes no requests of its own. **Run events (#2929):** each event is one line (time · type · ticket · short reason, truncated with ellipsis) with a `details` toggle that reveals the raw text; open state survives re-renders. **Plan sprint row (#2930):** a running sprint row has an expand control that shows a compact ticket list (status plus step), read from the shared poller. **Sprint UI polish (#2931):** "+ New sprint — drop a ticket here" copy, the More tab menu is a real menu (Esc closes, arrows move, focus goes to the first item, `aria-labelledby`) and the desktop flat-tab override is removed, and the Overview "Manage in More › Deploy" link is styled quietly. Bundle rebuilt. Ticket #2928 (Run ticket row restyle) has no commits on the sprint branch and is not covered here.

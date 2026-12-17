@@ -54,3 +54,5 @@ effect on the **next page refresh** without a server restart. ES modules under
 - `dist/bundle.js` by hand — regenerate it with `npm run build`.
 - Inline CSS that controls mobile/Tailscale layout — do not remove without verifying on a mobile device.
 - Sprint board column ordering and CSS classes — the sprint manager and tests reference these class names.
+
+<!-- needs-review: sprint-sprint-1046 — directory had changes; review and update this file -->

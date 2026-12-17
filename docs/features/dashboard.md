@@ -283,3 +283,17 @@ Install once with `bash scripts/install_shell_shortcuts.sh`, then add
 | `stop-prd` / `stop-uat` / `stop-all` | Stop servers |
 | `restart-prd` / `restart-uat` | Restart a server |
 | `cmdr-status` | Show PID, port, branch, and running state |
+
+## Mobile Screens (Sprint 1046)
+
+Below 768px the dashboard swaps the sidebar for a mobile shell. Desktop layout at 768px and wider is untouched. All scripts are plain files in `apps/dashboard/static/`, loaded by the HTML pages (no bundle rebuild).
+
+| Script | Page | Role |
+|---|---|---|
+| `mobile-shell.js` | all pages | Bottom tab bar (Now, Plan, Create), compact header with Live dot, usage and ICA chips, "Open on desktop" notice |
+| `mobile-now.js` | Overview | Now screen: running sprints, needs-you rows (Retry, Finish, Fix), idle projects |
+| `mobile-run.js` | `project.html?view=run` | Run screen: header, controls, 4-line live log tail, tickets, failed rows |
+| `mobile-retry-sheet.js` | `project.html` | Retry bottom sheet for failed rows (retry via `POST /api/sprints/{label}/retry-child`, or move to backlog) |
+| `mobile-token.js` | `project.html` | Wraps mobile write calls; prompts for the API token on a missing token or a 401/403 |
+
+Data comes from the shared status poller; the mobile screens add no timers except the 3s log tail. The API token is stored in localStorage and sent only in the `Authorization` header, never in a URL. Reads never prompt for a token.

@@ -27,6 +27,7 @@ _HTML_NO_CACHE_HEADERS = {
 _VALID_PROJECT_TABS = {
     "sprint-mgmt", "tickets", "sprint-history",
     "notes", "settings", "global-settings", "roadmap",
+    "bulk-create",  # mobile Create tab (#2939); desktop parseUrl already handles it
     "deploy",  # direct/deep-link support for the homepage deploy-status pill
     # "logs", "metrics", "status" removed in #2025 — kept as redirects below
 }

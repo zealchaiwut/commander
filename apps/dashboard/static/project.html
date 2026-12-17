@@ -3909,6 +3909,11 @@
       background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin-bottom: 8px; }
     .plan-row-wrap { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
     .plan-row-wrap > .plan-row { border: 0; border-radius: 0; margin-bottom: 0; }
+    .plan-row-expand { padding: 2px 8px; transition: transform .15s; }
+    .plan-row-expand[aria-expanded="true"] { transform: rotate(180deg); }
+    .plan-row-tickets[hidden] { display: none; }
+    .run-tk-compact .run-tk-status { font-size: 12px; color: #71717A; }
+    .run-tk-compact .run-tk-step { font-size: 11px; padding: 1px 6px; border-radius: 999px; }
     .plan-row-tickets:not(:empty) { border-top: 1px solid #E4E4E7; }
     .plan-row-tickets .card { margin: 0 !important; border: 0 !important; border-radius: 0 !important; }
     .plan-row-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; }

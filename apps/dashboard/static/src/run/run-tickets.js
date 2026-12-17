@@ -106,7 +106,7 @@ export function timelineHtml(steps) {
 }
 
 export function rowHtml(r, opts = {}) {
-  const { logAttrs = "", retry = {}, nowMs = Date.now() } = opts;
+  const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
   const icon = r.failed ? "✕" : r.status === "done" ? "✓" : r.status === "skipped" ? "–"
     : r.current ? "●" : "○";
   const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
@@ -118,7 +118,9 @@ export function rowHtml(r, opts = {}) {
   const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
   const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
   let body;
-  if (r.failed) {
+  if (compact) {
+    body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.status)}</span>${chips}`;
+  } else if (r.failed) {
     body = `<div style="flex:1;min-width:0">${title}${tl}` +
       `<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(r.reason)}</div>` +
       (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") +
@@ -129,8 +131,8 @@ export function rowHtml(r, opts = {}) {
   } else {
     body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
   }
-  const cls = "row run-tk-row" + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
-  return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}">` +
+  const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
+  return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}">` +
     `<span style="color:${iconColor};font-weight:700">${icon}</span>` +
     `<span class="mono" style="color:var(--text-sub)">#${_esc(r.issue)}</span>${body}</div>`;
 }
@@ -266,16 +268,45 @@ export async function runTicketsUpdate(live, f = globalThis.fetch) {
 const _planRuns = new Map();
 
 export function planRunTicketsHtml(run) {
-  return runTicketsHtml(run, { filter: "all" });
+  const rows = deriveRows(run);
+  const list = rows.length
+    ? rows.map((r) => rowHtml(r, { compact: true })).join("")
+    : `<div class="row run-tk-empty" data-ref="plan.running-tickets.empty" style="padding:12px 16px;color:var(--text-sub)">No tickets</div>`;
+  return `<div class="run-tk-compact-list" data-ref="run.tickets" data-variant="compact">${list}</div>`;
+}
+
+/** Expanded plan rows, by sprint label; survives board re-renders. */
+const _planExpanded = new Set();
+export const planIsExpanded = (label) => _planExpanded.has(label);
+
+export function planToggleExpanded(label, root = globalThis.document) {
+  if (_planExpanded.has(label)) _planExpanded.delete(label); else _planExpanded.add(label);
+  const open = _planExpanded.has(label);
+  const q = (sel) => root && root.querySelector ? [...root.querySelectorAll(sel)] : [];
+  const esc = (v) => String(v).replace(/"/g, '\\"');
+  q(`[data-expand-toggle="${esc(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+  q(`[data-ref="plan.running-tickets"][data-label="${esc(label)}"]`).forEach((m) => { m.hidden = !open; });
+  if (open) planRunTicketsFill(root);
+  return open;
+}
+
+let _planSub = false;
+/** Re-render expanded mounts whenever the shared poller delivers a snapshot. */
+export function planRunTicketsSubscribe() {
+  const cs = globalThis.commanderStatus;
+  if (_planSub || !cs || !cs.subscribe) return;
+  _planSub = true;
+  cs.subscribe(() => { planRunTicketsFill(); });
 }
 
 /** Fill every `[data-ref="plan.running-tickets"]` mount under `root`. */
 export async function planRunTicketsFill(root = globalThis.document, f = globalThis.fetch) {
   if (!root || !root.querySelectorAll) return;
-  const mounts = [...root.querySelectorAll('[data-ref="plan.running-tickets"]')];
+  const mounts = [...root.querySelectorAll('[data-ref="plan.running-tickets"]')]
+    .filter((m) => !m.hidden);
   await Promise.all(mounts.map(async (m) => {
     const id = m.dataset.runId;
-    if (!id) return;
+    if (!id) { m.innerHTML = planRunTicketsHtml(null); return; }
     if (_planRuns.has(id)) m.innerHTML = planRunTicketsHtml(_planRuns.get(id));
     try {
       const cs = globalThis.commanderStatus;

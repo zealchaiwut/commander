@@ -19,7 +19,7 @@
 /* eslint-enable no-unused-vars */
 
 import { renderProgressActivity } from "../progress-activity.js";
-import { planRunTicketsFill } from "../run/run-tickets.js";
+import { planRunTicketsFill, planIsExpanded, planRunTicketsSubscribe } from "../run/run-tickets.js";
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
@@ -668,7 +668,9 @@ export function _smgmtRender(data) {
         ticketCount: tickets.length,
         live: isRun ? _smgmtLiveCache[label] || null : null,
         canDelete: planCanDeleteDraft(_planStates[label]),
+        expanded: isRun && planIsExpanded(label),
       });
+      if (isRun) planRunTicketsSubscribe();
       if (isRun && typeof setTimeout === "function") {
         setTimeout(() => planRunTicketsFill(), 0);
       }

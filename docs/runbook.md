@@ -80,3 +80,14 @@ repo `.gitignore`. Known strays to remove or leave intentionally:
 
 These live outside the repo, so they cannot be gitignored from here — periodically
 sweep the meta root manually as part of hygiene checks.
+
+## Set the API token on PRD
+
+PRD fails closed: with `ENVIRONMENT=prd` (or `COMMANDER_REQUIRE_TOKEN=1`) and no `COMMANDER_API_TOKEN`, every non-loopback write returns 503 and `/api/health` reports `auth: "misconfigured"`. Un-proxied loopback callers (hooks) are still allowed.
+
+1. Add `COMMANDER_API_TOKEN` to the launchd plist's `EnvironmentVariables` (optionally `COMMANDER_REQUIRE_READ_TOKEN=1` to also gate GETs, including `/logs/tail` and `/runs/.../log`).
+2. Restart: `launchctl kickstart -k gui/$(id -u)/<plist-label>`.
+3. In the browser console on the dashboard run `commanderSetApiToken('<token>')`; repeat on the phone's browser.
+4. Check `GET /api/health` shows `"auth": "ok"`.
+
+The env-vars settings API never returns values for names matching `TOKEN|SECRET|KEY|PASSWORD`; it returns `status: set|unset` only.

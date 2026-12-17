@@ -69,7 +69,8 @@ in `apps/dashboard/project_resolver.resolve_project_path`, never per-endpoint.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/health` | Health check |
+| `GET` | `/api/health` | Health check; includes `auth` (`ok`/`open`/`misconfigured`, #2953) and `backup.offbox` (#2948) |
+| `GET` | `/api/baseline/status` | Active test-baseline file, date and counts for `?project=owner/repo` (#2952) |
 | `GET` | `/api/status` | Domain-grouped local-only status snapshot, zero GitHub calls; served from the 5s background snapshot (`snapshot_cache.py`, #2923) |
 | `GET` | `/api/status/sprints` | Just the sprints slice of `/api/status` |
 | `GET` | `/api/status/health` | Just the health slice of `/api/status` |

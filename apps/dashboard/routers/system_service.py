@@ -167,6 +167,11 @@ def _baseline_regens() -> list:
         return []
 
 
+def _auth_status() -> str:
+    from routers.auth import auth_status  # noqa: PLC0415
+    return auth_status()
+
+
 async def check_health() -> "JSONResponse":
     """Run the full health check and return a cached JSONResponse.
 
@@ -184,7 +189,7 @@ async def check_health() -> "JSONResponse":
     if srv._health_cache is not None:
         ts, cached = srv._health_cache
         if now - ts < srv._HEALTH_CACHE_TTL:
-            return JSONResponse(content=cached, status_code=200)
+            return JSONResponse(content={**cached, "auth": _auth_status()}, status_code=200)
 
     checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     loop = asyncio.get_event_loop()
@@ -229,7 +234,7 @@ async def check_health() -> "JSONResponse":
         "checked_at": checked_at,
     }
     srv._health_cache = (now, response)
-    return JSONResponse(content=response, status_code=200)
+    return JSONResponse(content={**response, "auth": _auth_status()}, status_code=200)
 
 
 def get_environment() -> dict:

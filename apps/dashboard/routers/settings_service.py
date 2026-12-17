@@ -602,7 +602,7 @@ def get_env_vars(slug: str, env: str) -> dict:
     return {
         "env": env,
         "working_dir": working_dir,
-        "vars": _env_file.read_env_vars(env_path),
+        "vars": _env_file.mask_env_vars(_env_file.read_env_vars(env_path)),
     }
 
 
@@ -617,6 +617,13 @@ def put_env_vars(slug: str, env: str, pairs: list[tuple[str, str]]) -> dict:
             detail=f"No directory configured for environment '{env}'",
         )
     env_path = Path(working_dir) / ".env"
+    # GET masks secret values, so the UI echoes them back blank: keep the
+    # stored value rather than overwriting it with "" (issue #2953).
+    existing = {v["key"]: v["value"] for v in _env_file.read_env_vars(env_path)}
+    pairs = [
+        (k, existing[k] if (v == "" and k in existing and _env_file._SECRET_NAME_RE.search(k)) else v)
+        for k, v in pairs
+    ]
     try:
         _env_file.write_env_vars(env_path, pairs)
     except OSError as exc:
@@ -628,7 +635,7 @@ def put_env_vars(slug: str, env: str, pairs: list[tuple[str, str]]) -> dict:
         "ok": True,
         "env": env,
         "working_dir": working_dir,
-        "vars": _env_file.read_env_vars(env_path),
+        "vars": _env_file.mask_env_vars(_env_file.read_env_vars(env_path)),
     }
 
 

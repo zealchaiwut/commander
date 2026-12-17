@@ -111,6 +111,23 @@ def read_env_vars(path: Path) -> list[dict]:
     return [{"key": k, "value": v} for k, v in pairs]
 
 
+import re as _re_mask
+
+_SECRET_NAME_RE = _re_mask.compile(r"TOKEN|SECRET|KEY|PASSWORD", _re_mask.I)
+
+
+def mask_env_vars(vars_: list[dict]) -> list[dict]:
+    """Drop values of secret-named vars; expose only name + set/unset."""
+    out = []
+    for v in vars_:
+        if _SECRET_NAME_RE.search(v["key"]):
+            out.append({"key": v["key"], "value": "", "masked": True,
+                        "status": "set" if v["value"] else "unset"})
+        else:
+            out.append(v)
+    return out
+
+
 def write_env_vars(path: Path, pairs: list[tuple[str, str]]) -> None:
     """Write ``pairs`` (``[(key, value), ...]``) back to ``path``.
 

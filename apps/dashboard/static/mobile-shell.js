@@ -115,7 +115,7 @@
     var ica = parts.head.querySelector(".ms-ica");
     function setChip(el, txt) { el.textContent = txt; el.hidden = !txt; }
     cs.subscribe(function (st) {
-      if (navigator.onLine === false) { offline(true); } else { live.setAttribute("data-state", "live"); if (liveText) liveText.textContent = "Live"; }
+      if (typeof navigator !== "undefined" && navigator.onLine === false) { offline(true); } else { live.setAttribute("data-state", "live"); if (liveText) liveText.textContent = "Live"; }
       setChip(usage, usageText(st));
       setChip(ica, icaText(st));
       if (!parts.slug) { // no project in the URL: point Plan/Create at the first project
@@ -133,7 +133,7 @@
     }
     if (cs.onError) cs.onError(function () { offline(true); });
     window.addEventListener("offline", function () { offline(true); });
-    if (navigator.onLine === false) offline(true);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) offline(true);
   }
 
   function init() {

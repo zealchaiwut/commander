@@ -11,9 +11,9 @@ server does not exhaust disk through those two files (issue #762); see the launc
 
 - **prd.log** — a `RotatingFileHandler` is installed on the root logger at every
   server entry point (`apps/dashboard/run_server.py` and the `server:app` import
-  in `apps/dashboard/server.py`). Defaults: `maxBytes=10_000_000` (10 MB),
-  `backupCount=5` → `prd.log`, `prd.log.1` … `prd.log.5`, oldest pruned
-  automatically. Hard upper bound ≈ 60 MB.
+  in `apps/dashboard/server.py`). Defaults: `maxBytes=50_000_000` (50 MB),
+  `backupCount=10` → `prd.log`, `prd.log.1` … `prd.log.10`, oldest pruned
+  automatically. Hard upper bound ≈ 550 MB (override with `COMMANDER_LOG_MAX_BYTES` / `COMMANDER_LOG_BACKUP_COUNT`).
 - **launchd stdout/stderr** — when run under launchd (`scripts/install_launchd.sh`), uvicorn's
   stdout/stderr (including its access log) go to `~/Library/Logs/<label>/stdout.log` and
   `stderr.log`. **These are not rotated by the app.** `install_launchd.sh` prints/installs a

@@ -29,7 +29,8 @@ test('running row: one primary action View run, plus ⋯ trigger only', () => {
   const html = planSprintRowHtml('sprint-9', { state: 'running', display: 'Sprint 9', ticketCount: 3, live: null, canDelete: false });
   assert.match(html, /data-ref="plan\.sprint-row-running"/);
   assert.doesNotMatch(html, /plan\.sprint-row-ready/);
-  const btns = buttonsOutsideMenu(html);
+  // #2930 adds a ticket-list expander toggle; it is not an action, so leave it out of the count.
+  const btns = buttonsOutsideMenu(html).filter((b) => !b.includes('data-expand-toggle'));
   assert.equal(btns.length, 2);
   assert.equal(btns.filter((b) => b.includes('data-action=')).length, 1);
   assert.match(btns[0], /View run/);

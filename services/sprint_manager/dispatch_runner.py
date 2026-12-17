@@ -448,6 +448,7 @@ def _run_pids(run_id: str, repo_root: Path) -> list[int]:
 # without a spawn-signature change (custom spawns in tests stay valid).
 _ACTIVE_PROCS: dict[str, "subprocess.Popen"] = {}
 _CURRENT = threading.local()
+_GATE_KILL_GRACE_S = 3.0
 
 
 
@@ -475,6 +476,15 @@ def request_stop(run_id: str, repo_root: Path) -> bool:
     path.write_text(_now(), encoding="utf-8")
     for pid in _run_pids(run_id, repo_root):
         _kill_group(pid)
+    # The gate pytest runs in its own session; SIGKILL after a short grace (#2950).
+    gate = _ACTIVE_PROCS.get(f"{run_id}:gate")
+    if gate is not None:
+        def _escalate(proc=gate) -> None:
+            if proc.poll() is None:
+                _kill_group(proc.pid, signal.SIGKILL)
+        t = threading.Timer(_GATE_KILL_GRACE_S, _escalate)
+        t.daemon = True
+        t.start()
     return True
 
 
@@ -1398,9 +1408,13 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
     )
 
 
+GATE_STOPPED_MSG = "stopped by operator request"
+
+
 def _gate_sprint_pr(
     *, sprint_branch: str, target: str = "develop", repo: str, cwd: Path,
-    python: Optional[str] = None, run_id: Optional[str] = None, **kw
+    python: Optional[str] = None, run_id: Optional[str] = None,
+    stop_check: Optional[Callable[[], bool]] = None, **kw
 ) -> tuple[bool, str]:
     """Baseline-delta check for the sprint → develop PR (AC #2316 + #2329).
 
@@ -1483,8 +1497,17 @@ def _gate_sprint_pr(
         except Exception:  # noqa: BLE001
             pass
 
+    def _stopping() -> bool:
+        return bool(stop_check and stop_check())
+
+    def _register(proc) -> None:
+        if run_id:
+            _ACTIVE_PROCS[f"{run_id}:gate"] = proc
+
     def _measure(attempt: int):
         """One pytest run in a fresh worktree -> (rc, output, error_msg)."""
+        if _stopping():
+            return None, "", GATE_STOPPED_MSG
         tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
         wt = str(Path(tmpdir) / "wt")
         try:
@@ -1503,7 +1526,11 @@ def _gate_sprint_pr(
                 )
             try:
                 py_kw = {"python": python} if python else {}
+                if run_id:
+                    py_kw["on_start"] = _register
                 result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
+                if _stopping():
+                    return None, "", GATE_STOPPED_MSG
                 out = (result.stdout or "") + (result.stderr or "")
                 rc = result.returncode
                 _write_log(f"# pytest rc={rc}\n{out}", attempt)
@@ -1513,6 +1540,8 @@ def _gate_sprint_pr(
             except Exception as exc:
                 return None, "", f"baseline-delta check could not run: {exc}"
         finally:
+            if run_id:
+                _ACTIVE_PROCS.pop(f"{run_id}:gate", None)
             try:
                 subprocess.run(
                     ["git", "worktree", "remove", "--force", wt],
@@ -1576,7 +1605,8 @@ def _gate_sprint_pr(
 
 
 def _open_sprint_pr(
-    run: DispatchRun, *, cwd: Path, python: Optional[str] = None
+    run: DispatchRun, *, cwd: Path, python: Optional[str] = None,
+    stop_check: Optional[Callable[[], bool]] = None,
 ) -> Optional[int]:
     """Open a PR from sprint/sprint-N into develop (issue #2329).
 
@@ -1593,7 +1623,7 @@ def _open_sprint_pr(
 
     gate_ok, gate_msg = _gate_sprint_pr(
         sprint_branch=branch, target="develop", repo=repo, cwd=cwd, python=python,
-        run_id=getattr(run, "run_id", None),
+        run_id=getattr(run, "run_id", None), stop_check=stop_check,
     )
     if not gate_ok:
         run.sprint_pr_error = f"baseline gate refused: {gate_msg}"
@@ -2354,19 +2384,28 @@ def _execute_run_inner(
 
             save_run(run, repo_root)
 
-    run.status = "done"
-    run.current_issue = None
-    run.current_step = None
-    run.finished_at = _now()
-
     # Sprint-branch model: all tickets merged into sprint/sprint-N.  Open
     # the one PR that brings the sprint into develop (#2329). Only reached
     # after reviewer + documentor succeed (or are skipped) — #2343.
     if run.sprint_branch:
+        # Stop is honoured before the gate starts and after it returns; the run
+        # stays "running" (file included) while the gate measures (#2950).
+        if stop_requested(run.run_id, repo_root):
+            return _stopped(run, repo_root, None, "full_suite")
+        run.current_issue = None
+        run.current_step = "full_suite"
+        save_run(run, repo_root)
         step_cwd = config.worktree_for("coder") if config else cwd
         test_python = resolve_test_python(config)
         pr_kwargs = {"python": test_python} if test_python else {}
-        pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)
+        pr_num = _open_sprint_pr(
+            run, cwd=step_cwd,
+            stop_check=lambda: stop_requested(run.run_id, repo_root), **pr_kwargs)
+        if stop_requested(run.run_id, repo_root):
+            return _stopped(run, repo_root, None, "full_suite")
+        run.status = "done"
+        run.current_step = None
+        run.finished_at = _now()
         run.sprint_pr_number = pr_num
         # The once-per-sprint full suite + baseline gate refusing blocks sprint
         # completion and names the failing tests (#2707).
@@ -2374,6 +2413,11 @@ def _execute_run_inner(
             run.status = "failed"
             run.failed_step = "full_suite"
             run.error = run.sprint_pr_error
+    else:
+        run.status = "done"
+        run.current_issue = None
+        run.current_step = None
+        run.finished_at = _now()
 
     if run.failed_tickets and run.status == "done":
         run.stop_reason = "completed_with_failures"

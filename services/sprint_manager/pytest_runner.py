@@ -18,7 +18,7 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Mapping, Optional, Sequence, Union
+from typing import Callable, Mapping, Optional, Sequence, Union
 
 
 PathLike = Union[str, Path]
@@ -32,6 +32,7 @@ def run_pytest(
     env: Optional[Mapping[str, str]] = None,
     isolate_db: bool = True,
     python: Optional[str] = None,
+    on_start: Optional[Callable[[subprocess.Popen], None]] = None,
 ) -> subprocess.CompletedProcess:
     """Run ``python -m pytest <args>`` and kill the whole process group on timeout.
 
@@ -63,6 +64,8 @@ def run_pytest(
         env=run_env,
         start_new_session=True,
     )
+    if on_start is not None:
+        on_start(proc)
     try:
         try:
             stdout, stderr = proc.communicate(timeout=timeout)

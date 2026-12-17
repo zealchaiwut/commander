@@ -39,7 +39,9 @@ test('AC2 chips with durations on completed steps', () => {
 test('AC3 failed row shows reason, failed chip, Log, Retry', () => {
   const h = rowHtml(deriveRows(run())[1]);
   assert.match(h, /data-ref="run.failure-row"/);
-  assert.match(h, />boom</);
+  assert.doesNotMatch(h, />boom</, 'full text no longer inline (#2928)');
+  assert.match(h, />tester · step failed</);
+  assert.match(deriveRows(run())[1].fullReason, /boom/, 'full text kept for the drawer');
   assert.match(h, /data-step="tester" data-state="failed"/);
   assert.match(h, /run-tk-log/); assert.match(h, /run-tk-retry/);
 });

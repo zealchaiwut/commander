@@ -1,7 +1,7 @@
 // Behavioral tests for issue #2842 (Run tab step chips, groups, log card).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runTicketsHtml, timelineHtml, rowHtml, deriveRows } from '../../apps/dashboard/static/src/run/run-tickets.js';
+import { runTicketsHtml, rowHtml, deriveRows } from '../../apps/dashboard/static/src/run/run-tickets.js';
 import { runLogEventsUpdate, runLogEventsStop } from '../../apps/dashboard/static/src/run/run-log-events.js';
 
 const run = () => ({
@@ -51,7 +51,7 @@ test('AC3 done group collapses to one row and expands; queued tickets listed in 
   assert.doesNotMatch(c, /Up next:/);
   const e = runTicketsHtml(run(), { expanded: { done: true } });
   assert.match(e, /data-issue="1"/); assert.match(e, /data-issue="2"/);
-  assert.doesNotMatch(e, /data-group="done"/);
+  assert.match(e, /data-group="done"[^>]*aria-expanded="true"[^>]*>Collapse</); // group row stays so it can be collapsed (#2928)
 });
 
 test('AC4 log card requests dispatch log endpoint for current ticket/agent and appends lines', async () => {
@@ -76,11 +76,10 @@ test('AC4 log card requests dispatch log endpoint for current ticket/agent and a
   assert.equal(mounts['run-log-mount'].body.textContent, 'line1\nline2');
 });
 
-test('AC6 step with no data renders no timeline bar', () => {
-  assert.equal(timelineHtml([{ name: 'coder', state: 'pending' }, { name: 'tester', state: 'pending' }]), '');
-  assert.equal(timelineHtml([{ name: 'coder', state: 'ok', duration: 0 }]), '');
-  assert.match(timelineHtml([{ name: 'coder', state: 'ok', duration: 10 }]), /run-tk-timeline/);
+test('AC6 rows render no timeline bar in any state (#2928)', () => {
   const h = rowHtml(deriveRows({ ticket_statuses: [{ issue: 9, status: 'queued' }], outcomes: [] })[0]);
   assert.doesNotMatch(h, /run-tk-timeline/);
   assert.doesNotMatch(h, /\b0s\b/);
+  const done = rowHtml(deriveRows({ ticket_statuses: [{ issue: 9, status: 'done' }], outcomes: [{ issue: 9, step: 'coder', ok: true, duration_s: 10 }] })[0]);
+  assert.doesNotMatch(done, /run-tk-timeline/);
 });

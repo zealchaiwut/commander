@@ -19,9 +19,16 @@ def test_existing_mobile_frontend_tests_still_pass():
 
 
 def test_served_html_loads_script_without_token(monkeypatch):
+    """The served page and script load the token prompt and never embed the server token."""
     monkeypatch.setenv("COMMANDER_API_TOKEN", "SECRET-TOKEN-XYZ")
     import sys
     sys.path.insert(0, str(ROOT / "apps" / "dashboard"))
-    html = (ROOT / "apps/dashboard/static/project.html").read_text()
-    js = (ROOT / "apps/dashboard/static/mobile-token.js").read_text()
-    assert "SECRET-TOKEN-XYZ" not in html and "SECRET-TOKEN-XYZ" not in js
+    from starlette.testclient import TestClient
+    from server import app
+
+    client = TestClient(app, raise_server_exceptions=False)
+    page = client.get("/static/project.html")
+    script = client.get("/static/mobile-token.js")
+    assert page.status_code == 200 and script.status_code == 200
+    assert '<script src="/static/mobile-token.js"' in page.text
+    assert "SECRET-TOKEN-XYZ" not in page.text and "SECRET-TOKEN-XYZ" not in script.text

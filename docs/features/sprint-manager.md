@@ -21,8 +21,11 @@ run a sprint, the manager works through each ticket in order:
    runs them, posts a test report, and merges via `scripts/finish_feature.py`
    if tests pass. `finish_feature.py` is the only place the ticket moves to `UAT`.
 3. **Verify** — `dispatch_runner` checks the ticket's labels after each step; a
-   ticket that did not advance fails the run, and the runner stops on the first
-   failed step
+   ticket that did not advance fails the run, and the runner continues past a
+   failed ticket (unless `stop_on_failure`/pipelined) but skips its dependents
+   (`Depends on: #N`) with `dependency_failed`, or `dependency_unknown` when the
+   dependency fetch errors; skipped tickets stay in backlog. Dependencies are
+   ordered first
 4. When all tickets are done, a sprint summary issue is filed on GitHub and the
    sprint state JSON is written to `.commander/sprints/` (per-label
    `{label}-state.json` / `{label}-summary-*.md`)

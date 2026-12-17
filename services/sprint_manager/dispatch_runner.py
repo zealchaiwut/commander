@@ -23,6 +23,7 @@ half-labelled, which is exactly what the AC forbids.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shlex
@@ -1882,6 +1883,8 @@ def _stopped(run: "DispatchRun", repo_root: Path, issue=None, step=None) -> "Dis
     return run
 
 
+_log = logging.getLogger(__name__)
+
 _ISSUE_DEP_RE = re.compile(r"depends\s+on\s*:?\s*([^\n]*)", re.IGNORECASE)
 
 
@@ -1896,14 +1899,66 @@ def parse_dependencies(body: str) -> list[int]:
 
 
 def _default_deps(run: "DispatchRun") -> Callable[[int], list[int]]:
+    """Live ``Depends on:`` lookup. Raises when the fetch fails: callers treat
+    that as *unknown* dependencies (``dependency_unknown``), never as none (#2955)."""
     def _fn(issue: int) -> list[int]:
-        try:
-            import github_client  # noqa: PLC0415
-            iss = github_client.get_issue_live(issue, repo_name=run.repo)
-            return parse_dependencies(iss.get("body") or "")
-        except Exception:  # noqa: BLE001 — unknown deps must not block dispatch
-            return []
+        import github_client  # noqa: PLC0415
+        iss = github_client.get_issue_live(issue, repo_name=run.repo)
+        return parse_dependencies(iss.get("body") or "")
     return _fn
+
+
+def _safe_deps(deps_fn: Callable[[int], list[int]], issue: int) -> Optional[list[int]]:
+    """Dependencies of ``issue``, or None when they could not be determined."""
+    try:
+        return list(deps_fn(issue))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def order_by_dependencies(tickets: list[int], deps: dict[int, list[int]]) -> list[int]:
+    """Stable topological order: in-run dependencies first, caller order otherwise.
+
+    Dependencies outside ``tickets`` are ignored. On a cycle the remaining
+    tickets keep their caller order (the runner then waits on nothing it cannot
+    satisfy because cyclic members are emitted anyway).
+    """
+    in_run = set(tickets)
+    done: list[int] = []
+    placed: set[int] = set()
+    visiting: set[int] = set()
+
+    def visit(t: int) -> None:
+        if t in placed or t in visiting:
+            return
+        visiting.add(t)
+        for d in deps.get(t) or []:
+            if d in in_run and d != t:
+                visit(d)
+        visiting.discard(t)
+        if t not in placed:
+            placed.add(t)
+            done.append(t)
+
+    for t in tickets:
+        visit(t)
+    return done
+
+
+def _reorder_for_dependencies(run, deps_fn, verify, repo_root) -> None:
+    """Reorder ``run.tickets`` so dependencies run first; warn in the run log."""
+    if len(run.tickets) < 2:
+        return
+    fn = deps_fn or (_default_deps(run) if verify is not None else (lambda _i: []))
+    deps = {t: (_safe_deps(fn, t) or []) for t in run.tickets}
+    new = order_by_dependencies(list(run.tickets), deps)
+    if new != list(run.tickets):
+        _log.warning("dispatch %s: reordered tickets %s -> %s to honour Depends on",
+                     run.run_id, run.tickets, new)
+        run.tickets = new
+        save_run(run, repo_root)
+        _emit(run, "tickets_reordered", tickets=list(new),
+              reason="depends_on")
 
 
 def _max_agents() -> int:
@@ -2041,8 +2096,10 @@ def _run_pipelined(
         for issue in todo:
             with cond:
                 # Dependencies: wait for the dependency's *tester* to pass and merge.
-                deps = [d for d in deps_fn(issue)
-                        if d in order and order[d] < order[issue] and d not in run.skipped]
+                # In-sprint dependencies only; run.tickets was dependency-ordered
+                # up front so a dependency never sits behind its dependent (#2955).
+                deps = [d for d in (_safe_deps(deps_fn, issue) or [])
+                        if d in order and d != issue and d not in run.skipped]
                 while (not st["halt"]
                        and any(d not in st["passed"] for d in deps)):
                     cond.wait(timeout=1.0)
@@ -2141,9 +2198,14 @@ def _execute_run_inner(
 ) -> DispatchRun:
     """Run every ticket through coder then tester, in the order given.
 
-    Stops on the first failed step and records which ticket failed. Dependent
-    tickets are never attempted after a failure — continuing past one is how a
-    broken ticket poisons the ones that build on it.
+    Tickets are first reordered so in-sprint ``Depends on: #N`` dependencies run
+    before their dependents. By default (continue-on-failure, #2912) a failed
+    ticket does not stop the run: independent later tickets still run, but any
+    ticket whose dependency failed or is itself skipped is skipped with reason
+    ``dependency_failed``, and one whose dependencies could not be determined
+    (fetch error) is skipped with ``dependency_unknown``. Skipped tickets stay in
+    backlog. With ``stop_on_failure`` or a pipelined run the first failed step
+    ends the run.
 
     When a sprint branch is active (``run.sprint_branch`` is set), runs the
     once-per-sprint reviewer then documentor steps (issue #2343) and opens a PR
@@ -2154,6 +2216,8 @@ def _execute_run_inner(
     run.started_at = run.started_at or _now()
     save_run(run, repo_root)
     _emit(run, "run_started", sprint=run.sprint_label, tickets=list(run.tickets))
+
+    _reorder_for_dependencies(run, deps_fn, verify, repo_root)
 
     if run.pipeline:
         early = _run_pipelined(
@@ -2168,11 +2232,19 @@ def _execute_run_inner(
     for issue in ([] if run.pipeline else run.tickets):
         if issue in run.skipped:
             continue
-        if keep_going and run.failed_tickets:
-            blockers = set(run.failed_tickets) | set(run.dependency_skipped)
-            if any(d in blockers for d in deps_fn(issue)):
+        if keep_going:
+            deps = _safe_deps(deps_fn, issue)
+            reason = None
+            if deps is None:
+                reason = "dependency_unknown"
+            else:
+                blockers = set(run.failed_tickets) | set(run.dependency_skipped)
+                if any(d in blockers for d in deps):
+                    reason = "dependency_failed"
+            if reason:
+                # Stays in backlog: no label change, no agent spawned.
                 run.dependency_skipped.append(issue)
-                _emit(run, "ticket_skipped", ticket=issue, reason="dependency_failed")
+                _emit(run, "ticket_skipped", ticket=issue, reason=reason)
                 save_run(run, repo_root)
                 continue
         # Pause only between tickets: the previous one ran to completion (#2500).

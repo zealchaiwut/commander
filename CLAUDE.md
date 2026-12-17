@@ -267,8 +267,16 @@ POST /api/sprints/{label}/complete-after-dispatch   merge sprint PR (#2357)
 `POST /api/sprints/run` is **deleted** — do not use it.
 
 Empty `tickets` / `"all": true` resolves open issues for the sprint label
-(#2353). Explicit ticket lists still preserve caller order. The runner stops
-on the first failed step. Rerun does **not** dispatch; resetting and running
+(#2353). Ticket order is caller order, **except** that the runner reorders so
+in-sprint `Depends on: #N` dependencies run first (a warning is logged and a
+`tickets_reordered` event emitted; it is never refused). `"order": "dag"` also
+adds `Depends on:` edges (from the local issue mirror) to the file-overlap
+graph; dependencies outside the sprint are ignored. Continue-on-failure is the
+default (#2912): a failed ticket does not stop later independent tickets, but a
+ticket whose dependency failed/was skipped is skipped with `dependency_failed`,
+and one whose dependencies could not be fetched with `dependency_unknown`; both
+stay in backlog. A pipelined run or `stop_on_failure` stops on the first failed
+step. Rerun does **not** dispatch; resetting and running
 are separate calls.
 
 **By hand**, one ticket at a time:

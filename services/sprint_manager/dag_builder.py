@@ -71,7 +71,8 @@ def _find_all_cycles(adj: dict[str, list[str]], ids: list[str]) -> list[list[str
 def build_dag(tickets: list[dict[str, Any]]) -> Union[DAGResult, CycleError]:
     """Return topological layers and edges derived from file-overlap between tickets.
 
-    Each ticket must have 'id' (str) and 'files_touched' (list/set of paths).
+    Each ticket must have 'id' (str) and 'files_touched' (list/set of paths);
+    it may also carry 'depends_on' (list of ticket ids) for explicit edges.
     For each file, the first ticket (by input order) to touch it becomes the
     owner; directed edges run from that owner to every later ticket sharing
     the same file.  This gives a star topology per file rather than a chain,
@@ -87,19 +88,37 @@ def build_dag(tickets: list[dict[str, Any]]) -> Union[DAGResult, CycleError]:
         t["id"]: set(t.get("files_touched") or []) for t in tickets
     }
 
+    t_deps: dict[str, list[str]] = {
+        t["id"]: list(t.get("depends_on") or []) for t in tickets
+    }
+
     adj: dict[str, list[str]] = {tid: [] for tid in ids}
     in_degree: dict[str, int] = {tid: 0 for tid in ids}
     edges_seen: set[tuple[str, str]] = set()
     edges: list[tuple[str, str]] = []
     file_first: dict[str, str] = {}
 
+    # Explicit ``Depends on:`` edges (dependency -> dependent) win over the
+    # file-overlap heuristic; deps outside this ticket set are ignored.
+    id_set = set(ids)
     for tid in ids:
-        for f in file_sets[tid]:
+        for dep in t_deps.get(tid, ()):
+            if dep in id_set and dep != tid and (dep, tid) not in edges_seen:
+                edges_seen.add((dep, tid))
+                edges.append((dep, tid))
+                adj[dep].append(tid)
+                in_degree[tid] += 1
+
+    for tid in ids:
+        for f in sorted(file_sets[tid]):
             if f not in file_first:
                 file_first[f] = tid
             else:
                 owner = file_first[f]
                 edge = (owner, tid)
+                # A file-overlap edge never contradicts an explicit dependency.
+                if (tid, owner) in edges_seen:
+                    continue
                 if edge not in edges_seen:
                     edges_seen.add(edge)
                     edges.append(edge)

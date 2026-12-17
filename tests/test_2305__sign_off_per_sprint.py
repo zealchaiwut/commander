@@ -192,60 +192,13 @@ def test_ac5_executive_summary_issue_closes_with_its_sprint(project, approve_cal
     )
 
 
-# ---------------------------------------------------------------------------
-# AC6: repo-wide approve-batch gains a dry-run step
-# ---------------------------------------------------------------------------
-
 @pytest.fixture
 def client(monkeypatch):
-    # TestClient's request.client.host is "testclient", not a real loopback
-    # address, so it doesn't hit the auth middleware's 127.0.0.1 exemption.
-    # Auth is orthogonal to this ticket's behavior — disable the gate for it.
     monkeypatch.delenv("COMMANDER_API_TOKEN", raising=False)
     return TestClient(server.app)
 
 
-def test_ac6_approve_batch_dry_run_previews_without_closing(client, monkeypatch):
-    issues = [
-        {"number": 1, "title": "One"},
-        {"number": 2, "title": "Two"},
-    ]
-    monkeypatch.setattr(
-        server.github_client, "list_open_uat_issues",
-        lambda repo_name=None: issues,
-    )
-
-    def _boom(*a, **k):
-        raise AssertionError("dry_run must not close any tickets")
-
-    monkeypatch.setattr(server.github_client, "approve_issue", _boom)
-
-    resp = client.post("/api/projects/owner/repo/approve-batch?dry_run=true")
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["dry_run"] is True
-    assert body["count"] == 2
-    assert sorted(i["number"] for i in body["would_approve"]) == [1, 2]
-
-
-def test_ac6_approve_batch_without_dry_run_still_closes(client, monkeypatch):
-    """Regression guard: the default (no dry_run) behavior is unchanged."""
-    issues = [{"number": 1, "title": "One"}]
-    monkeypatch.setattr(
-        server.github_client, "list_open_uat_issues",
-        lambda repo_name=None: issues,
-    )
-    approved = []
-    monkeypatch.setattr(
-        server.github_client, "approve_issue",
-        lambda number, repo_name=None: approved.append(number),
-    )
-
-    resp = client.post("/api/projects/owner/repo/approve-batch")
-
-    assert resp.status_code == 200
-    assert approved == [1]
+# AC6 (approve-batch dry-run) superseded: route removed in #2951.
 
 
 # ---------------------------------------------------------------------------

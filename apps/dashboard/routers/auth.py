@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
@@ -59,6 +60,20 @@ _SSE_EXACT_PATHS = frozenset({"/events"})
 _TRUTHY = ("1", "true", "yes", "on")
 
 
+def token_required() -> bool:
+    """Fail-closed mode: ENVIRONMENT=prd (explicit) or COMMANDER_REQUIRE_TOKEN=1."""
+    if os.environ.get("COMMANDER_REQUIRE_TOKEN", "").strip().lower() in _TRUTHY:
+        return True
+    return os.environ.get("ENVIRONMENT", "").strip().lower() == "prd"
+
+
+def auth_status() -> str:
+    """'misconfigured' when a token is required but unset, else 'ok'/'open'."""
+    if os.environ.get("COMMANDER_API_TOKEN", "").strip():
+        return "ok"
+    return "misconfigured" if token_required() else "open"
+
+
 def read_token_enabled() -> bool:
     """Opt-in read gate (issue #2403). OFF unless COMMANDER_REQUIRE_READ_TOKEN is truthy."""
     return os.environ.get("COMMANDER_REQUIRE_READ_TOKEN", "").strip().lower() in _TRUTHY
@@ -83,6 +98,19 @@ def _is_proxied(request: Request) -> bool:
     )
 
 
+_RUN_LOG_RE = re.compile(r"^/runs/[^/]+/[^/]+/[^/]+/log(/tail)?/?$")
+
+
+def _is_gated_read_path(path: str) -> bool:
+    """/api/*, /events, and the run-log / log-tail routes that live outside /api (#2953)."""
+    return (
+        path.startswith("/api/")
+        or path == "/events"
+        or path == "/logs/tail"
+        or bool(_RUN_LOG_RE.match(path))
+    )
+
+
 def read_auth_gate(request: Request) -> JSONResponse | None:
     """Optional bearer check on GET/HEAD data + SSE routes (issue #2403).
 
@@ -96,7 +124,7 @@ def read_auth_gate(request: Request) -> JSONResponse | None:
     if not read_token_enabled() or request.method.upper() not in _READ_METHODS:
         return None
     path = request.url.path
-    if path in _READ_EXEMPT_PATHS or not (path.startswith("/api/") or path == "/events"):
+    if path in _READ_EXEMPT_PATHS or not _is_gated_read_path(path):
         return None
     token = _read_token()
     if not token:
@@ -117,6 +145,33 @@ def read_auth_gate(request: Request) -> JSONResponse | None:
     return JSONResponse({"detail": "Unauthorized"}, status_code=401)
 
 
+_SIMPLE_CONTENT_TYPES = (
+    "text/plain",
+    "application/x-www-form-urlencoded",
+    "multipart/form-data",
+)
+# GitHub-state-changing writes: reject no-preflight ("simple") content types so
+# a cross-site page cannot fire them without a CORS preflight (issue #2951).
+_GH_WRITE_PATH_RE = re.compile(
+    r"/(uat-signoff|finish|finish-bg|dispatch)/?$"
+)
+
+
+def simple_content_type_gate(request: Request) -> JSONResponse | None:
+    """Return 415 for text/plain / form bodies on GitHub-mutating writes."""
+    if request.method.upper() != "POST":
+        return None
+    if not _GH_WRITE_PATH_RE.search(request.url.path):
+        return None
+    ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ctype in _SIMPLE_CONTENT_TYPES:
+        return JSONResponse(
+            {"detail": "Unsupported Media Type: use application/json"},
+            status_code=415,
+        )
+    return None
+
+
 def bearer_auth_gate(request: Request) -> JSONResponse | None:
     """Return a 401 JSONResponse if auth fails, or None to pass through."""
     if (denied := read_auth_gate(request)) is not None:
@@ -124,11 +179,15 @@ def bearer_auth_gate(request: Request) -> JSONResponse | None:
     token = os.environ.get("COMMANDER_API_TOKEN", "").strip()
     is_write = request.method.upper() in _WRITE_METHODS
     if not token:
-        # Opt-in hardening: refuse writes outright when no token is configured
-        # instead of leaving every write endpoint open.
-        if is_write and os.environ.get("COMMANDER_REQUIRE_TOKEN", "").strip().lower() in ("1", "true", "yes", "on"):
+        # Fail closed on PRD / COMMANDER_REQUIRE_TOKEN=1: refuse remote writes
+        # when no token is configured. Un-proxied loopback stays allowed.
+        if is_write and token_required():
+            client_host = request.client.host if request.client else ""
+            if client_host in _LOCALHOST_HOSTS and not _is_proxied(request):
+                return None
             return JSONResponse(
-                {"detail": "COMMANDER_REQUIRE_TOKEN is set but COMMANDER_API_TOKEN is not configured"},
+                {"detail": "COMMANDER_API_TOKEN is not configured; write endpoints are disabled "
+                           "(ENVIRONMENT=prd or COMMANDER_REQUIRE_TOKEN=1). Set the token and restart."},
                 status_code=503,
             )
         return None

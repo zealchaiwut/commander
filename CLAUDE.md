@@ -267,8 +267,16 @@ POST /api/sprints/{label}/complete-after-dispatch   merge sprint PR (#2357)
 `POST /api/sprints/run` is **deleted** — do not use it.
 
 Empty `tickets` / `"all": true` resolves open issues for the sprint label
-(#2353). Explicit ticket lists still preserve caller order. The runner stops
-on the first failed step. Rerun does **not** dispatch; resetting and running
+(#2353). Ticket order is caller order, **except** that the runner reorders so
+in-sprint `Depends on: #N` dependencies run first (a warning is logged and a
+`tickets_reordered` event emitted; it is never refused). `"order": "dag"` also
+adds `Depends on:` edges (from the local issue mirror) to the file-overlap
+graph; dependencies outside the sprint are ignored. Continue-on-failure is the
+default (#2912): a failed ticket does not stop later independent tickets, but a
+ticket whose dependency failed/was skipped is skipped with `dependency_failed`,
+and one whose dependencies could not be fetched with `dependency_unknown`; both
+stay in backlog. A pipelined run or `stop_on_failure` stops on the first failed
+step. Rerun does **not** dispatch; resetting and running
 are separate calls.
 
 **By hand**, one ticket at a time:
@@ -382,6 +390,16 @@ from a worktree so both sides measure the same thing.
 
 Re-measure with `scripts/record_test_baseline.py` rather than trusting any
 number written here; it drifts.
+
+**Re-record command (one line, #2952).** The recorder writes to the same
+`.commander` dir the sprint-PR gate reads (`discover_commander_dir` from the
+clone) and prints the absolute path; it refuses if that differs from the gate's
+unless `--force-path`. Default timeout is 2400 s (`COMMANDER_BASELINE_TIMEOUT`).
+`GET /api/baseline/status?project=owner/repo` shows the active file, date and counts.
+
+```bash
+scripts/record_test_baseline.py --repo zealchaiwut/commander --ref origin/develop --worktree --pytest-args 'tests/ -q -m "not live_http"'
+```
 
 ## Running scripts on zeal-server
 

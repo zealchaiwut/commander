@@ -282,6 +282,7 @@ from routers import (  # noqa: E402
     sidebar_router,
     dev_report_router,
     failures_router,
+    baseline_status_router,
     token_usage_debug_router,
     pages_router,
     project_branches_router,
@@ -368,6 +369,7 @@ app.include_router(docs_router)
 app.include_router(agent_guide_router)
 app.include_router(estimate_jobs_router)
 app.include_router(failures_router)
+app.include_router(baseline_status_router)
 
 
 # ── Middleware ────────────────────────────────────────────────────────────────
@@ -378,7 +380,9 @@ app.middleware("http")(contain_unhandled_errors)  # first => innermost (#2229)
 
 @app.middleware("http")
 async def _bearer_auth(request: Request, call_next):
-    from routers.auth import bearer_auth_gate  # noqa: PLC0415
+    from routers.auth import bearer_auth_gate, simple_content_type_gate  # noqa: PLC0415
+    if (early := simple_content_type_gate(request)) is not None:
+        return early
     if (early := bearer_auth_gate(request)) is not None:
         return early
     return await call_next(request)

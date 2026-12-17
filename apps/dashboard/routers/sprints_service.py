@@ -460,6 +460,24 @@ def get_all_running_sprints():
     return {"running": all_running}
 
 
+def _ticket_dependencies(srv, iss: dict, project: str) -> list[int]:
+    """``Depends on: #N`` issue numbers for a ticket (issue #2955).
+
+    Reads the body already loaded from the local issue mirror; falls back to a
+    GitHub fetch only when the body is absent. Fetch errors yield no edges here
+    (the dispatch runner separately skips tickets with unknown dependencies).
+    """
+    from services.sprint_manager.dispatch_runner import parse_dependencies
+
+    body = iss.get("body")
+    if body is None:
+        try:
+            body = srv.github_client.get_issue_live(iss["number"], repo_name=project).get("body")
+        except Exception:  # noqa: BLE001
+            body = None
+    return [d for d in parse_dependencies(body or "") if d != iss["number"]]
+
+
 def preview_dag(sprint_label: str, project: str):
     """Read-only execution preview for a planned sprint (issue #809).
 
@@ -521,6 +539,7 @@ def preview_dag(sprint_label: str, project: str):
             "number": num,
             "title": iss.get("title", ""),
             "files": resolved["files"],
+            "depends_on": _ticket_dependencies(srv, iss, project),
         })
 
     # Pairwise file conflicts among pending tickets.
@@ -556,7 +575,11 @@ def preview_dag(sprint_label: str, project: str):
             "warning": "dag_builder_unavailable",
         }
 
-    dag_tickets = [{"id": tf["id"], "files_touched": tf["files"]} for tf in ticket_files]
+    dag_tickets = [
+        {"id": tf["id"], "files_touched": tf["files"],
+         "depends_on": [f"#{d}" for d in tf["depends_on"]]}
+        for tf in ticket_files
+    ]
     result = srv._build_dag(dag_tickets)
 
     if isinstance(result, srv._CycleError):

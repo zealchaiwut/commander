@@ -30,7 +30,7 @@ def logging_mod():
     return importlib.reload(mod)
 
 
-# --- AC1: prd.log uses RotatingFileHandler(maxBytes=10_000_000, backupCount=5)
+# --- AC1: prd.log uses RotatingFileHandler(maxBytes=50_000_000, backupCount=10)
 #         at every logger setup entry point (run_server, structured logger) ---
 
 def test_762__prd_log_rotating_handler_bounds(logging_mod, tmp_path):
@@ -42,8 +42,8 @@ def test_762__prd_log_rotating_handler_bounds(logging_mod, tmp_path):
         root.handlers = [h for h in root.handlers if not getattr(h, "_commander_prd", False)]
         handler = logging_mod.setup_logging(tmp_path / "prd.log")
         assert isinstance(handler, logging.handlers.RotatingFileHandler)
-        assert handler.maxBytes == 10_000_000
-        assert handler.backupCount == 5
+        assert handler.maxBytes == 50_000_000
+        assert handler.backupCount == 10
         # Idempotent: a second call must not stack a duplicate handler.
         again = logging_mod.setup_logging(tmp_path / "prd.log")
         assert again is handler

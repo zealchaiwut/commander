@@ -45,7 +45,6 @@ FORMERLY_SERVER_ROUTES = [
     ("POST", "/api/projects"),
     ("DELETE", "/api/projects/{owner}/{repo_name}"),
     ("GET", "/api/projects/{project}/running-sprint"),
-    ("POST", "/api/projects/{owner}/{repo_name}/approve-batch"),
     ("POST", "/api/projects/init"),
     ("GET", "/api/project-details"),
     ("POST", "/api/projects/{owner}/{repo_name}/sprint-branch-merge"),

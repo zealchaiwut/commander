@@ -110,11 +110,12 @@
 
   function bind(parts, cs) {
     var live = parts.head.querySelector(".ms-live");
+    var liveText = live.querySelector(".ms-live-text");
     var usage = parts.head.querySelector(".ms-usage");
     var ica = parts.head.querySelector(".ms-ica");
     function setChip(el, txt) { el.textContent = txt; el.hidden = !txt; }
     cs.subscribe(function (st) {
-      live.setAttribute("data-state", "live");
+      if (navigator.onLine === false) { offline(true); } else { live.setAttribute("data-state", "live"); if (liveText) liveText.textContent = "Live"; }
       setChip(usage, usageText(st));
       setChip(ica, icaText(st));
       if (!parts.slug) { // no project in the URL: point Plan/Create at the first project
@@ -126,7 +127,13 @@
         });
       }
     });
-    if (cs.onError) cs.onError(function () { live.setAttribute("data-state", "error"); });
+    function offline(on) { // stale/offline indicator (#2940): cached snapshot is showing
+      live.setAttribute("data-state", on ? "error" : "live");
+      if (liveText) liveText.textContent = on ? "Offline · last snapshot" : "Live";
+    }
+    if (cs.onError) cs.onError(function () { offline(true); });
+    window.addEventListener("offline", function () { offline(true); });
+    if (navigator.onLine === false) offline(true);
   }
 
   function init() {

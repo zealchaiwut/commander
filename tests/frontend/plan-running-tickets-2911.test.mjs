@@ -15,7 +15,7 @@ const run = {
 test('running row with dispatch run_id carries a ticket mount', () => {
   const html = planSprintRowHtml('sprint-9', { state: 'running', display: 'Sprint 9', ticketCount: 3,
     live: { done_count: 1, total_count: 3, dispatch: { run_id: 'r9' } }, canDelete: false });
-  assert.match(html, /data-ref="plan\.running-tickets" data-run-id="r9"/);
+  assert.match(html, /data-ref="plan\.running-tickets"[^>]*data-run-id="r9"/);
   assert.match(html, /data-ref="plan\.sprint-row-running"/);
 });
 
@@ -29,7 +29,10 @@ test('non-running rows have no ticket mount', () => {
 
 test('Plan ticket list is the Run component output with step chips and current highlight', () => {
   const html = planRunTicketsHtml(run);
-  assert.equal(html, runTicketsHtml(run, { filter: 'all' }));
+  // #2930: Plan uses the compact variant of the same Run rows (no filters, no timeline).
+  assert.match(html, /data-variant="compact"/);
+  assert.equal((html.match(/run-tk-compact\b/g) || []).length >= 3, true);
+  assert.ok(runTicketsHtml(run, { filter: 'all' }).includes('data-ref="run.current-row"'));
   assert.equal((html.match(/run-tk-row/g) || []).length >= 3, true);
   assert.match(html, /data-ref="run\.current-row"/);
   assert.match(html, /coder/); assert.match(html, /tester/);

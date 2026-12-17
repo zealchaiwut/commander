@@ -142,7 +142,7 @@ export function planDropTarget(unit, y) {
 /** The single "+ New sprint" drop target shown in place of empty drafts (#2858). */
 export function planNewSprintTargetHtml() {
   return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" ` +
-    `role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint">: drop a ticket here</span></div>`;
+    `role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> — drop a ticket here</span></div>`;
 }
 
 /** Next free sprint-N label given every known label (dotted children count by base). */

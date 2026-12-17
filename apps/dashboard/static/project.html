@@ -603,24 +603,6 @@
     }
     .stab-dropdown .stab.active { color: var(--text); font-weight: var(--font-weight-bold); background: var(--surface-2); border-bottom: none; }
     .stab-dropdown .stab:hover:not(.active):not(.disabled) { background: var(--surface-2); color: var(--text); border-bottom: none; }
-    /* Desktop: surface Logs / Deploy / Analytics as flat top-level tabs and hide
-       the Manage dropdown; the dropdown stays only on narrow/mobile screens. */
-    @media (min-width: 901px) {
-      #stab-group-more > .stab-trigger { display: none; }
-      #stab-group-more > .stab-dropdown {
-        display: flex !important; position: static; flex-direction: row;
-        background: none; border: none; box-shadow: none; padding: 0; min-width: 0;
-        gap: var(--space-4);
-      }
-      #stab-group-more > .stab-dropdown .stab {
-        width: auto; justify-content: center; border-radius: 0;
-        padding: var(--space-3) var(--space-2); margin-right: 0; border-bottom: 2px solid transparent;
-      }
-      #stab-group-more > .stab-dropdown .stab.active { background: none; border-bottom-color: var(--blue); }
-      #stab-group-more > .stab-dropdown .stab:hover:not(.active):not(.disabled) {
-        background: var(--surface-hover); border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-      }
-    }
     .bc-tab-badge {
       display: inline-flex; align-items: center; gap: var(--space-px);
       font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); letter-spacing: .02em;
@@ -3927,6 +3909,11 @@
       background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin-bottom: 8px; }
     .plan-row-wrap { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
     .plan-row-wrap > .plan-row { border: 0; border-radius: 0; margin-bottom: 0; }
+    .plan-row-expand { padding: 2px 8px; transition: transform .15s; }
+    .plan-row-expand[aria-expanded="true"] { transform: rotate(180deg); }
+    .plan-row-tickets[hidden] { display: none; }
+    .run-tk-compact .run-tk-status { font-size: 12px; color: #71717A; }
+    .run-tk-compact .run-tk-step { font-size: 12px; padding: 1px 6px; border-radius: 999px; }
     .plan-row-tickets:not(:empty) { border-top: 1px solid #E4E4E7; }
     .plan-row-tickets .card { margin: 0 !important; border: 0 !important; border-radius: 0 !important; }
     .plan-row-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
@@ -9529,10 +9516,9 @@
           <button class="stab stab-trigger" type="button" id="stab-more-trigger" data-ref="project.tab.more"
                   role="tab" aria-haspopup="true" aria-expanded="false" aria-selected="false" tabindex="-1"
                   onclick="toggleStabDropdown('more', event)">
-            More
-            <i class="ti ti-chevron-down stab-caret"></i>
+            More <span class="stab-caret" aria-hidden="true">▾</span>
           </button>
-          <div class="stab-dropdown" role="menu" data-ref="project.tab.more.menu">
+          <div class="stab-dropdown" role="menu" aria-labelledby="stab-more-trigger" data-ref="project.tab.more.menu">
             <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
               <i class="ti ti-rocket"></i>Deploy

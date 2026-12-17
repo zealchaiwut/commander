@@ -986,6 +986,26 @@
     });
   }
   document.addEventListener("click", closeAllStabDropdowns);
+  document.addEventListener("keydown", function(e) {
+    const group = document.getElementById("stab-group-more");
+    if (!group || !group.classList.contains("open"))
+      return;
+    const trigger = document.getElementById("stab-more-trigger");
+    const items = Array.from(group.querySelectorAll('[role="menuitem"]'));
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeAllStabDropdowns();
+      if (trigger)
+        trigger.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement);
+      const n = items.length;
+      const next = e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n;
+      if (items[next])
+        items[next].focus();
+    }
+  });
   var _subTabsEl = document.getElementById("sub-tabs");
   if (_subTabsEl) {
     _subTabsEl.addEventListener("keydown", function(e) {
@@ -1010,9 +1030,12 @@
         document.getElementById(prev === "more" ? "stab-more-trigger" : "stab-" + prev).focus();
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        if (currentId === "more")
+        if (currentId === "more") {
           toggleStabDropdown("more", e);
-        else if (currentId)
+          const first = document.querySelector("#stab-group-more.open [role=menuitem]");
+          if (first)
+            first.focus();
+        } else if (currentId)
           projNavTop(currentId);
       }
     });
@@ -5591,6 +5614,35 @@ ${listing}`
     _smgmtBoardFinish2({ ok: false, message, onDone });
   }
 
+  // apps/dashboard/static/src/run/run-first-paint.js
+  function runLoadState(poller = globalThis.commanderStatus) {
+    if (!poller || typeof poller.getLatest !== "function")
+      return "ready";
+    if (poller.getLatest())
+      return "ready";
+    if (typeof poller.getError === "function" && poller.getError())
+      return "error";
+    return "loading";
+  }
+  var BAR = (w, h = 12) => `<span class="run-skel" style="display:inline-block;width:${w};height:${h}px;border-radius:6px;background:var(--surface-2,#eee)"></span>`;
+  function runHeaderSkeletonHtml() {
+    return `<section class="card run-hdr run-skeleton" data-ref="run.header.skeleton" aria-busy="true" style="min-height:112px"><div class="run-hdr-top">${BAR("72px", 22)}${BAR("140px", 22)}</div><div class="run-hdr-barrow">${BAR("100%", 10)}</div><div class="run-hdr-counters">${BAR("260px")}</div></section>`;
+  }
+  function runTicketsSkeletonHtml(rows = 4) {
+    const row = `<div class="row" style="padding:12px 16px;min-height:40px">${BAR("60%", 14)}</div>`;
+    return `<section class="card run-skeleton" data-ref="run.tickets.skeleton" aria-busy="true" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px;min-height:40px">${BAR("80px", 16)}</div>${row.repeat(rows)}</section>`;
+  }
+  function runErrorHtml() {
+    return `<section class="card run-load-error" data-ref="run.load-error" role="alert" style="padding:16px">Could not load the run. <button class="btn sm run-retry-load" type="button">Retry</button></section>`;
+  }
+  function runPlaceholderHtml(state, kind) {
+    if (state === "ready")
+      return null;
+    if (state === "error")
+      return kind === "header" ? runErrorHtml() : "";
+    return kind === "header" ? runHeaderSkeletonHtml() : runTicketsSkeletonHtml();
+  }
+
   // apps/dashboard/static/src/run/run-tickets.js
   var _esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS = ["coder", "tester"];
@@ -5693,7 +5745,7 @@ ${listing}`
     return `<div class="run-tk-timeline" data-ref="run.timeline" style="display:flex;height:4px;border-radius:2px;overflow:hidden;gap:1px;margin-top:4px">${parts}</div>`;
   }
   function rowHtml(r, opts = {}) {
-    const { logAttrs = "", retry = {}, nowMs = Date.now() } = opts;
+    const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
     const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
     const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
     const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc(r.issue)}" data-status="${_esc(r.status)}"`;
@@ -5703,13 +5755,15 @@ ${listing}`
     const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
     const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
     let body;
-    if (r.failed) {
+    if (compact) {
+      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.status)}</span>${chips}`;
+    } else if (r.failed) {
       body = `<div style="flex:1;min-width:0">${title}${tl}<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
       body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
     }
-    const cls = "row run-tk-row" + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
-    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:8px 16px;${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc(r.issue)}</span>${body}</div>`;
+    const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
+    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc(r.issue)}</span>${body}</div>`;
   }
   var FILTERS = ["all", "failed", "queued"];
   var COLLAPSE_MIN = 2;
@@ -5766,12 +5820,18 @@ ${listing}`
     const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
     return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
   }
-  var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {} };
+  var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
   function _mount() {
     return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
   }
   function _paint() {
     const m = _mount();
+    const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
+    if (m && ph !== null) {
+      m.innerHTML = ph;
+      _syncTimer();
+      return;
+    }
     if (m)
       m.innerHTML = runTicketsHtml(_s.run, {
         retry: _s.retry,
@@ -5806,11 +5866,18 @@ ${listing}`
   }
   async function runTicketsUpdate(live, f = globalThis.fetch) {
     const runId = live && live.dispatch && live.dispatch.run_id;
+    if (runLoadState() !== "ready") {
+      _paint();
+      return;
+    }
     if (!runId) {
       _s.run = null;
       _paint();
       return;
     }
+    _s.pending = !_s.run;
+    if (_s.pending)
+      _paint();
     try {
       const cs = globalThis.commanderStatus;
       if (cs && cs.dispatchRunCached)
@@ -5822,20 +5889,53 @@ ${listing}`
       }
     } catch (_) {
     }
+    _s.pending = false;
     _paint();
   }
   var _planRuns = /* @__PURE__ */ new Map();
   function planRunTicketsHtml(run) {
-    return runTicketsHtml(run, { filter: "all" });
+    const rows = deriveRows(run);
+    const list = rows.length ? rows.map((r) => rowHtml(r, { compact: true })).join("") : `<div class="row run-tk-empty" data-ref="plan.running-tickets.empty" style="padding:12px 16px;color:var(--text-sub)">No tickets</div>`;
+    return `<div class="run-tk-compact-list" data-ref="run.tickets" data-variant="compact">${list}</div>`;
+  }
+  var _planExpanded = /* @__PURE__ */ new Set();
+  var planIsExpanded = (label) => _planExpanded.has(label);
+  function planToggleExpanded(label, root2 = globalThis.document) {
+    if (_planExpanded.has(label))
+      _planExpanded.delete(label);
+    else
+      _planExpanded.add(label);
+    const open = _planExpanded.has(label);
+    const q = (sel) => root2 && root2.querySelector ? [...root2.querySelectorAll(sel)] : [];
+    const esc2 = (v) => String(v).replace(/"/g, '\\"');
+    q(`[data-expand-toggle="${esc2(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+    q(`[data-ref="plan.running-tickets"][data-label="${esc2(label)}"]`).forEach((m) => {
+      m.hidden = !open;
+    });
+    if (open)
+      planRunTicketsFill(root2);
+    return open;
+  }
+  var _planSub = false;
+  function planRunTicketsSubscribe() {
+    const cs = globalThis.commanderStatus;
+    if (_planSub || !cs || !cs.subscribe)
+      return;
+    _planSub = true;
+    cs.subscribe(() => {
+      planRunTicketsFill();
+    });
   }
   async function planRunTicketsFill(root2 = globalThis.document, f = globalThis.fetch) {
     if (!root2 || !root2.querySelectorAll)
       return;
-    const mounts = [...root2.querySelectorAll('[data-ref="plan.running-tickets"]')];
+    const mounts = [...root2.querySelectorAll('[data-ref="plan.running-tickets"]')].filter((m) => !m.hidden);
     await Promise.all(mounts.map(async (m) => {
       const id = m.dataset.runId;
-      if (!id)
+      if (!id) {
+        m.innerHTML = planRunTicketsHtml(null);
         return;
+      }
       if (_planRuns.has(id))
         m.innerHTML = planRunTicketsHtml(_planRuns.get(id));
       try {
@@ -5898,6 +5998,9 @@ ${listing}`
     if (!doc || doc.__runTicketsInit)
       return;
     doc.__runTicketsInit = true;
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.onError)
+      cs.onError(() => _paint());
     doc.addEventListener("click", (e) => {
       const fl = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-filter');
       if (fl)
@@ -5971,15 +6074,17 @@ ${listing}`
       primary = `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="${action}"
       onclick="event.stopPropagation();smgmtRunSprint('${l}')">\u25B6 Run</button>`;
     }
-    const runId = state === "running" && live && live.dispatch && live.dispatch.run_id;
-    const tickets = runId ? `<div class="plan-row-tickets" data-ref="plan.running-tickets" data-run-id="${_esc2(runId)}"></div>` : "";
-    return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete)}${tickets}</div>`;
+    const runId = state === "running" && live && live.dispatch && live.dispatch.run_id || "";
+    const open = !!opts.expanded;
+    const tickets = state === "running" ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc2(runId)}"${open ? "" : " hidden"}></div>` : "";
+    return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open)}${tickets}</div>`;
   }
-  function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete) {
+  function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open) {
     const l = _esc2(label);
+    const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc2(display)} tickets">\u25BE</button>` : "";
     return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${chip}<b class="plan-row-name">${_esc2(display)}</b>
+    ${toggle}${chip}<b class="plan-row-name">${_esc2(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
     ${planMenuHtml(label, display, canDelete)}
@@ -6043,6 +6148,12 @@ ${listing}`
       return;
     doc.__planRowsInit = true;
     doc.addEventListener("click", (e) => {
+      const exp = e.target.closest && e.target.closest("[data-expand-toggle]");
+      if (exp) {
+        e.stopPropagation();
+        planToggleExpanded(exp.dataset.expandToggle, doc);
+        return;
+      }
       const trig = e.target.closest && e.target.closest("[data-menu-trigger]");
       if (trig) {
         e.stopPropagation();
@@ -6529,7 +6640,7 @@ ${listing}`
     return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
   }
   function planNewSprintTargetHtml() {
-    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint">: drop a ticket here</span></div>`;
+    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> \u2014 drop a ticket here</span></div>`;
   }
   function planNextSprintLabel(labels) {
     let max = 0;
@@ -7182,8 +7293,11 @@ ${listing}`
           display: sprintLabelDisplay(label),
           ticketCount: tickets.length,
           live: isRun ? _smgmtLiveCache[label] || null : null,
-          canDelete: planCanDeleteDraft(_planStates[label])
+          canDelete: planCanDeleteDraft(_planStates[label]),
+          expanded: isRun && planIsExpanded(label)
         });
+        if (isRun)
+          planRunTicketsSubscribe();
         if (isRun && typeof setTimeout === "function") {
           setTimeout(() => planRunTicketsFill(), 0);
         }
@@ -9871,7 +9985,21 @@ ${log || ""}`;
     let timer = null;
     let started = false;
     let refreshing = null;
+    let lastError = false;
     const hidden = () => !!doc && doc.visibilityState === "hidden";
+    const errSubs = /* @__PURE__ */ new Set();
+    function notifyErr() {
+      for (const fn of [...errSubs]) {
+        try {
+          fn();
+        } catch (_) {
+        }
+      }
+    }
+    function onError(fn) {
+      errSubs.add(fn);
+      return () => errSubs.delete(fn);
+    }
     async function refresh() {
       if (refreshing)
         return refreshing;
@@ -9880,9 +10008,13 @@ ${log || ""}`;
           const proj = getProject();
           const url = "/api/status" + (proj ? `?project=${encodeURIComponent(proj)}` : "");
           const r = await limitedFetch(url);
-          if (!r || !r.ok)
+          if (!r || !r.ok) {
+            lastError = true;
+            notifyErr();
             return latest;
+          }
           latest = await r.json();
+          lastError = false;
           for (const fn of [...subs]) {
             try {
               fn(latest);
@@ -9890,6 +10022,8 @@ ${log || ""}`;
             }
           }
         } catch (_) {
+          lastError = true;
+          notifyErr();
         }
         return latest;
       })().finally(() => {
@@ -9975,6 +10109,8 @@ ${log || ""}`;
       stop,
       refresh,
       subscribe,
+      onError,
+      getError: () => lastError,
       limitedFetch,
       dispatchRunCached,
       getLatest: () => latest,
@@ -10137,14 +10273,15 @@ ${log || ""}`;
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
     return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div></section>`;
   }
-  var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null };
+  var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {
     return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
   }
   function _paint3() {
     const m = _mount3();
-    if (m)
-      m.innerHTML = runHeaderHtml(_s2.run, _s2);
+    if (!m)
+      return;
+    m.innerHTML = runPlaceholderHtml(_s2.pending ? "loading" : runLoadState(), "header") ?? runHeaderHtml(_s2.run, _s2);
   }
   async function _fetchRun(runId, f = globalThis.fetch) {
     const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
@@ -10157,6 +10294,10 @@ ${log || ""}`;
     const st = cs && cs.getLatest ? cs.getLatest() : null;
     _s2.queue = st && st.overnight_queue || null;
     const runId = live && live.dispatch && live.dispatch.run_id;
+    if (runLoadState() !== "ready") {
+      _paint3();
+      return;
+    }
     if (!runId) {
       _s2.run = null;
       _s2.runId = null;
@@ -10165,12 +10306,16 @@ ${log || ""}`;
       return;
     }
     _s2.runId = runId;
+    _s2.pending = !_s2.run;
+    if (_s2.pending)
+      _paint3();
     try {
       _s2.run = cs && cs.dispatchRunCached ? await cs.dispatchRunCached(runId) || _s2.run : await _fetchRun(runId, f);
       if (_s2.run && !ACTIVE.has(_s2.run.status))
         _s2.stopping = false;
     } catch (_) {
     }
+    _s2.pending = false;
     _paint3();
   }
   async function runHeaderAction(action, f = globalThis.fetch) {
@@ -10206,6 +10351,13 @@ ${log || ""}`;
     if (!doc || doc.__runHeaderInit)
       return;
     doc.__runHeaderInit = true;
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.onError)
+      cs.onError(() => _paint3());
+    doc.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest(".run-retry-load") && cs && cs.refresh)
+        cs.refresh();
+    });
     doc.addEventListener("click", (e) => {
       const b = e.target.closest && e.target.closest('[data-ref="run.header"] .run-hdr-btn');
       if (b && !b.disabled)
@@ -10256,13 +10408,40 @@ ${log || ""}`;
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
-  function eventRowHtml(e) {
+  var REASON_MAX = 120;
+  function eventTicket(e) {
+    if (e && e.issue != null && e.issue !== "")
+      return Number(e.issue);
+    const m = /^\s*#(\d+)\b/.exec(e && e.message || "");
+    return m ? Number(m[1]) : null;
+  }
+  function eventRaw(e) {
+    return String(e && (e.raw != null ? e.raw : e.message) || "").trim();
+  }
+  function eventReason(e) {
     const type = EVENT_LABEL[e.type] ? e.type : "failure";
-    const detail = type === "dispatched" ? e.dispatcher || "unknown" : e.message || "";
-    return `<div class="row run-ev-row" data-event-type="${_esc7(type)}" style="display:flex;align-items:center;gap:10px;padding:6px 16px"><span class="mono run-ev-time" style="color:var(--text-sub)">${_esc7(fmtEventTime(e.at))}</span><span class="st run-ev-type" style="${EVENT_STYLE[type]}">${_esc7(EVENT_LABEL[type])}</span><span class="run-ev-detail" style="min-width:0;overflow-wrap:anywhere">${_esc7(detail)}</span></div>`;
+    let r = e.summary ? String(e.summary) : type === "dispatched" ? e.dispatcher || "unknown" : eventRaw(e);
+    r = (r.split(/\r?\n/).find((l) => l.trim()) || "").trim();
+    if (!e.summary)
+      r = r.replace(/^#\d+\s*/, "");
+    return r.length > REASON_MAX ? r.slice(0, REASON_MAX - 1) + "\u2026" : r;
+  }
+  function eventKey(e) {
+    return `${e.type}|${e.at}|${e.message || ""}|${e.dispatcher || ""}`;
+  }
+  var _open = /* @__PURE__ */ new Set();
+  function eventRowHtml(e, isOpen = _open.has(eventKey(e))) {
+    const type = EVENT_LABEL[e.type] ? e.type : "failure";
+    const tk = eventTicket(e);
+    const raw = eventRaw(e);
+    const key = _esc7(eventKey(e));
+    const btn = raw ? `<button type="button" class="btn sm run-ev-toggle" aria-expanded="${isOpen}" data-ev-key="${key}" style="margin-left:auto;flex:none">details</button>` : "";
+    const panel = raw && isOpen ? `<pre class="run-ev-raw mono" style="margin:0;padding:6px 16px 8px 16px;white-space:pre-wrap;font-size:12px;color:var(--text-sub)">${_esc7(raw)}</pre>` : "";
+    const sep = `<span style="color:var(--text-sub)">\xB7</span>`;
+    return `<div class="run-ev-item" data-event-type="${_esc7(type)}"><div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden"><span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc7(fmtEventTime(e.at))}</span>${sep}<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc7(EVENT_LABEL[type])}</span>${sep}<span class="mono run-ev-ticket" style="flex:none">${tk != null ? "#" + _esc7(tk) : "\u2014"}</span>${sep}<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc7(eventReason(e))}</span>${btn}</div>${panel}</div>`;
   }
   function eventsHtml(events) {
-    const list = events && events.length ? events.map(eventRowHtml).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
+    const list = events && events.length ? events.map((e) => eventRowHtml(e)).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
     return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
   }
   function logTailShellHtml(target) {
@@ -10440,6 +10619,23 @@ ${log || ""}`;
       return;
     doc.__runLogEventsInit = true;
     doc.addEventListener("click", (e) => {
+      const t = e.target.closest && e.target.closest(".run-ev-toggle");
+      if (t) {
+        const k = t.dataset.evKey;
+        if (_open.has(k))
+          _open.delete(k);
+        else
+          _open.add(k);
+        const m = _el("run-events-mount");
+        if (m) {
+          m.innerHTML = eventsHtml(_s3.events);
+          _s3.evSig = JSON.stringify(_s3.events);
+          const again = [...m.querySelectorAll(".run-ev-toggle")].find((b2) => b2.dataset.evKey === k);
+          if (again)
+            again.focus();
+        }
+        return;
+      }
       const h = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-history');
       if (h) {
         e.preventDefault();
@@ -11298,7 +11494,7 @@ ${log || ""}`;
     return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
   }
   function manageLink(project) {
-    return '<div style="padding:8px 10px"><a data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + '/deploy">Manage in More, Deploy</a></div>';
+    return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + `/deploy" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Manage in More \u203A Deploy</a></div>`;
   }
   async function defaultFetch(u) {
     const r = await fetch(u);

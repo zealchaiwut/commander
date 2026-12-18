@@ -19,6 +19,8 @@ def _go(tmp_path, monkeypatch, **run_kw):
         seen.append((step, issue))
         if issue == 2 and step == "coder":
             return False, "boom"
+        if step == "reviewer":  # #2959: a missing findings line now fails the step
+            return True, "Reviewer complete: 0 blockers, 0 suggestions, 0 nits, 0 follow-up tickets opened, 0 design gaps"
         return True, "ok"
 
     monkeypatch.setattr(dr, "_open_sprint_pr", lambda run, *, cwd, **k: 99)

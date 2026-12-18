@@ -191,6 +191,7 @@ from gh_write_guard import (  # noqa: E402,F401
     _make_gh_subprocess_guard,
     _make_gh_write_guard,
     _gh_no_prod_write_guard,
+    _scrub_operator_env,
 )
 
 

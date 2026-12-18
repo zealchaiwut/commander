@@ -20,6 +20,8 @@ import uuid
 from pathlib import Path
 from typing import Mapping, Optional, Sequence, Union
 
+from operator_env import scrubbed_env
+
 
 PathLike = Union[str, Path]
 
@@ -40,7 +42,9 @@ def run_pytest(
     shared ``/tmp/commander-pytest.db`` path (a second source of non-determinism
     under overlapping orphans — issue #2345).
     """
-    run_env = dict(os.environ)
+    # Gate runs must not inherit the operator's auth/runtime env (issue #2962);
+    # explicit ``env`` overrides are applied after the scrub.
+    run_env = scrubbed_env()
     if env:
         run_env.update(env)
 

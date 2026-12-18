@@ -28,6 +28,7 @@ if _REPO_ROOT not in sys.path:
 from gh_write_guard import (  # noqa: E402,F401
     _forbid_live_gh_issue_mutations,
     _gh_no_prod_write_guard,
+    _scrub_operator_env,
 )
 
 BASE_URL = os.environ.get("TEST_BASE_URL", "http://localhost:8000")

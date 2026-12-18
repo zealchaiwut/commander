@@ -134,6 +134,10 @@ class DispatchRun:
     dependency_skipped: list[int] = field(default_factory=list)
     # In-flight steps of a pipelined run, oldest first: [{issue, step, started_at}].
     inflight: list = field(default_factory=list)
+    # Sprint Executive Summary issue for this run (#2958).
+    summary_issue_number: Optional[int] = None
+    summary_issue_url: Optional[str] = None
+    summary_issue_error: Optional[str] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -173,6 +177,9 @@ class DispatchRun:
             "stop_on_failure": self.stop_on_failure,
             "failed_tickets": list(self.failed_tickets),
             "dependency_skipped": list(self.dependency_skipped),
+            "summary_issue_number": self.summary_issue_number,
+            "summary_issue_url": self.summary_issue_url,
+            "summary_issue_error": self.summary_issue_error,
         }
 
     def remaining(self) -> list[int]:
@@ -423,6 +430,9 @@ def dispatch_live_fields(run: dict) -> dict:
         "started_at": run.get("started_at"),
         "finished_at": run.get("finished_at"),
         "poll_url": f"/api/sprints/dispatch/{run_id}" if run_id else None,
+        "summary_issue_number": run.get("summary_issue_number"),
+        "summary_issue_url": run.get("summary_issue_url"),
+        "summary_issue_error": run.get("summary_issue_error"),
     }
 
 
@@ -1786,8 +1796,19 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     _CURRENT.run_id = run.run_id
     _CURRENT.repo_root = repo_root
     _CURRENT.run = run
+    summary_on = kwargs.pop("summary_issues", None)
+    if summary_on is None:
+        # Auto: only when the real spawner is in use, so tests that inject a
+        # fake spawn never reach GitHub unless they opt in (#2958).
+        summary_on = kwargs.get("spawn") is None
     try:
+        if summary_on:
+            from services.sprint_manager import dispatch_summary  # noqa: PLC0415
+            dispatch_summary.ensure_summary_issue(run, repo_root)
         out = _execute_run_inner(run, **kwargs)
+        if summary_on and out.status in ("done", "failed", "stopped"):
+            from services.sprint_manager import dispatch_summary  # noqa: PLC0415
+            dispatch_summary.update_summary_issue(out, repo_root)
         # Terminal run: a leftover flag would only be litter (#2415).
         if out.status in ("stopped", "done", "failed", "paused"):
             clear_stop_flag(run.run_id, repo_root)
@@ -1807,6 +1828,12 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
             pass
         save_run(run, repo_root)
         clear_stop_flag(run.run_id, repo_root)
+        if summary_on:
+            try:
+                from services.sprint_manager import dispatch_summary  # noqa: PLC0415
+                dispatch_summary.update_summary_issue(run, repo_root)
+            except Exception:  # noqa: BLE001
+                pass
         return run
     finally:
         _CURRENT.run_id = None
@@ -2552,6 +2579,7 @@ def start_run(
     pipeline: Optional[bool] = None,
     deps_fn: Optional[Callable[[int], list[int]]] = None,
     stop_on_failure: bool = False,
+    summary_issues: Optional[bool] = None,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -2580,6 +2608,7 @@ def start_run(
         return execute_run(
             run, repo_root=repo_root, cwd=cwd, baseline_note=baseline_note,
             spawn=spawn, config=config, verify=verify, deps_fn=deps_fn,
+            summary_issues=summary_issues,
         )
 
     thread = threading.Thread(
@@ -2593,6 +2622,7 @@ def start_run(
             "config": config,
             "verify": verify,
             "deps_fn": deps_fn,
+            "summary_issues": summary_issues,
         },
         daemon=True,
         name=f"dispatch-{run.run_id}",
@@ -2692,4 +2722,7 @@ def _run_summary(kind: str, rid: str, data: dict, root: Path) -> dict:
         "done": done,
         "failed": failed,
         "remaining": remaining,
+        "summary_issue_number": data.get("summary_issue_number"),
+        "summary_issue_url": data.get("summary_issue_url"),
+        "summary_issue_error": data.get("summary_issue_error"),
     }

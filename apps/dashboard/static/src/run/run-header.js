@@ -157,6 +157,18 @@ export function progressCount(run, c) {
   return `${c.done}/${c.total}`;
 }
 
+// Sprint Executive Summary issue (#2958): link when created, error when it could not be.
+export function summaryIssueHtml(run) {
+  if (!run) return "";
+  if (run.summary_issue_error) {
+    return `<div class="run-hdr-error" data-ref="run.header.summary-error" role="alert">Sprint summary issue: ${_esc(run.summary_issue_error)}</div>`;
+  }
+  if (run.summary_issue_url) {
+    return `<div class="run-hdr-note" data-ref="run.header.summary-link"><a href="${_esc(run.summary_issue_url)}" target="_blank" rel="noopener">Sprint summary #${_esc(run.summary_issue_number)}</a></div>`;
+  }
+  return "";
+}
+
 export function runHeaderHtml(run, opts = {}) {
   const { busy = {}, error = "", stopping = false, queue = null } = opts;
   const queueText = overnightQueueLabel(queue);
@@ -204,6 +216,7 @@ export function runHeaderHtml(run, opts = {}) {
       `</div>` : "") +
     (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") +
     `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc(error)}</div>` +
+    summaryIssueHtml(run) +
     `</section>`;
 }
 

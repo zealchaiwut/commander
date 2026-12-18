@@ -16,6 +16,10 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "apps" / "dashboard"))
 
 
+# dispatch_sprint takes the Request since #2862 (Started by header).
+_REQ = SimpleNamespace(headers={})
+
+
 def _load_sprints_router():
     import routers.sprints as routers_sprints
 
@@ -66,6 +70,10 @@ def dispatch_env(tmp_path, monkeypatch):
         return _Run()
 
     monkeypatch.setattr(dr, "start_run", fake_start_run)
+    # Dispatch preflights the GitHub token (#2913); no gh in unit tests.
+    monkeypatch.setattr(
+        "services.sprint_manager.agent_cli.check_gh_token", lambda repo, **k: (True, "ok")
+    )
     return routers_sprints, captured
 
 
@@ -92,7 +100,7 @@ def test_all_true_resolves_open_issues_for_label_only(dispatch_env, monkeypatch)
     )
 
     body = routers_sprints.SprintDispatchBody(tickets=[], all=True, repo="owner/repo")
-    result = routers_sprints.dispatch_sprint("sprint-1030", body)
+    result = routers_sprints.dispatch_sprint("sprint-1030", body, _REQ)
 
     assert result["tickets"] == [10, 30]  # ascending; no 20, 40, 50
     assert captured["tickets"] == [10, 30]
@@ -111,7 +119,7 @@ def test_empty_tickets_same_as_all_true(dispatch_env, monkeypatch):
         ],
     )
     body = routers_sprints.SprintDispatchBody(tickets=[], repo="owner/repo")
-    result = routers_sprints.dispatch_sprint("sprint-1030", body)
+    result = routers_sprints.dispatch_sprint("sprint-1030", body, _REQ)
     assert result["tickets"] == [3, 7]
 
 
@@ -125,7 +133,7 @@ def test_explicit_tickets_preserve_order(dispatch_env, monkeypatch):
     monkeypatch.setattr(github_client, "list_issues", _boom)
 
     body = routers_sprints.SprintDispatchBody(tickets=[90, 10, 20], repo="owner/repo")
-    result = routers_sprints.dispatch_sprint("sprint-1030", body)
+    result = routers_sprints.dispatch_sprint("sprint-1030", body, _REQ)
     assert result["tickets"] == [90, 10, 20]
     assert captured["tickets"] == [90, 10, 20]
 
@@ -139,7 +147,7 @@ def test_zero_open_tickets_returns_400(dispatch_env, monkeypatch):
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as ei:
-        routers_sprints.dispatch_sprint("sprint-1030", body)
+        routers_sprints.dispatch_sprint("sprint-1030", body, _REQ)
     assert ei.value.status_code == 400
     assert "no open tickets" in str(ei.value.detail)
     assert "tickets" not in captured
@@ -166,7 +174,7 @@ def test_order_dag_reorders_resolved_set(dispatch_env, monkeypatch):
     body = routers_sprints.SprintDispatchBody(
         all=True, order="dag", repo="owner/repo"
     )
-    result = routers_sprints.dispatch_sprint("sprint-1030", body)
+    result = routers_sprints.dispatch_sprint("sprint-1030", body, _REQ)
     assert result["tickets"] == [3, 1, 2]
 
 

@@ -15,6 +15,21 @@ import os
 
 import pytest
 
+from operator_env import OPERATOR_ENV_VARS, scrub_os_environ  # noqa: F401
+
+# Scrub at import (conftest load) so it precedes any app import (issue #2962).
+scrub_os_environ()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _scrub_operator_env():
+    """Keep operator auth/runtime env out of the suite (issue #2962).
+
+    Tests that need a var set it with ``monkeypatch``.
+    """
+    scrub_os_environ()
+    yield
+
 # ── GitHub production-write guard (AC3, issue #2074) ─────────────────────────
 
 _PROD_REPO = "zealchaiwut/commander"

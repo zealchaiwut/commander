@@ -21,6 +21,8 @@ def _run():
 
 
 def _exec(tmp_path, monkeypatch, reviewer_detail="ok", env=None):
+    # #2959: no 'Reviewer complete:' line fails the step unless soft-fail is on.
+    monkeypatch.setenv("COMMANDER_REVIEW_SOFT_FAIL", "1")
     monkeypatch.setattr(dr, "_open_sprint_pr", lambda run, *, cwd: 1)
     monkeypatch.setattr(dr, "reviewer_env", lambda repo: env or {"AGENT_BROWSER": "1"})
     calls = {}
@@ -37,7 +39,8 @@ def test_ac1_reviewer_spawn_gets_uat_env(tmp_path, monkeypatch):
     env = {"AGENT_BROWSER": "1", "UAT_BASE_URL": "http://localhost:8001",
            "UAT_DEPLOYED_SHA": "abc123"}
     run, calls = _exec(tmp_path, monkeypatch, env=env)
-    assert calls["reviewer"]["extra_env"] == env
+    # #2959 adds REPO/SPRINT_*/BASE_REF/HEAD_REF; the UAT env must still be there.
+    assert env.items() <= calls["reviewer"]["extra_env"].items()
     assert "extra_env" not in calls["coder"] and "extra_env" not in calls["documentor"]
 
 

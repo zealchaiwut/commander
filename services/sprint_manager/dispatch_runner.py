@@ -133,6 +133,13 @@ class DispatchRun:
     dependency_skipped: list[int] = field(default_factory=list)
     # In-flight steps of a pipelined run, oldest first: [{issue, step, started_at}].
     inflight: list = field(default_factory=list)
+    # Sprint Executive Summary issue for this run (#2958).
+    summary_issue_number: Optional[int] = None
+    summary_issue_url: Optional[str] = None
+    summary_issue_error: Optional[str] = None
+    # Reviewer wrap-up outputs (#2959): follow-up ticket numbers and a soft-fail warning.
+    reviewer_follow_ups: list[int] = field(default_factory=list)
+    reviewer_warning: Optional[str] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -172,6 +179,11 @@ class DispatchRun:
             "stop_on_failure": self.stop_on_failure,
             "failed_tickets": list(self.failed_tickets),
             "dependency_skipped": list(self.dependency_skipped),
+            "summary_issue_number": self.summary_issue_number,
+            "summary_issue_url": self.summary_issue_url,
+            "summary_issue_error": self.summary_issue_error,
+            "reviewer_follow_ups": list(self.reviewer_follow_ups),
+            "reviewer_warning": self.reviewer_warning,
         }
 
     def remaining(self) -> list[int]:
@@ -422,6 +434,12 @@ def dispatch_live_fields(run: dict) -> dict:
         "started_at": run.get("started_at"),
         "finished_at": run.get("finished_at"),
         "poll_url": f"/api/sprints/dispatch/{run_id}" if run_id else None,
+        "summary_issue_number": run.get("summary_issue_number"),
+        "summary_issue_url": run.get("summary_issue_url"),
+        "summary_issue_error": run.get("summary_issue_error"),
+        "reviewer_findings": run.get("reviewer_findings"),
+        "reviewer_follow_ups": run.get("reviewer_follow_ups") or [],
+        "reviewer_warning": run.get("reviewer_warning"),
     }
 
 
@@ -939,6 +957,61 @@ def parse_reviewer_line(text: str) -> Optional[dict]:
     }
 
 
+_FOLLOW_UPS_RE = re.compile(r"Follow-up tickets?:\s*([^\n]*)", re.IGNORECASE)
+
+
+def parse_follow_up_tickets(text: str) -> list[int]:
+    """Issue numbers from the reviewer's optional ``Follow-up tickets: #1, #2`` line (#2959)."""
+    m = None
+    for m in _FOLLOW_UPS_RE.finditer(text or ""):
+        pass
+    if m is None:
+        return []
+    return [int(n) for n in re.findall(r"#(\d+)", m.group(1))]
+
+
+NO_FINDINGS_DETAIL = "reviewer produced no findings line"
+
+
+def _review_soft_fail() -> bool:
+    """``COMMANDER_REVIEW_SOFT_FAIL=1`` downgrades a missing findings line to a warning.
+
+    Default (unset): a missing ``Reviewer complete:`` line FAILS the step and
+    blocks the sprint PR.
+    """
+    return _env_flag_truthy("COMMANDER_REVIEW_SOFT_FAIL")
+
+
+def reviewer_refs(run: "DispatchRun", cwd: Optional[Path] = None) -> dict:
+    """Inputs the reviewer agent requires (#2959 AC1).
+
+    ``BASE_REF`` is ``git merge-base origin/develop origin/<sprint branch>``;
+    ``HEAD_REF`` is ``origin/<sprint branch>``. Both are remote refs so the
+    reviewer never reads a shared working tree. ``BASE_REF`` is empty when git
+    cannot resolve it (the reviewer then reports the reason).
+    """
+    refs = {
+        "REPO": run.repo or "",
+        "SPRINT_LABEL": run.sprint_label,
+        "SPRINT_SUMMARY_ISSUE": str(run.summary_issue_number or ""),
+        "SPRINT_BRANCH": run.sprint_branch or "",
+        "BASE_REF": "",
+        "HEAD_REF": f"origin/{run.sprint_branch}" if run.sprint_branch else "",
+    }
+    if run.sprint_branch:
+        try:
+            subprocess.run(["git", "fetch", "-q", "origin"], cwd=cwd,
+                           capture_output=True, text=True, timeout=120)
+            res = subprocess.run(
+                ["git", "merge-base", "origin/develop", refs["HEAD_REF"]],
+                cwd=cwd, capture_output=True, text=True, timeout=30)
+            if res.returncode == 0:
+                refs["BASE_REF"] = res.stdout.strip()
+        except Exception:  # noqa: BLE001
+            pass
+    return refs
+
+
 def reviewer_env(repo: Optional[str]) -> dict:
     """Env for the wrap-up reviewer's visual gap review (issue #2490).
 
@@ -1351,6 +1424,57 @@ def _spawn_agent(
     return judge_agent_result(proc_returncode, proc_stdout, proc_stderr)
 
 
+def _default_merge_check(run: "DispatchRun", issue: int, cwd) -> Optional[bool]:
+    from services.sprint_manager.ticket_verify import issue_merged_on_branch
+
+    return issue_merged_on_branch(issue, run.sprint_branch, cwd)
+
+
+def _demote_unmerged(run: "DispatchRun", issue: int) -> None:
+    """Move a ticket off UAT back to SIT and say why (#2963)."""
+    from services.sprint_manager.ticket_verify import UNMERGED_DETAIL
+
+    try:
+        from services.sprint_manager.state_machine import TicketState, transition
+
+        transition(issue, TicketState.SIT, actor="dispatch_runner", repo=run.repo)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("could not move #%s to SIT: %s", issue, exc)
+    try:
+        import github_client
+
+        github_client.add_comment(
+            issue,
+            f"⚠️ {UNMERGED_DETAIL} `{run.sprint_branch}`. The merge was refused or "
+            f"never pushed, so the label was moved back to SIT.",
+            repo_name=run.repo,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("could not comment on #%s: %s", issue, exc)
+
+
+def _check_tester_merge(run: "DispatchRun", issue: int, cwd, merge_check=None) -> tuple[bool, str]:
+    """After a passing tester step, confirm the merge is on the sprint branch."""
+    from services.sprint_manager.ticket_verify import UNMERGED_DETAIL
+
+    if not run.sprint_branch:
+        return True, ""
+    merged = (merge_check or _default_merge_check)(run, issue, cwd)
+    if merged is False:
+        _demote_unmerged(run, issue)
+        return False, UNMERGED_DETAIL
+    return True, ""
+
+
+def _unmerged_ticket_commits(run: "DispatchRun", cwd) -> list[int]:
+    """Failed/skipped tickets whose code is on the sprint branch (#2963 AC3)."""
+    from services.sprint_manager.ticket_verify import failed_ticket_commits
+
+    passed = {o.issue for o in run.outcomes if o.step == "tester" and o.ok}
+    failed = [t for t in run.tickets if t not in passed]
+    return failed_ticket_commits(run.sprint_branch, run.started_at, failed, cwd)
+
+
 def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, str]:
     """Real ticket verification against GitHub (issue #2328).
 
@@ -1389,6 +1513,12 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
         from services.sprint_manager.state_machine import TicketState, transition
 
         target = TicketState.SIT if step_name == "coder" else TicketState.UAT
+        if target is TicketState.UAT:
+            # Never force UAT for a merge finish_feature refused (#2963 AC2).
+            run = getattr(_CURRENT, "run", None)
+            if run is not None and run.sprint_branch and \
+                    _default_merge_check(run, issue_num, getattr(_CURRENT, "repo_root", None) or ".") is False:
+                raise RuntimeError("merge not on sprint branch; label stays SIT")
         transition(issue_num, target, actor="dispatch_runner", repo=repo_name)
 
     return verify_step(
@@ -1656,19 +1786,28 @@ def _wrapup_skipped(step: str) -> bool:
     return False
 
 
-def build_wrapup_prompt(step: str, run: DispatchRun) -> str:
+def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None) -> str:
     """Prompt for a once-per-sprint wrap-up agent (reviewer)."""
     branch = run.sprint_branch or "(no sprint branch)"
     tickets = ", ".join(f"#{n}" for n in run.tickets) or "(none)"
     if step == "reviewer":
+        refs = refs if refs is not None else reviewer_refs(run)
+        inputs = "".join(
+            f"{k}={refs.get(k) or '(unavailable)'}\n"
+            for k in ("REPO", "SPRINT_LABEL", "SPRINT_SUMMARY_ISSUE",
+                      "SPRINT_BRANCH", "BASE_REF", "HEAD_REF"))
         return (
             f"You are the sprint reviewer for {run.repo} / {run.sprint_label}.\n"
             f"Sprint branch: {branch}\n"
             f"Tickets in this dispatch (order preserved): {tickets}\n\n"
-            "Run the equivalent of `/rev` against the sprint branch: review the "
-            "merged ticket diffs vs their specs, post a structured review comment "
-            "on the sprint summary (or open follow-up tickets for non-blockers), "
-            "then exit. Do not open the sprint→develop PR — dispatch owns that.\n"
+            f"Inputs (also in your environment):\n{inputs}\n"
+            "Run the `reviewer` agent workflow against `BASE_REF..HEAD_REF` using "
+            "remote refs only (never the working tree): review the merged ticket "
+            "diffs vs their specs, post one structured review comment on "
+            "SPRINT_SUMMARY_ISSUE, open follow-up tickets for non-blockers, then "
+            "exit. Never ask for input — if an input is missing, still review and "
+            "print the `Reviewer complete:` line with the reason. "
+            "Do not open the sprint→develop PR — dispatch owns that.\n"
             "UAT_BASE_URL, UAT_DEPLOYED_SHA and AGENT_BROWSER are set in your "
             "environment for the visual gap review (Step 2.5); when AGENT_BROWSER "
             "is 0 or UAT is behind the sprint, record SKIP with the reason.\n"
@@ -1709,8 +1848,19 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
     _CURRENT.run_id = run.run_id
     _CURRENT.repo_root = repo_root
     _CURRENT.run = run
+    summary_on = kwargs.pop("summary_issues", None)
+    if summary_on is None:
+        # Auto: only when the real spawner is in use, so tests that inject a
+        # fake spawn never reach GitHub unless they opt in (#2958).
+        summary_on = kwargs.get("spawn") is None
     try:
+        if summary_on:
+            from services.sprint_manager import dispatch_summary  # noqa: PLC0415
+            dispatch_summary.ensure_summary_issue(run, repo_root)
         out = _execute_run_inner(run, **kwargs)
+        if summary_on and out.status in ("done", "failed", "stopped"):
+            from services.sprint_manager import dispatch_summary  # noqa: PLC0415
+            dispatch_summary.update_summary_issue(out, repo_root)
         # Terminal run: a leftover flag would only be litter (#2415).
         if out.status in ("stopped", "done", "failed", "paused"):
             clear_stop_flag(run.run_id, repo_root)
@@ -1730,6 +1880,12 @@ def execute_run(run: "DispatchRun", **kwargs) -> "DispatchRun":
             pass
         save_run(run, repo_root)
         clear_stop_flag(run.run_id, repo_root)
+        if summary_on:
+            try:
+                from services.sprint_manager import dispatch_summary  # noqa: PLC0415
+                dispatch_summary.update_summary_issue(run, repo_root)
+            except Exception:  # noqa: BLE001
+                pass
         return run
     finally:
         _CURRENT.run_id = None
@@ -1964,7 +2120,7 @@ _PIPELINE_TESTER_NOTE = (
 
 def _run_pipelined(
     run: "DispatchRun", *, repo_root: Path, cwd: Path, baseline_note: str,
-    spawn, config, verify, deps_fn,
+    spawn, config, verify, deps_fn, merge_check=None,
 ) -> Optional["DispatchRun"]:
     """Per-ticket loop with one coder and one tester in flight (#2510).
 
@@ -2027,6 +2183,10 @@ def _run_pipelined(
                 if not advanced:
                     ok = False
                     detail = f"agent completed but ticket did not advance: {why}\n\n{detail}"
+            if ok and verify is not None and step == "tester":
+                ok, why = _check_tester_merge(run, issue, step_cwd, merge_check)
+                if not ok:
+                    detail = f"{why}\n\n{detail}"
         finally:
             with cond:
                 run.inflight[:] = [e for e in run.inflight if e is not entry]
@@ -2179,6 +2339,7 @@ def _execute_run_inner(
     config: Optional[ProjectDispatchConfig] = None,
     verify: Optional[Callable[..., tuple[bool, str]]] = _default_verify,
     deps_fn: Optional[Callable[[int], list[int]]] = None,
+    merge_check: Optional[Callable[..., Optional[bool]]] = None,
 ) -> DispatchRun:
     """Run every ticket through coder then tester, in the order given.
 
@@ -2206,7 +2367,8 @@ def _execute_run_inner(
     if run.pipeline:
         early = _run_pipelined(
             run, repo_root=repo_root, cwd=cwd, baseline_note=baseline_note,
-            spawn=spawn, config=config, verify=verify, deps_fn=deps_fn)
+            spawn=spawn, config=config, verify=verify, deps_fn=deps_fn,
+            merge_check=merge_check)
         if early is not None:
             return early
 
@@ -2289,6 +2451,10 @@ def _execute_run_inner(
                 if not advanced:
                     ok = False
                     detail = f"agent completed but ticket did not advance: {why}\n\n{detail}"
+            if ok and verify is not None and step == "tester":
+                ok, why = _check_tester_merge(run, issue, step_cwd, merge_check)
+                if not ok:
+                    detail = f"{why}\n\n{detail}"
 
             if skip_requested(run.run_id, repo_root) and not stop_requested(run.run_id, repo_root):
                 _clear_flag(skip_flag_path(run.run_id, repo_root))
@@ -2373,7 +2539,8 @@ def _execute_run_inner(
             step_cwd = config.worktree_for(step) if config else cwd
             spawn_kwargs = {}
             if step == "reviewer":
-                spawn_kwargs["extra_env"] = reviewer_env(run.repo)
+                refs = reviewer_refs(run, step_cwd)
+                spawn_kwargs["extra_env"] = {**reviewer_env(run.repo), **refs}
             _CURRENT.last_usage = None
             _CURRENT.stop_reason = None
             _spawn_started = _now()
@@ -2382,7 +2549,8 @@ def _execute_run_inner(
                 step, 0, run.repo,
                 cwd=step_cwd,
                 baseline_note=baseline_note,
-                prompt=build_wrapup_prompt(step, run),
+                prompt=build_wrapup_prompt(
+                    step, run, spawn_kwargs.get("extra_env") if step == "reviewer" else None),
                 model=_wrapup_model(step, config),
                 **spawn_kwargs,
             )
@@ -2392,6 +2560,15 @@ def _execute_run_inner(
             _emit(run, "step_finished", step=step, ok=ok)
             if ok and step == "reviewer":
                 run.reviewer_findings = parse_reviewer_line(detail)
+                run.reviewer_follow_ups = parse_follow_up_tickets(detail)
+                if run.reviewer_findings is None:
+                    if _review_soft_fail():
+                        run.reviewer_warning = NO_FINDINGS_DETAIL
+                        run.outcomes[-1].detail = f"warning: {NO_FINDINGS_DETAIL}"
+                    else:
+                        ok = False
+                        run.outcomes[-1].ok = False
+                        run.outcomes[-1].detail = NO_FINDINGS_DETAIL
 
             if not ok and stop_requested(run.run_id, repo_root):
                 return _stopped(run, repo_root, None, step)
@@ -2420,6 +2597,16 @@ def _execute_run_inner(
     # after the reviewer succeeds (or are skipped) — #2343.
     if run.sprint_branch:
         step_cwd = config.worktree_for("coder") if config else cwd
+        bad = _unmerged_ticket_commits(run, step_cwd)
+        if bad:
+            run.status = "failed"
+            run.failed_step = "sprint_guard"
+            run.error = "unmerged/failed ticket code on sprint branch: " + ", ".join(
+                f"#{n}" for n in bad)
+            run.sprint_pr_error = run.error
+            save_run(run, repo_root)
+            _emit(run, "run_finished", status=run.status)
+            return run
         test_python = resolve_test_python(config)
         pr_kwargs = {"python": test_python} if test_python else {}
         pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)
@@ -2455,6 +2642,7 @@ def start_run(
     pipeline: Optional[bool] = None,
     deps_fn: Optional[Callable[[int], list[int]]] = None,
     stop_on_failure: bool = False,
+    summary_issues: Optional[bool] = None,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -2483,6 +2671,7 @@ def start_run(
         return execute_run(
             run, repo_root=repo_root, cwd=cwd, baseline_note=baseline_note,
             spawn=spawn, config=config, verify=verify, deps_fn=deps_fn,
+            summary_issues=summary_issues,
         )
 
     thread = threading.Thread(
@@ -2496,6 +2685,7 @@ def start_run(
             "config": config,
             "verify": verify,
             "deps_fn": deps_fn,
+            "summary_issues": summary_issues,
         },
         daemon=True,
         name=f"dispatch-{run.run_id}",
@@ -2595,4 +2785,10 @@ def _run_summary(kind: str, rid: str, data: dict, root: Path) -> dict:
         "done": done,
         "failed": failed,
         "remaining": remaining,
+        "summary_issue_number": data.get("summary_issue_number"),
+        "summary_issue_url": data.get("summary_issue_url"),
+        "summary_issue_error": data.get("summary_issue_error"),
+        "reviewer_findings": data.get("reviewer_findings"),
+        "reviewer_follow_ups": data.get("reviewer_follow_ups") or [],
+        "reviewer_warning": data.get("reviewer_warning"),
     }

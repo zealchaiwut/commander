@@ -2645,4 +2645,7 @@ def _run_summary(kind: str, rid: str, data: dict, root: Path) -> dict:
         "done": done,
         "failed": failed,
         "remaining": remaining,
+        "summary_issue_number": data.get("summary_issue_number"),
+        "summary_issue_url": data.get("summary_issue_url"),
+        "summary_issue_error": data.get("summary_issue_error"),
     }

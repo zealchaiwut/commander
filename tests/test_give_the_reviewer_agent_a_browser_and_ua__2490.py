@@ -41,7 +41,7 @@ def test_ac1_reviewer_spawn_gets_uat_env(tmp_path, monkeypatch):
     run, calls = _exec(tmp_path, monkeypatch, env=env)
     # #2959 adds REPO/SPRINT_*/BASE_REF/HEAD_REF; the UAT env must still be there.
     assert env.items() <= calls["reviewer"]["extra_env"].items()
-    assert "extra_env" not in calls["coder"] and "extra_env" not in calls["documentor"]
+    assert "extra_env" not in calls["coder"]
 
 
 def test_ac1_uat_deploy_info_reads_sha_and_url(tmp_path, monkeypatch):

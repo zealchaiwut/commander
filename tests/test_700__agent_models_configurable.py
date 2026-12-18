@@ -223,9 +223,7 @@ def test_settings_schema_has_reviewer_model():
     )
 
 
-def test_settings_schema_has_documentor_model():
-    """settings_schema.KNOWN_FIELDS must include documentor_model."""
+def test_settings_schema_has_reviewer_model():
+    """settings_schema.KNOWN_FIELDS keeps reviewer_model (the doc role is gone, #2960)."""
     from services.sprint_manager.settings_schema import KNOWN_FIELDS
-    assert "documentor_model" in KNOWN_FIELDS, (
-        "settings_schema.KNOWN_FIELDS must include documentor_model"
-    )
+    assert "reviewer_model" in KNOWN_FIELDS

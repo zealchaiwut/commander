@@ -88,7 +88,8 @@ def test_ac1_system_endpoints_behave_identically():
     assert v.status_code == 200
     body = v.json()
     # Contract changed by #2698: build identity + capabilities.
-    assert set(body.keys()) == {"sha", "branch", "env", "started_at", "capabilities"}
+    # stale_since is added only while the issues mirror is >5 min old (mirror_staleness).
+    assert set(body.keys()) - {"stale_since"} == {"sha", "branch", "env", "started_at", "capabilities"}
     assert "no-cache" in v.headers.get("cache-control", "")
 
     # /api/gh-auth-status — startup preflight dict + no-cache header

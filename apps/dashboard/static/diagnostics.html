@@ -1146,7 +1146,7 @@
     results.appendChild(loading);
 
     try {
-      const resp = await fetch('/api/doctor?fresh=1');
+      const resp = await fetch('/api/doctor');
       const data = await resp.json();
       results.replaceChildren();
       (data.checks || []).forEach(c => results.appendChild(_doctorRow(c)));

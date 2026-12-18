@@ -959,7 +959,7 @@ class HealthResponse(BaseModel):
 # ── Health check v2 (issue #229) ─────────────────────────────────────────────
 # Global cache: (timestamp, response_dict)
 _health_cache: tuple[float, dict] | None = None
-_HEALTH_CACHE_TTL = 15.0  # seconds (issue #2916)
+_HEALTH_CACHE_TTL = 10.0  # seconds
 
 
 def _health_collect_gh_auth_scopes() -> dict | None:

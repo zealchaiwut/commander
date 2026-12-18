@@ -13,6 +13,6 @@ router = APIRouter(tags=["doctor"])
 
 
 @router.get("/api/doctor")
-def get_doctor(fresh: int = 0):
-    """Return the host doctor report (cached 10 min; ``?fresh=1`` re-probes)."""
-    return doctor_service.run_doctor(fresh=bool(fresh))
+def get_doctor():
+    """Run the pre-sprint host doctor and return its structured report."""
+    return doctor_service.run_doctor()

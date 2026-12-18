@@ -61,6 +61,10 @@ Constraints for this run:
 2. Tests must NOT make live HTTP calls. Use TestClient in-process.
 3. Do not reorder, retitle, or re-scope the ticket. Implement its acceptance
    criteria as written; if they are wrong, say so in a comment instead.
+4. Never create, edit or comment on real GitHub issues to test a feature. Use the dry-run sink or mocks. The only real issue writes allowed are the label/comment updates on the ticket you are working on, and follow-ups the reviewer opens.
+   To exercise ticket-create or estimator flows by hand, start a scratch server
+   with `scripts/serve_scratch.sh <port>` (sets COMMANDER_TICKET_SINK=dry-run);
+   never point such checks at PRD :8000 or UAT :8001.
 """.strip()
 
 

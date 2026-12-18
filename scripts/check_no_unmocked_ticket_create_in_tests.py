@@ -23,6 +23,13 @@ ALLOWLIST = REPO / "scripts" / "unmocked_ticket_create_allowlist.txt"
 
 _CREATES = re.compile(r"/api/tickets/create|\bgh\b.{0,40}[\"']issue[\"'],\s*[\"']create[\"']")
 _CALLS = re.compile(r"\b(client|c|r|session|http)\.(post|request)\(|subprocess\.(run|Popen)|\bcreate_issue\(")
+# Junk-looking titles (issue #2961): `Test ...`, `AC<n> test:...`, `[TESTER-...`, `auto-test`.
+# A test file that carries such a title anywhere is treated as creating that issue
+# and needs a gh double, even when it does not name the create route literally.
+_JUNK_TITLE_CASE = re.compile(
+    r"""(?:["']title["']\s*:|\btitle\s*=|--title["',\s]+)\s*f?["'](?:Test |AC\d+ test:|\[TESTER-)"""
+    r"""|(?:["']title["']\s*:|\btitle\s*=|--title["',\s]+)\s*f?["'][^"'\n]*auto-test"""
+)
 _LIVE_CLIENT = re.compile(r"httpx\.(Async)?Client\s*\(|requests\.(post|request)\s*\(")
 _DOUBLE = re.compile(
     r"TestClient\s*\(|monkeypatch\.setattr|\bpatch(\.object|\.dict)?\s*\(|MagicMock|AsyncMock"
@@ -52,8 +59,22 @@ def _code_only(text: str) -> str:
         return text
 
 
+def junk_title_unmocked(path: Path) -> bool:
+    """True if the file builds a create-ticket call with a junk title and no double."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if not _JUNK_TITLE_CASE.search(text):
+        return False
+    if not (_CREATES.search(text) or re.search(r"\bcreate_(issue|ticket)\(", text)):
+        return False
+    if not _CALLS.search(text) and not _LIVE_CLIENT.search(_code_only(text)):
+        return False
+    return bool(_LIVE_CLIENT.search(_code_only(text))) or not _DOUBLE.search(text)
+
+
 def violates(path: Path) -> bool:
     text = path.read_text(encoding="utf-8", errors="replace")
+    if junk_title_unmocked(path):
+        return True
     if not _CREATES.search(text):
         return False
     # Merely naming the route (e.g. a route-table listing) is not a call.
@@ -81,7 +102,7 @@ def main(argv: list[str]) -> int:
             if f.name in allowed:
                 continue
             if violates(f):
-                problems.append(f"{f}: calls the ticket create route without a GitHub double")
+                problems.append(f"{f}: creates a ticket (or uses a junk title: Test /AC<n> test:/[TESTER-/auto-test) without a GitHub double")
     if not argv:
         problems += [f"stale allowlist entry: {n}" for n in sorted(allowed - seen)]
     if problems:

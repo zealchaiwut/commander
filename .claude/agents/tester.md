@@ -690,3 +690,7 @@ See `CLAUDE.md` § MCP Tools: code-review-graph.
   reports its outcome. Exiting under the belief that a notification will arrive is a
   silent failure — `dispatch_runner.py`'s `verify()` will catch the stalled ticket and
   fail the run (issue #2344).
+
+## Never create real GitHub issues to test (issue #2961)
+
+Never create, edit or comment on real GitHub issues to test a feature. To verify ticket-create or estimator flows, run `scripts/serve_scratch.sh <port>` (a scratch server with `COMMANDER_TICKET_SINK=dry-run`; fake issues numbered >= 900000 are written to `.commander/dry-run-tickets.json`) or use mocks. The only real issue writes allowed are label/comment updates on the ticket you are working on.

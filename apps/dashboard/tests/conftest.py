@@ -14,8 +14,21 @@ _TEST_DB = Path(os.environ.get("COMMANDER_TEST_DB", "/tmp/commander-pytest.db"))
 os.environ["DB_PATH"] = str(_TEST_DB)
 os.environ.setdefault("COMMANDER_DISABLE_NEON", "1")
 
+import sys
+
 import pytest
 import httpx
+
+# Shared GitHub-write guard (issue #2961): without it a run rooted at
+# apps/dashboard/tests (or one that never loads tests/conftest.py) could create
+# real issues in the production repo.
+_REPO_ROOT = str(Path(__file__).resolve().parents[3])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from gh_write_guard import (  # noqa: E402,F401
+    _forbid_live_gh_issue_mutations,
+    _gh_no_prod_write_guard,
+)
 
 BASE_URL = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 

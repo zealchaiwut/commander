@@ -280,7 +280,33 @@ def _json(*args) -> object:
     return json.loads(r.stdout)
 
 
+_DRY_RUN_VERBS = frozenset({"create", "edit", "comment", "close", "reopen", "delete"})
+
+
+def _dry_run_issue_write(args) -> str | None:
+    """COMMANDER_TICKET_SINK=dry-run: record a mutating `gh issue` call, never run it (#2961)."""
+    import ticket_sink  # noqa: PLC0415
+    if not ticket_sink.is_dry_run():
+        return None
+    if len(args) < 2 or args[0] != "issue" or args[1] not in _DRY_RUN_VERBS:
+        return None
+    a = list(args)
+
+    def _opt(flag):
+        return a[a.index(flag) + 1] if flag in a and a.index(flag) + 1 < len(a) else None
+
+    fields = {"verb": args[1], "repo": _opt("--repo"), "title": _opt("--title")}
+    if args[1] == "create":
+        return ticket_sink.record("create", **fields)["url"]
+    if len(a) > 2 and a[2].isdigit():
+        ticket_sink.record(args[1], number=int(a[2]), **fields)
+    return ""
+
+
 def _run(*args) -> str:
+    _dry = _dry_run_issue_write(args)
+    if _dry is not None:
+        return _dry
     _log_gh_call(args)
     if _api_volume:
         _api_volume.record_gh_subprocess()

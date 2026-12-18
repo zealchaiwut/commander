@@ -6068,6 +6068,11 @@ async def _run_estimator_for_issue(issue_number: int, repo: str) -> None:
     never affected.  Invalidates the open-issues cache after completion so the
     size badge appears on the next dashboard load.
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     stdout_bytes: bytes = b""
@@ -6201,6 +6206,11 @@ async def _run_bulk_estimator_for_ticket(
     State transitions: created → estimating → sized (S/M/L/XL) | estimate_failed.
     Failures post a per-ticket warning comment without blocking other tickets.
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     job = _get_bulk_job(job_id)
@@ -6317,6 +6327,11 @@ async def _run_bulk_draft_estimator_for_ticket(job_id: str, index: int) -> None:
       estimate:       full estimator JSON (persisted to the cache at post)
       estimate_body_hash: hash of the text that was sized (stale-edit detection)
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     job = _get_bulk_job(job_id)
@@ -6421,6 +6436,11 @@ async def _materialise_bulk_estimate(
     cache, adds the size-* + estimated labels, and posts the estimate comment.
     Falls back to a live estimation only if the JSON write fails.
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     try:

@@ -15,12 +15,12 @@ from typing import Any
 # field_name -> {"secret": bool, "default": Any, "env_var": Optional[str]}
 KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     # Agent model assignments
-    "default_model": {"secret": False, "default": "claude-sonnet-4-6"},
-    "coder_model": {"secret": False, "default": "claude-sonnet-4-6"},
-    "tester_model": {"secret": False, "default": "claude-haiku-4-5-20251001"},
+    "default_model": {"secret": False, "default": "claude-sonnet-5-5"},
+    "coder_model": {"secret": False, "default": "claude-sonnet-5-5"},
+    "tester_model": {"secret": False, "default": "claude-haiku-4-5"},
     "reviewer_model": {"secret": False, "default": "claude-haiku-4-5"},
-    "estimator_model": {"secret": False, "default": "claude-haiku-4-5-20251001"},
-    "documentor_model": {"secret": False, "default": "claude-sonnet-4-6"},
+    "estimator_model": {"secret": False, "default": "claude-haiku-4-5"},
+    "documentor_model": {"secret": False, "default": "claude-sonnet-5-5"},
     # History tab fold size (issue #807) — number of most-recent sprints shown
     # expanded; older sprints collapse into aggregate folds of this same size.
     "history_fold_size": {"secret": False, "default": 10},
@@ -35,6 +35,11 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     "default_branch_uat": {"secret": False, "default": "develop"},
     "default_branch_prd": {"secret": False, "default": "master"},
     "bulk_create_concurrency": {"secret": False, "default": 3},
+    # Max concurrent ICA claude sessions (issue #2486); enforced 1-5 on PUT.
+    "ica_max_concurrency": {"secret": False, "default": 2, "min": 1, "max": 5},
+    # Minutes of silence (no output/heartbeat) before a running step is ended
+    # as stalled (issue #2702).
+    "stall_minutes": {"secret": False, "default": 30},
     "log_level": {"secret": False, "default": "INFO"},
     # Concurrent pipeline mode (issue #737) — on by default (1 coder + 1 tester
     # concurrent); projects can still opt out to serial dispatch.
@@ -70,6 +75,9 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     # Token cost price map: {"model-name": {"in": price_per_1m, "out": price_per_1m}}
     # Null default means "not configured" — Cost tab hides $ column when absent.
     "price_map": {"secret": False, "default": None},
+    # Usage budgets: {"subscription": {"window": "5h", "tokens": N}, "ica": {"window": "today", "tokens": N}}
+    # Null default = no budget; usage pct is then null (never a made-up limit).
+    "usage_budgets": {"secret": False, "default": None},
     # XL split suggestions (issue #1424) — surfaced in Run Sprint preflight modal
     # Tickets at or above this minute threshold (or sized XL) trigger a "Consider splitting" nudge.
     "xl_minute_threshold": {"secret": False, "default": 90},
@@ -78,10 +86,6 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     # Definition-of-Ready mode (issue #1486): off skips the check, warn surfaces gaps,
     # block enforces them. Returned in preflight metadata as dor_mode.
     "definition_of_ready_mode": {"secret": False, "default": "warn"},
-    # Global LLM provider toggle (issue #1667): "anthropic" or "ica".
-    # Changing this via POST /api/settings/provider instructs the claude-proxy
-    # to activate the matching profile; PUT /api/settings rejects this field.
-    "llmProvider": {"secret": False, "default": "anthropic"},
     # Secrets (presence-only; values never returned)
     "github_token": {"secret": True, "default": None},
     "database_url": {"secret": True, "default": None, "env_var": "DATABASE_URL"},

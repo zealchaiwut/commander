@@ -63,15 +63,15 @@ class TestTabLabel:
     def test_top_nav_label_is_sprint(self, html):
         # The top-nav button still uses id stab-sprint-mgmt (internal id unchanged
         # so deep-links keep resolving) but its visible label must read "Sprint".
-        m = re.search(r'<button[^>]*id="stab-sprint-mgmt".*?</button>', html, re.S)
+        m = re.search(r'<button[^>]*id="stab-plan".*?</button>', html, re.S)
         assert m, "stab-sprint-mgmt nav button must exist"
         btn = m.group(0)
         # Visible text is whatever follows the icon tag.
         label = re.sub(r"<[^>]+>", "", btn).strip()
-        assert label == "Sprint", f'Tab label must read exactly "Sprint", got {label!r}'
+        assert label == "Plan", f'Tab label must read exactly "Plan", got {label!r}'
 
     def test_no_sprint_mgmt_label_in_nav(self, html):
-        m = re.search(r'<button[^>]*id="stab-sprint-mgmt".*?</button>', html, re.S)
+        m = re.search(r'<button[^>]*id="stab-plan".*?</button>', html, re.S)
         assert "Sprint Mgmt" not in m.group(0), \
             'Top-nav label must not read "Sprint Mgmt" anymore'
 
@@ -252,10 +252,10 @@ class TestActionsRelocated:
         assert 'id="smgmt-new-sprint-btn"' in nav, \
             "New Sprint button must live in the sub-nav"
 
-    def test_cleanup_empty_in_subnav(self, html):
+    def test_cleanup_empty_removed_from_subnav(self, html):
         nav = _subnav(html)
-        assert 'id="smgmt-cleanup-empty-btn"' in nav, \
-            "Clean up empty button must live in the sub-nav"
+        assert 'id="smgmt-cleanup-empty-btn"' not in nav, \
+            "Clean up empty button was removed (#2859)"
 
     def test_actions_in_right_slot(self, html):
         nav = _subnav(html)
@@ -266,8 +266,7 @@ class TestActionsRelocated:
         nav = _subnav(html)
         assert "smgmtOpenNewSprint()" in nav, \
             "New Sprint button must keep its smgmtOpenNewSprint() handler"
-        assert "_smgmtCleanupEmpty()" in nav, \
-            "Clean up empty button must keep its _smgmtCleanupEmpty() handler"
+        assert "_smgmtCleanupEmpty()" not in nav
 
 
 # ---------------------------------------------------------------------------

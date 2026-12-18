@@ -1,0 +1,23 @@
+{
+  "mock": "docs/design/commander-ui-revamp/Plan.html",
+  "canvas": "https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-Plan",
+  "selectors": [
+    "[data-ref=\"project.header\"]",
+    "[data-ref=\"project.header.title\"]",
+    "[data-ref=\"project.header.repo\"]",
+    "[data-ref=\"project.header.live\"]",
+    "[data-ref=\"project.header.new-ticket\"]",
+    "[data-ref=\"project.header.menu-trigger\"]",
+    "[data-ref=\"project.header.menu\"]",
+    "[data-ref=\"project.tab.plan\"]",
+    "[data-ref=\"project.tab.run\"]",
+    "[data-ref=\"project.tab.history\"]",
+    "[data-ref=\"project.tab.history.failed-badge\"]",
+    "[data-ref=\"project.tab.more\"]",
+    "[data-ref=\"project.tab.more.menu\"]",
+    "[data-ref=\"project.tab.more.issues\"]",
+    "[data-ref=\"project.tab.more.brain\"]",
+    "[data-ref=\"project.tab.more.deploy\"]",
+    "[data-ref=\"project.tab.more.settings\"]"
+  ]
+}

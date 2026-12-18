@@ -32,18 +32,31 @@ function tab(rawPath) {
 
 // ── AC1 / AC2 / AC3: failures and brain must map to themselves ───────────────
 
-test('failures → "failures"', () => {
+test('failures → History view with failed filter (#2493)', () => {
   const result = _parseUrlImpl('/project/commander/failures', '');
-  assert.equal(result.tab, 'failures',
-    'failures must map to "failures", not fall through to sprint-mgmt');
+  assert.equal(result.tab, 'sprint-mgmt');
+  assert.equal(result.view, 'history');
+  assert.equal(result.filter, 'failed');
   assert.equal(result.slug, 'commander');
 });
 
-test('brain → "brain"', () => {
+test('brain (tab removed in #2859) falls back to sprint-mgmt', () => {
   const result = _parseUrlImpl('/project/commander/brain', '');
-  assert.equal(result.tab, 'brain',
-    'brain must map to "brain", not fall through to sprint-mgmt');
+  assert.equal(result.tab, 'sprint-mgmt',
+    'the Brain tab is gone, so the old URL must land on the sprint pane');
   assert.equal(result.slug, 'commander');
+});
+
+// Deploy-tab-extension milestone: same class of bug as failures/brain above —
+// the server's _VALID_PROJECT_TABS allowlist (pages.py) was updated to accept
+// "deploy" so the homepage's deploy-status pill can deep-link into it, but
+// this separate client-side ternary chain was initially missed, so the page
+// loaded correctly yet silently activated the Sprint pane instead.
+test('deploy → "deploy"', () => {
+  const result = _parseUrlImpl('/project/crux/deploy', '');
+  assert.equal(result.tab, 'deploy',
+    'deploy must map to "deploy", not fall through to sprint-mgmt');
+  assert.equal(result.slug, 'crux');
 });
 
 // ── Pre-existing valid tabs still map correctly ───────────────────────────────
@@ -117,18 +130,18 @@ test('non-project path → slug=null, tab=sprint-mgmt', () => {
 // ── Query-string parsing (view / filter) ─────────────────────────────────────
 
 test('view param is parsed and lowercased', () => {
-  const result = _parseUrlImpl('/project/commander/failures', '?view=Board');
+  const result = _parseUrlImpl('/project/commander/sprint-mgmt', '?view=Board');
   assert.equal(result.view, 'board');
-  assert.equal(result.tab, 'failures');
+  assert.equal(result.tab, 'sprint-mgmt');
 });
 
 test('filter param is parsed and lowercased', () => {
-  const result = _parseUrlImpl('/project/commander/failures', '?filter=Errors');
+  const result = _parseUrlImpl('/project/commander/sprint-mgmt', '?filter=Errors');
   assert.equal(result.filter, 'errors');
 });
 
 test('absent view/filter → null', () => {
-  const result = _parseUrlImpl('/project/commander/failures', '');
+  const result = _parseUrlImpl('/project/commander/sprint-mgmt', '');
   assert.equal(result.view, null);
   assert.equal(result.filter, null);
 });

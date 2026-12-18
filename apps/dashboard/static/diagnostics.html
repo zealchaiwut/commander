@@ -4,13 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>System diagnostics — Commander</title>
-  <script>
-    try {
-      document.documentElement.setAttribute(
-        'data-theme', localStorage.getItem('theme') || 'dark');
-    } catch (_) { document.documentElement.setAttribute('data-theme', 'dark'); }
-  </script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.30.0/dist/tabler-icons.min.css">
+  <script src="/static/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
   <style>
     /* ── local tokens ── */
@@ -197,6 +192,7 @@
     }
     .unreachable-banner .ti { font-size: 14px; color: var(--amber); flex-shrink: 0; }
     .unreachable-banner.hidden { display: none; }
+    #backup-warnings.hidden { display: none; }
 
     /* ── status strip (matches home.html status-bar pattern) ── */
     .status-strip {
@@ -235,7 +231,7 @@
     .status-label.down     { color: var(--red); }
     .status-label.unknown  { color: var(--text-muted); }
     .status-ts {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-sub);
       font-family: var(--mono);
       margin-left: auto;
@@ -251,15 +247,16 @@
       display: flex;
       align-items: center;
       gap: 7px;
-      font-size: 13px;
+      font-size: 15px;
       font-weight: 600;
+      letter-spacing: -0.01em;
       color: var(--text);
       margin-bottom: 8px;
     }
-    .sec-hdr .ti { color: var(--text-muted); font-size: 15px; }
+    .sec-hdr .ti { color: var(--text-muted); font-size: 16px; }
     .sec-hdr .count {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-sub);
       font-weight: 400;
       margin-left: 2px;
@@ -315,7 +312,7 @@
     }
     .check-badge {
       font-family: var(--mono);
-      font-size: 9px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.03em;
       padding: 1px 6px;
@@ -456,7 +453,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 11px;
+      font-size: 12px;
       flex-shrink: 0;
       margin-top: 1px;
     }
@@ -548,7 +545,7 @@
       align-items: center;
       gap: 5px;
       padding: 4px 10px;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
@@ -568,7 +565,7 @@
       background: var(--surface-2);
       border-top: 1px solid var(--border);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12px;
       line-height: 1.7;
       white-space: pre-wrap;
       word-break: break-all;
@@ -581,6 +578,7 @@
     @media (prefers-reduced-motion: reduce) {
       .status-dot.down,
       #header-health-icon.health-down,
+      .btn-refresh.spinning .ti,
       .skel { animation: none; }
       .debug-toggle-chevron,
       .btn-refresh,
@@ -604,23 +602,6 @@
 <body>
 
 <!-- ── top nav (matches home.html pattern) ── -->
-<nav class="top-nav" aria-label="Commander">
-  <a class="top-nav-brand" href="/" aria-label="Commander home">
-    <span class="brand-mark" aria-hidden="true"><i class="ti ti-bolt"></i></span>
-    <span class="brand-word">Commander</span>
-  </a>
-  <span class="top-nav-sep" aria-hidden="true"></span>
-  <span class="top-nav-page">System diagnostics</span>
-  <div class="top-nav-actions">
-    <a href="/" class="nav-icon-btn" aria-label="Home"><i class="ti ti-home"></i></a>
-    <button class="nav-icon-btn" aria-current="page" aria-label="Diagnostics" title="Diagnostics">
-      <i class="ti ti-heartbeat" id="header-health-icon" style="transition: color 0.3s;"></i>
-    </button>
-    <button class="nav-icon-btn" id="theme-btn" onclick="toggleTheme()" aria-label="Toggle theme" title="Toggle theme">
-      <i class="ti ti-moon" id="theme-icon"></i>
-    </button>
-  </div>
-</nav>
 
 <!-- ── page content ── -->
 <main class="page-body">
@@ -668,6 +649,10 @@
       <div class="skel-row"><div class="skel skel-ic"></div><div class="skel-body"><div class="skel skel-title"></div><div class="skel skel-line"></div></div></div>
     </div>
   </section>
+
+  <!-- local DB backup warnings (issue #2401) -->
+  <section id="backup-warnings" class="hidden" role="alert" aria-label="Backup warnings"
+           style="margin:12px 0;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:13px"></section>
 
   <!-- host doctor -->
   <section class="doctor-section" id="doctor-section" aria-labelledby="doctor-heading">
@@ -719,6 +704,7 @@
 
 </main>
 
+<script src="/static/diagnostics-banner.js"></script>
 <script src="/static/visibility.js"></script>
 <script>
   'use strict';
@@ -732,9 +718,7 @@
 
   // ── theme ──────────────────────────────────────────────────────────────────
   (function initTheme() {
-    const saved = localStorage.getItem('theme');
-    const isDark = (saved || 'dark') === 'dark';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
     const icon = document.getElementById('theme-icon');
     if (icon) icon.className = isDark ? 'ti ti-sun' : 'ti ti-moon';
   })();
@@ -852,14 +836,16 @@
 
       case 'stuck_sprints': {
         const stuck = checkData.stuck || [];
-        lines.push(stuck.length === 0
+        lines.push(status === 'unknown'
+          ? 'Not checked yet — use Run checks'
+          : stuck.length === 0
           ? 'No stuck sprints detected'
           : stuck.length + ' sprint(s) appear stuck');
         break;
       }
     }
 
-    if (lines.length === 0) lines.push('Status: ' + status);
+    if (lines.length === 0) lines.push(status === 'unknown' ? 'Not checked yet — use Run checks' : 'Status: ' + status);
     return lines;
   }
 
@@ -991,7 +977,7 @@
         label.textContent = 'System down — immediate attention needed';
         break;
       default:
-        label.textContent = 'Status unknown';
+        label.textContent = 'Checking — some checks have not run yet. Use Run checks.';
     }
   }
 
@@ -1045,6 +1031,27 @@
     }
   }
 
+  // ── backup warnings (issue #2401) ─────────────────────────────────────────
+  async function fetchBackupWarnings() {
+    const el = document.getElementById('backup-warnings');
+    if (!el) return;
+    try {
+      const resp = await fetch('/api/backup/local-status');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const warnings = data.warnings || [];
+      el.replaceChildren();
+      warnings.forEach(function (w) {
+        const d = document.createElement('div');
+        d.textContent = 'Warning: ' + w;
+        el.appendChild(d);
+      });
+      el.classList.toggle('hidden', warnings.length === 0);
+    } catch (err) {
+      console.warn('Backup status fetch failed:', err);
+    }
+  }
+
   // ── fetch health ──────────────────────────────────────────────────────────
   async function fetchHealth() {
     const ub = document.getElementById('unreachable-banner');
@@ -1056,7 +1063,7 @@
       _lastPolledAt   = new Date();
 
       ub.classList.add('hidden');
-      renderStatus(data.status);
+      renderStatus(deriveBanner(data.checks || {}, CHECK_ORDER).status);
       renderCards(data);
       updateDebugSection(data);
       updateTimestamp();
@@ -1066,7 +1073,7 @@
       ub.classList.remove('hidden');
 
       if (_lastHealthData) {
-        renderStatus(_lastHealthData.status);
+        renderStatus(deriveBanner(_lastHealthData.checks || {}, CHECK_ORDER).status);
         renderCards(_lastHealthData);
       } else {
         renderStatus('unknown');
@@ -1215,10 +1222,13 @@
   // ── init ──────────────────────────────────────────────────────────────────
   document.addEventListener('DOMContentLoaded', () => {
     fetchHealth();
+    fetchBackupWarnings();
     startAutoRefresh();
     startTimestampTicker();
   });
 </script>
 
+<script src="/static/shell-sidebar.js" defer></script>
+<script src="/static/mobile-shell.js" defer></script>
 </body>
 </html>

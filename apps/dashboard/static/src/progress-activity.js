@@ -367,7 +367,7 @@ export const PA_CSS = `
 }
 .pa-est-rem {
   color: var(--text-sub);
-  font-size: 11px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
@@ -392,7 +392,7 @@ export const PA_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .pa-step--pending  .pa-step-icon { color: var(--text-sub); }
@@ -412,7 +412,7 @@ export const PA_CSS = `
   color: var(--text);
 }
 .pa-step-note {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-sub);
 }
 
@@ -503,7 +503,7 @@ export const PA_CSS = `
   gap: 8px;
   padding: 8px 16px;
   font-family: 'SF Mono', ui-monospace, 'Cascadia Code', monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
@@ -525,7 +525,7 @@ export const PA_CSS = `
   background: none;
   border: none;
   padding: 0 2px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-sub);
   cursor: pointer;
   font-family: inherit;
@@ -534,7 +534,7 @@ export const PA_CSS = `
   max-height: 200px;
   overflow-y: auto;
   font-family: 'SF Mono', ui-monospace, 'Cascadia Code', monospace;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.7;
   padding: 0 16px 8px;
 }

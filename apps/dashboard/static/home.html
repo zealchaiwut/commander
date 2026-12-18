@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Projects — Commander</title>
     <script>
       try {
@@ -30,10 +30,11 @@
     </script>
     <link
       rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.30.0/dist/tabler-icons.min.css"
+      href="/static/vendor/tabler/tabler-icons.min.css"
     />
     <link rel="stylesheet" href="/static/css/tokens.css" />
     <style>
+
       /* ── local token ── */
       :root {
         --icon-on-color: #fff;
@@ -344,7 +345,7 @@
       /* status pill */
       .pbstatus {
         font-family: var(--mono);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         padding: 2px 8px;
         border-radius: var(--radius-full);
@@ -388,7 +389,7 @@
         align-items: center;
         gap: 10px;
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
       }
       .pb-counts .cnt-item {
@@ -396,6 +397,36 @@
         align-items: center;
         gap: 3px;
       }
+      /* deploy-status pill (compact — full controls live in the Deploy tab) */
+      .pb-deploy-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .pbd-dot {
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        padding: 2px 6px;
+        border-radius: var(--radius-full);
+        text-decoration: none;
+        line-height: 1.4;
+      }
+      .pbd-dot--ok {
+        background: var(--green-bg);
+        color: var(--green);
+      }
+      .pbd-dot--behind {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+      .pbd-dot--unknown {
+        background: var(--surface-2);
+        color: var(--text-muted);
+      }
+
       .pb-counts .cnt-item.hi {
         color: var(--amber);
       }
@@ -448,7 +479,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         color: var(--text-sub);
         text-transform: uppercase;
@@ -522,7 +553,7 @@
       /* outcome badges */
       .outcome-badge {
         font-family: var(--mono);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         padding: 2px 7px;
         border-radius: var(--radius-full);
@@ -547,7 +578,7 @@
       /* action links */
       .planner-link {
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--text-muted);
         border: 1px solid var(--border);
@@ -644,7 +675,7 @@
 
       /* ── live-refresh indicator (issue #2023) ── */
       .dr-live-ts {
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-muted);
         font-family: var(--mono);
         white-space: nowrap;
@@ -727,7 +758,7 @@
       .pb-meta {
         margin-left: auto;
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
         display: flex;
         align-items: center;
@@ -778,32 +809,13 @@
           gap: 6px;
         }
         .hstat-item {
-          font-size: 11px;
+          font-size: 12px;
           padding: 3px 9px;
         }
       }
     </style>
   </head>
   <body>
-    <nav class="top-nav" aria-label="Commander">
-      <span class="top-nav-brand">Commander</span>
-      <span class="top-nav-sep" aria-hidden="true" role="presentation"></span>
-      <span class="top-nav-page">Projects</span>
-      <div class="top-nav-date-nav">
-        <a href="/report" class="nav-btn" title="Dev Report">Report</a>
-        <a href="/diagnostics" class="nav-btn" title="System diagnostics">Diagnostics</a>
-        <button class="nav-btn" id="refresh-btn" onclick="loadReport()">
-          Refresh
-        </button>
-        <span
-          id="dr-live-ts"
-          class="dr-live-ts"
-          aria-live="polite"
-          role="status"
-          title="Last refreshed"
-        ></span>
-      </div>
-    </nav>
 
     <div class="page-body">
       <div id="home">
@@ -813,6 +825,8 @@
       </div>
     </div>
 
+    <script src="/static/shell-sidebar.js" defer></script>
+    <script src="/static/mobile-shell.js" defer></script>
     <script src="/static/visibility.js"></script>
     <script src="/static/add-project-modal.js"></script>
     <script>
@@ -943,6 +957,7 @@
         _dismissFetchError(root);
         _projBySlug = _buildProjBySlug(data.projects);
         root.innerHTML = _renderReport(data);
+        _loadDeployPills();
         return data.generated_at || null;
       }
 
@@ -981,11 +996,11 @@
         if (running)
           parts.push(`<span class="hstat-item run"><span class="hstat-d"></span>${running} running</span>`);
         if (awaitingUat)
-          parts.push(`<span class="hstat-item uat"><i class="ti ti-clock-pause" style="font-size:11px"></i>${awaitingUat} awaiting sign-off</span>`);
+          parts.push(`<span class="hstat-item uat"><i class="ti ti-clock-pause" style="font-size:12px"></i>${awaitingUat} awaiting sign-off</span>`);
         if (backlog)
-          parts.push(`<span class="hstat-item"><i class="ti ti-inbox" style="font-size:11px"></i>${backlog} backlog</span>`);
+          parts.push(`<span class="hstat-item"><i class="ti ti-inbox" style="font-size:12px"></i>${backlog} backlog</span>`);
         if (planned)
-          parts.push(`<span class="hstat-item"><i class="ti ti-calendar-time" style="font-size:11px"></i>${planned} planned</span>`);
+          parts.push(`<span class="hstat-item"><i class="ti ti-calendar-time" style="font-size:12px"></i>${planned} planned</span>`);
         return `<div class="home-stats-strip">${parts.join("")}</div>`;
       }
 
@@ -1022,8 +1037,54 @@
         ${statusPill}
         ${countsHtml}
         ${metaHtml}
+        <span class="pb-deploy-pill" id="pb-deploy-${esc(slug)}"></span>
       </div>
     </div>`;
+      }
+
+      // ── deploy-status pill (compact — full controls stay in the Deploy tab) ────
+      // Progressive enhancement: fetched separately from /api/home so a slow or
+      // failed deploy-overview call never blocks the initial project list from
+      // rendering. One dot per configured local env; render hosts are skipped
+      // here (no meaningful "up/down" from this dashboard for those).
+      async function _loadDeployPills() {
+        let data;
+        try {
+          const resp = await fetch("/api/deploy/overview");
+          if (!resp.ok) return;
+          data = await resp.json();
+        } catch (_) {
+          return;
+        }
+        const bySlug = {};
+        (data.environments || []).forEach((e) => {
+          if (e.host !== "local") return;
+          (bySlug[e.project] = bySlug[e.project] || []).push(e);
+        });
+        Object.keys(bySlug).forEach((slug) => {
+          const el = document.getElementById("pb-deploy-" + slug);
+          if (!el) return;
+          const envs = bySlug[slug];
+          el.innerHTML = envs
+            .map((e) => {
+              const cls =
+                e.commits_behind == null
+                  ? "pbd-dot--unknown"
+                  : e.commits_behind > 0
+                    ? "pbd-dot--behind"
+                    : "pbd-dot--ok";
+              const title =
+                e.env +
+                ": " +
+                (e.commits_behind == null
+                  ? "status unknown"
+                  : e.commits_behind === 0
+                    ? "up to date"
+                    : e.commits_behind + " commit" + (e.commits_behind === 1 ? "" : "s") + " behind");
+              return `<a class="pbd-dot ${cls}" href="/project/${encodeURIComponent(slug)}/deploy" title="${esc(title)}">${esc(e.env)}</a>`;
+            })
+            .join("");
+        });
       }
 
       function _statusPill(p) {
@@ -1036,7 +1097,7 @@
           return `<span class="pbstatus run"><span class="d"></span> ${esc(lbl)}</span>`;
         }
         if (s === "uat-pending")
-          return '<span class="pbstatus uat"><i class="ti ti-clock-pause" style="font-size:9px"></i> sign-off</span>';
+          return '<span class="pbstatus uat"><i class="ti ti-clock-pause" style="font-size:12px"></i> sign-off</span>';
         return '<span class="pbstatus idle">idle</span>';
       }
 
@@ -1046,21 +1107,21 @@
         if (!uat && !backlog) return "";
         const parts = [];
         if (uat)
-          parts.push(`<span class="cnt-item hi"><i class="ti ti-clock-pause" style="font-size:10px"></i>${uat} UAT</span>`);
+          parts.push(`<span class="cnt-item hi"><i class="ti ti-clock-pause" style="font-size:12px"></i>${uat} UAT</span>`);
         if (backlog)
-          parts.push(`<span class="cnt-item"><i class="ti ti-inbox" style="font-size:10px"></i>${backlog} backlog</span>`);
+          parts.push(`<span class="cnt-item"><i class="ti ti-inbox" style="font-size:12px"></i>${backlog} backlog</span>`);
         return `<div class="pb-counts">${parts.join("")}</div>`;
       }
 
       function _projectMetaHtml(p) {
         const parts = [];
         if (p.last_sprint && p.last_sprint.sprint_num != null) {
-          parts.push(`<span><i class="ti ti-history" style="font-size:10px"></i>${esc("S" + p.last_sprint.sprint_num)}</span>`);
+          parts.push(`<span><i class="ti ti-history" style="font-size:12px"></i>${esc("S" + p.last_sprint.sprint_num)}</span>`);
         }
         if (p.last_activity_at) {
           try {
             const rel = _relativeDate(new Date(p.last_activity_at));
-            if (rel) parts.push(`<span><i class="ti ti-clock" style="font-size:10px"></i>${esc(rel)}</span>`);
+            if (rel) parts.push(`<span><i class="ti ti-clock" style="font-size:12px"></i>${esc(rel)}</span>`);
           } catch (_) {}
         }
         if (!parts.length) return "";

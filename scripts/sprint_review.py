@@ -143,27 +143,29 @@ def _spawn_preflight_agent(issues_json: str, repo: str, sprint_label: str) -> di
         issues_json=issues_json,
     )
 
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    _model = "claude-haiku-4-5"
     try:
-        from services.sprint_manager.model_routing import apply_provider_env
-        _model = apply_provider_env(env, _model, repo=repo, role="preflight")
-    except ImportError:
-        pass  # standalone invocation without repo root on sys.path — direct Anthropic
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    except ImportError:  # standalone invocation without repo root on sys.path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    env = agent_env()
+    _model = agent_model("claude-haiku-4-5")
 
     try:
-        proc = subprocess.run(
-            [
-                "claude",
-                "--model", _model,
-                "--dangerously-skip-permissions",
-                "-p", prompt,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=PREFLIGHT_TIMEOUT_SEC,
-            env=env,
-        )
+        from services.sprint_manager import llm_slots
+        with llm_slots.gate("sprint_review"):
+            proc = subprocess.run(
+                [
+                    claude_bin(),
+                    "--model", _model,
+                    "--dangerously-skip-permissions",
+                    "-p", prompt,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=PREFLIGHT_TIMEOUT_SEC,
+                env=env,
+            )
         stdout = proc.stdout.strip()
     except subprocess.TimeoutExpired:
         sys.stderr.write(str(f"\n  WARNING: preflight agent timed out after {PREFLIGHT_TIMEOUT_SEC}s "
@@ -582,7 +584,7 @@ def run_preflight(
     If the claude CLI is not found, prints a warning and returns all issues
     approved with status="ok", notes="review skipped (claude CLI not found)".
     """
-    if not shutil.which("claude"):
+    if not shutil.which(__import__("services.sprint_manager.agent_cli", fromlist=["claude_bin"]).claude_bin()):
         sys.stdout.write(str("[preflight] claude CLI not found — skipping review, proceeding with all issues") + "\n")
         issues = _fetch_sprint_issues(sprint_label, repo_name)
         pseudo = [

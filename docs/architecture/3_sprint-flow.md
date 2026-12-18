@@ -14,8 +14,8 @@ BA writes ticket → Coder implements → Tester verifies → UAT sign-off (huma
 |-------|---------------|---------|
 | **Backlog** | Human or BA | GitHub issue with acceptance criteria + UAT steps |
 | **Sprint queue** | Dashboard / human | Issue gets `sprint-N` + `backlog` labels |
-| **In progress** | Coder (Claude Code) | Feature branch, push. In managed runs the **orchestrator** applies `in-progress` at dispatch and `SIT` after the coder finishes — the agent does not move labels |
-| **SIT** | Tester (Claude Code) | Pytest per AC. In managed runs the **orchestrator** runs gates, merges via `finish_feature.py`, and applies `UAT` itself; the tester does not merge. (Manual `/tester` sessions do merge + label) |
+| **In progress** | Coder (Claude Code) | Feature branch, push. Under API dispatch the coder labels the ticket `SIT` when it pushes |
+| **SIT** | Tester (Claude Code) | Pytest per AC. The tester merges via `finish_feature.py`, which applies `UAT` itself (manual `/tester` and API dispatch alike); no gates run beyond the baseline-delta check |
 | **UAT** | Human | Merge Sprint sign-off from dashboard; issues closed **en masse** at Merge Sprint / bulk-complete, not per ticket |
 | **Done** | Human | `develop` → `master` merge (manual) |
 
@@ -35,11 +35,11 @@ settlement paths, and deviations):
 | `running` | `sprint_manager.py` process alive (server writes it at dispatch, manager re-writes after PID lock) |
 | `ready_to_merge` | Clean exit (`end_reason=natural`), or reconcile promotion |
 | `needs_rework` | Ticket failure, crash, user stop, kill, or reconcile demotion |
-| `partial_finished` | Derived at read time: child sprint exists but not yet `completed` — never stored |
+| `partial_finished` | Legacy derived state — child sprints no longer exist |
 | `completed` | Merge Sprint / bulk-complete / complete-step / reconcile-B2 (superseded ancestor) |
 | `deleted` | Removed via dashboard; row deleted, snapshot kept in `sprint_history` |
 
-**Re-run:** always creates a **child sprint** (e.g. `sprint-68.1`); same-label re-dispatch is blocked at the HTTP layer (`_reject_terminal_label_redispatch`). Confirmation modal (`rr-modal` in UI) lists tickets before create. `auto_run=false` queues the child as plan.json only (no DB row) until dispatched.
+**Re-run:** child sprint labels (`sprint-N.1`) are banned (#2311) and their handling was removed. `POST /api/sprints/{label}/rerun` resets failed tickets; dispatch is a separate call.
 
 **Pipeline mode** (opt-in): coder works ahead of the tester with up to `max_coder_slots` concurrent coders (worktree pool, issues #1411/#1412); level barrier between DAG levels.
 
@@ -56,7 +56,7 @@ Enforced by `services/sprint_manager/state_machine.py` — **only** `transition(
 | `NEEDS_REWORK` | `needs-rework` |
 | `BLOCKED` | `blocked` |
 
-During an active run, only status labels may change — sprint labels and all others are frozen (`RUN_MUTABLE_LABELS`). The orchestrator sets `COMMANDER_SPRINT_RUNNING` to the *sprint label* in subprocess envs (and `"1"` in its own process). **Fixed (#1689):** `state_machine.run_lock_active()` and `github_client._refuse_if_sprint_running` now treat any non-empty value as locked, matching `update_ticket.py` — all three guard layers agree.
+During an active run, only status labels may change — sprint labels and all others are frozen (`RUN_MUTABLE_LABELS`). The lock is keyed on `COMMANDER_SPRINT_RUNNING`, which nothing in-tree sets any more (the orchestrator that set it was deleted), so it is an opt-in guard. **Fixed (#1689):** `state_machine.run_lock_active()` and `github_client._refuse_if_sprint_running` now treat any non-empty value as locked, matching `update_ticket.py` — all three guard layers agree.
 
 `transition()` enforces **no transition graph** — any state may jump to any non-pseudo state; correctness rests on call-site discipline (unlike the sprint-level edge table). Pseudo-states `BACKLOG` (no label) and `DONE` exist in the enum without labels.
 

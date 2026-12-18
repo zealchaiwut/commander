@@ -69,8 +69,9 @@ in `apps/dashboard/project_resolver.resolve_project_path`, never per-endpoint.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/health` | Health check |
-| `GET` | `/api/status` | Domain-grouped local-only status snapshot, zero GitHub calls |
+| `GET` | `/api/health` | Health check; includes `auth` (`ok`/`open`/`misconfigured`, #2953) and `backup.offbox` (#2948) |
+| `GET` | `/api/baseline/status` | Active test-baseline file, date and counts for `?project=owner/repo` (#2952) |
+| `GET` | `/api/status` | Domain-grouped local-only status snapshot, zero GitHub calls; served from the 5s background snapshot (`snapshot_cache.py`, #2923) |
 | `GET` | `/api/status/sprints` | Just the sprints slice of `/api/status` |
 | `GET` | `/api/status/health` | Just the health slice of `/api/status` |
 | `GET` | `/api/status/queue` | Just the queue slice of `/api/status` |
@@ -94,6 +95,18 @@ in `apps/dashboard/project_resolver.resolve_project_path`, never per-endpoint.
 
 Auth is enforced by middleware (see "Authentication" above), not a router with
 its own endpoints — there is no `/api/auth/*` surface to call.
+
+---
+
+## Notifications
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/notifications/settings` | Per-event-type phone notification toggles (`ticket_failed`, `run_finished`, `run_stalled`, `sprint_awaiting_signoff`); all default on (issue #2941) |
+| `PUT` | `/api/notifications/settings` | Update the toggles |
+| `POST` | `/api/notifications/push-subscription` | Register a Web Push subscription; `400` unless `secure_context` is `true`. ntfy delivery needs `COMMANDER_NTFY_URL`; unset is a no-op |
+
+`POST /api/sprints/{label}/dispatch` also accepts optional `mode` (`overnight` or `once`) and `signoff` (issue #2938). With `mode` set, a project that is already running gets `200 {status: "queued", queued_after, queue_id}` instead of a 409. Omitting `mode` keeps the previous behaviour.
 
 ---
 
@@ -121,7 +134,7 @@ Called by the Claude Code hooks in `hooks/`.
 | `POST` | `/api/projects` | Add a project by repo name |
 | `DELETE` | `/api/projects/{owner}/{repo_name}` | Remove a tracked project |
 | `GET` | `/api/projects/{project}/running-sprint` | The running sprint for one project, if any |
-| `POST` | `/api/projects/{owner}/{repo_name}/approve-batch` | Batch-approve all UAT tickets for a project |
+| `POST` | `/api/sprints/{label}/uat-signoff` | Per-sprint UAT sign-off (replaces removed repo-wide approve-batch, #2951) |
 | `POST` | `/api/projects/init` | Init a new project (clone repos, create sprint.yaml) |
 | `GET` | `/api/project-details` | Full project detail: tickets grouped by status, sprint label, assignee |
 | `POST` | `/api/projects/{owner}/{repo_name}/sprint-branch-merge` | Merge a sprint branch |
@@ -449,6 +462,7 @@ Read-only, so no bearer token is required even when `COMMANDER_API_TOKEN` is set
 | `GET` | `/api/sprints/{sprint_label}/timeline` | Structured per-issue segment data for the running-sprint pane (DB-sourced, no disk reads) |
 | `GET` | `/api/logs/runs` | Paginated sprint run history |
 | `POST` | `/api/logs/sync-github` | Sync GitHub events into the local mirror |
+| `POST` | `/api/mirror/resync` | Run one mirror sync now for a project (`?project=`); returns new `last_synced_at` and added/changed/removed counts. Rate limited to one run per project per 10s (429 + `Retry-After`); 404 for an unknown project (#2881) |
 
 ### `POST /api/sprints/run` body
 
@@ -465,8 +479,6 @@ Read-only, so no bearer token is required even when `COMMANDER_API_TOKEN` is set
 
 - `project`, `sprint_label` — required.
 - `migrate_from` — ticket numbers to migrate in from a prior sprint.
-- `llm_provider` — per-run override (`"anthropic"` or `"ica"`); omit to use
-  the global setting.
 - `callback_url` — accepted and validated as an `http`/`https` URL, but
   **no longer acted upon**. The sprint-terminal-state webhook was removed in
   Sprint 1022.3 (#2242, along with its SSRF screening and bearer-token auth);
@@ -699,7 +711,6 @@ An unknown `project=` raises `404`.
 | `GET` | `/runs/{sprint}/{issue}/{agent}/log/tail` | Last N KB of a run's log. Pass `sprint=null` for a manual session (issue #2247) |
 | `GET` | `/api/manual/live` | Active manual (non-sprint) agent sessions — `agent_runs` rows where `sprint_label IS NULL AND finished_at IS NULL`. Optional `project` query param scopes to one repo. Returns `{"sessions": [{"id", "issue_number", "agent", "project", "session_id", "started_at", "log_path"}, ...]}` (issue #2247) |
 | `GET` | `/api/logs/runs/{sprint_label}/ticket-stats` | Per-ticket stats for a sprint's runs |
-| `GET` | `/api/logs/runs/{sprint_label}/ica-cost` | ICA (claude-proxy) cost breakdown for a sprint's runs |
 | `GET` | `/logs/tail` | Tail arbitrary log output |
 | `GET` | `/api/logs/search` | Cross-run log search using ripgrep with DB-indexed pre-filtering |
 
@@ -740,8 +751,6 @@ An unknown `project=` raises `404`.
 | `GET` | `/api/fs/list` | Browse the local filesystem (for path pickers) |
 | `GET` | `/api/projects/notes` | Read project notes |
 | `POST` | `/api/projects/notes` | Write project notes |
-| `GET` | `/api/settings/provider` | Active LLM provider (`anthropic` or `ica`) |
-| `POST` | `/api/settings/provider` | Switch LLM provider (instructs claude-proxy) |
 | `GET` | `/api/settings/sync/status` | Settings-sync status vs. the shared source |
 | `POST` | `/api/settings/sync/diff` | Preview a settings-sync diff |
 | `POST` | `/api/settings/sync/commit` | Commit a settings-sync change |

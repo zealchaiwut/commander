@@ -38,6 +38,7 @@ import {
 } from "./shell/tabs.js";
 import { loadCommanderFeatures } from "./shell/features.js";
 import { parseUrl } from "./shell/url-parser.js";
+import { renderFirstView } from "./shell/router.js";
 import {
   buildProjectSwitcherOptions,
   navigateToProject,
@@ -75,6 +76,8 @@ import {
   _psCleanupPaneConfirm,
 } from "./settings/cleanup.js";
 import "./sprint-board/index.js";
+import { failureDrawerInit } from "./sprint-board/failure-drawer.js";
+failureDrawerInit();
 
 // Preserve the historical global API. project.html and run_browser.html call
 // these helpers on `window` (see static/AGENTS.md "What NOT to Touch"); the
@@ -102,6 +105,7 @@ root.switchTab = switchTab;
 root.toggleStabDropdown = toggleStabDropdown;
 root.closeAllStabDropdowns = closeAllStabDropdowns;
 root.parseUrl = parseUrl;
+root.renderFirstView = renderFirstView;
 root.buildProjectSwitcherOptions = buildProjectSwitcherOptions;
 root.navigateToProject = navigateToProject;
 root.loadCommanderFeatures = loadCommanderFeatures;
@@ -175,6 +179,40 @@ globalThis.fetchFailures = fetchFailures;
 globalThis.failuresInit = failuresInit;
 globalThis.failuresCategoryChange = failuresCategoryChange;
 
+// Project header + Plan/Run/History/More navigation (issue #2493)
+import * as projNav from "./shell/nav.js";
+for (const k of ["projNavTop", "syncTopTabs", "setLiveState", "applyFailedBadge", "refreshFailedBadge", "histFilterChange"]) {
+  root[k] = projNav[k];
+  globalThis[k] = projNav[k];
+}
+
+// Shell cache + health tracker (issue #2854)
+import * as shellCache from "./shell/shell-cache.js";
+import { setLiveState as _setLive } from "./shell/nav.js";
+globalThis.commanderShellCache = shellCache;
+globalThis.commanderHealth = shellCache.createHealthTracker((ok) => _setLive(ok));
+
+// Resync from GitHub (issue #2881)
+import * as resync from "./shell/resync.js";
+globalThis.commanderResync = resync;
+
+// Run view live header (issue #2500)
+import { getSharedStatusPoller } from "./shell/status-poller.js";
+globalThis.commanderStatus = getSharedStatusPoller();
+import { runHeaderUpdate, runHeaderInit } from "./run/run-header.js";
+globalThis.runHeaderUpdate = runHeaderUpdate;
+globalThis.runHeaderInit = runHeaderInit;
+runHeaderInit();
+import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
+globalThis.runTicketsUpdate = runTicketsUpdate;
+globalThis.runTicketsInit = runTicketsInit;
+runTicketsInit();
+import { runLogEventsUpdate, runLogEventsStop, runIdleUpdate, runLogEventsInit } from "./run/run-log-events.js";
+globalThis.runLogEventsUpdate = runLogEventsUpdate;
+globalThis.runLogEventsStop = runLogEventsStop;
+globalThis.runIdleUpdate = runIdleUpdate;
+runLogEventsInit();
+
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";
 root.fetchRunReasoning = fetchRunReasoning;
@@ -190,18 +228,46 @@ root.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 globalThis.startDevReportAutoRefresh = startDevReportAutoRefresh;
 globalThis.REPORT_REFRESH_INTERVAL_MS = REPORT_REFRESH_INTERVAL_MS;
 
-// Brain search tab (issue #2028)
+// Toast + env folder browser, extracted from project.html (issue #2412).
+// Inline onclick handlers in the markup resolve these on window.
+import { showToast } from "./toast/toast.js";
+import * as folderBrowser from "./settings/folder-browser.js";
+import * as issueRowActions from "./issues/row-actions.js";
+root.showToast = showToast;
+root.toggleRowMenu = issueRowActions.toggleRowMenu;
+root.closeIssueWithUndo = issueRowActions.closeIssueWithUndo;
+for (const k of [
+  "openBrowser",
+  "closeBrowser",
+  "chooseFolder",
+  "goUp",
+  "_envEnterFolder",
+  "_fetchBrowserList",
+]) {
+  root[k] = folderBrowser[k];
+}
+
+// Bulk-create SSE watchdog (issue #2412)
 import {
-  fetchBrainSearch,
-  fetchBrainPanels,
-  brainInit,
-  brainSearch,
-} from "./brain/brain.js";
-root.fetchBrainSearch = fetchBrainSearch;
-root.fetchBrainPanels = fetchBrainPanels;
-root.brainInit = brainInit;
-root.brainSearch = brainSearch;
-globalThis.fetchBrainSearch = fetchBrainSearch;
-globalThis.fetchBrainPanels = fetchBrainPanels;
-globalThis.brainInit = brainInit;
-globalThis.brainSearch = brainSearch;
+  createSseWatchdog,
+  wireBulkStreamWatchdog,
+  showSseTimeoutError,
+  BC_SSE_FIRST_FRAME_MS,
+  BC_SSE_IDLE_MS,
+} from "./bulk-create/sse-watchdog.js";
+root.createSseWatchdog = createSseWatchdog;
+root.wireBulkStreamWatchdog = wireBulkStreamWatchdog;
+root.showSseTimeoutError = showSseTimeoutError;
+root.BC_SSE_FIRST_FRAME_MS = BC_SSE_FIRST_FRAME_MS;
+root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
+
+// Bulk-create SSE connection (issue #2483)
+import { connectBulkSse } from "./bulk-create/sse-connect.js";
+root.connectBulkSse = connectBulkSse;
+
+import * as _overview from "./overview/needs-attention.js";
+globalThis.commanderOverview = _overview;
+import * as _overviewTable from "./overview/projects-table.js";
+globalThis.commanderOverviewTable = _overviewTable;
+import * as _overviewEnv from "./overview/environments.js";
+globalThis.commanderOverviewEnv = _overviewEnv;

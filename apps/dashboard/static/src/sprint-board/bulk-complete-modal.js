@@ -111,7 +111,7 @@ export async function smgmtBulkCompleteSprint(label) {
       listEl.innerHTML = groups
         .map(
           (g) =>
-            `<div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px">` +
+            `<div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px">` +
             `${escHtml(sprintLabelDisplay(g.label))} · ${g.tickets.length}</div>` +
             g.tickets.map(_ticketRow).join(""),
         )
@@ -141,7 +141,7 @@ export async function smgmtBulkCompleteSprint(label) {
       return (
         `<div class="fs-action-row"><i class="ti ${icon}" style="color:${color}"></i> ` +
         `${escHtml(sprintLabelDisplay(m.label))} → ${escHtml(target)} ` +
-        `<span style="color:var(--text-muted);font-size:11px">· ${note}</span></div>`
+        `<span style="color:var(--text-muted);font-size:12px">· ${note}</span></div>`
       );
     });
     const memberCount = members.length || (preview.member_labels || []).length;
@@ -170,7 +170,7 @@ async function _bcFetchPreview(owner, repoName, label) {
     const err = await res.json().catch(() => ({}));
     const detail = err.detail || `HTTP ${res.status}`;
     if (res.status === 409 && /merge conflict/i.test(detail)) {
-      throw new Error(`Merge conflict — bulk complete stopped: ${detail}`);
+      throw new Error(`Merge conflict, bulk complete stopped: ${detail}`);
     }
     throw new Error(detail);
   }
@@ -202,7 +202,7 @@ async function _bcMergeStep(owner, repoName, step) {
     const err = await res.json().catch(() => ({}));
     const detail = err.detail || `HTTP ${res.status}`;
     if (res.status === 409 && /merge conflict/i.test(detail)) {
-      throw new Error(`Merge conflict — bulk complete stopped: ${detail}`);
+      throw new Error(`Merge conflict, bulk complete stopped: ${detail}`);
     }
     throw new Error(detail);
   }
@@ -317,7 +317,7 @@ export async function _bcConfirm() {
     // Done closes + refreshes. No auto-dismiss on success.
     _smgmtBoardFinish({
       ok: true,
-      message: `✓ ${sprintLabelDisplay(label)} completed — ${order.length} sprint(s) settled.`,
+      message: `✓ ${sprintLabelDisplay(label)} completed. ${order.length} sprint(s) settled.`,
       onDone: _onDone,
     });
   } catch (e) {

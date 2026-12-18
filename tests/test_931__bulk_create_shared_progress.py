@@ -26,6 +26,9 @@ DASHBOARD_DIR = Path(__file__).parent.parent / "apps" / "dashboard"
 PROJECT_HTML = DASHBOARD_DIR / "static" / "project.html"
 
 
+SSE_CONNECT_JS = PROJECT_HTML.parent / "src" / "bulk-create" / "sse-connect.js"
+
+
 @pytest.fixture(scope="module")
 def project_html() -> str:
     return PROJECT_HTML.read_text()
@@ -397,15 +400,24 @@ class TestStopAfterCurrent:
 class TestBackgroundContinuation:
     def test_sse_not_closed_on_tab_switch(self, project_html):
         """Switching tabs does not close the SSE stream (job continues)."""
-        # The SSE is only closed on job_done or explicit disconnect
-        # Verify: _bcEventSource is not closed in switchTab or similar
+        # SSE logic moved to src/bulk-create/sse-connect.js (#2483).
         assert "_bcEventSource" in project_html, "_bcEventSource must exist"
-        # job_done event closes the SSE; tab switch should not
-        job_done_pos = project_html.find("job_done")
-        job_done_snippet = project_html[job_done_pos: job_done_pos + 400] if job_done_pos != -1 else ""
-        assert "es.close()" in job_done_snippet or "_bcEventSource" in job_done_snippet, (
+        js = SSE_CONNECT_JS.read_text()
+        # The only es.close() in the stream's event handlers is the job_done branch.
+        update_start = js.index('es.addEventListener("update"')
+        onerror_start = js.index("es.onerror")
+        update_body = js[update_start:onerror_start]
+        job_done_pos = update_body.index('"job_done"')
+        assert "es.close()" in update_body[job_done_pos:], (
             "SSE is closed only on job_done, not tab switch"
         )
+        assert "es.close()" not in update_body[:job_done_pos], (
+            "es.close() must not run before the job_done branch"
+        )
+        # Tab switching (switchTab) must not close the bulk stream.
+        sw = project_html.find("function switchTab(")
+        if sw != -1:
+            assert "_bcEventSource.close" not in project_html[sw: sw + 3000]
 
     def test_posting_job_continues_after_reconnect(self, client):
         """Job remains in running state after re-checking its status."""
@@ -444,12 +456,17 @@ class TestReconnectOnReopen:
 
     def test_snapshot_event_restores_posting_progress(self, project_html):
         """SSE 'snapshot' event triggers re-render which shows posting-progress if job is posting."""
-        sse_handler_pos = project_html.find("'snapshot'")
-        assert sse_handler_pos != -1, "snapshot SSE event handler must exist"
-        snippet = project_html[sse_handler_pos: sse_handler_pos + 300]
-        assert "_bcRenderStep2" in snippet or "_bcJobState" in snippet, (
-            "snapshot event must update _bcJobState and re-render"
+        # SSE handlers moved to src/bulk-create/sse-connect.js (#2483); the
+        # page wrapper maps setJobState/renderStep2 onto _bcJobState/_bcRenderStep2.
+        js = SSE_CONNECT_JS.read_text()
+        pos = js.find('addEventListener("snapshot"')
+        assert pos != -1, "snapshot SSE event handler must exist"
+        snippet = js[pos: pos + 300]
+        assert "setJobState" in snippet and "renderStep2" in snippet, (
+            "snapshot event must update job state and re-render"
         )
+        assert "renderStep2: () => _bcRenderStep2()" in project_html
+        assert "setJobState: (x) => { _bcJobState = x; }" in project_html
 
     def test_posting_status_renders_progress_component(self, project_html):
         """When _bcJobState.status is 'running' with posting in progress, progress component shows."""

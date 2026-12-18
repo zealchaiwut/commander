@@ -33,8 +33,7 @@ def client(tmp_path, monkeypatch) -> TestClient:
         "server.projects_module.load_projects", lambda: [fake_project]
     )
 
-    with TestClient(server.app, raise_server_exceptions=False) as c:
-        yield c
+    yield TestClient(server.app, raise_server_exceptions=False)
 
 
 class TestReasoningEndpoint:

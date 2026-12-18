@@ -91,6 +91,12 @@ def get_deploy_overview():
     except Exception:
         pass
 
+    registered: list[str] = []
+    try:
+        registered = [p["repo"].split("/")[-1] for p in projects_module.load_projects()]
+    except Exception:
+        pass
+
     environments: list[dict] = []
     for slug in slugs:
         try:
@@ -100,8 +106,16 @@ def get_deploy_overview():
         merged = srv._merged_deploy_config(slug, repo)
         srv._enrich_local_working_dirs(repo, merged)
         srv._enrich_deploy_readiness(merged)
+        srv._enrich_deploy_git_facts_cached(merged)
+        srv._enrich_deploy_prs_cached(repo, merged)
         for card in srv._deploy_overview_entries_for(slug, merged):
             cfg = merged.get(card["env"], {})
+            card["repo"] = repo
+            # Hide unconfigured environments (e.g. a prd with no folder/service).
+            if card["host"] == "local" and not (cfg.get("working_dir") or card.get("working_dir")):
+                continue
+            if card["host"] == "render" and not card.get("render_service_id"):
+                continue
             card["deploy_ready"] = cfg.get("deploy_ready", card["host"] == "render")
             card["deploy_errors"] = cfg.get("deploy_errors", [])
             card["restart_ready"] = cfg.get("restart_ready", card["host"] == "render")
@@ -111,13 +125,24 @@ def get_deploy_overview():
             card["stop_errors"] = cfg.get("stop_errors", [])
             card["start_errors"] = cfg.get("start_errors", [])
             if card["host"] == "local":
-                card["git_sha"] = srv._GIT_SHA
-                card["git_commit_msg"] = srv._GIT_COMMIT_MSG
+                # Per-environment facts (issue: Deploy-tab-extension milestone) —
+                # previously every card showed this dashboard process's own
+                # build sha (_GIT_SHA) regardless of project/env. Commander's
+                # own prd card keeps that as a reasonable proxy (this process
+                # IS commander prd), but every other card now shows its real
+                # checked-out commit.
+                card["git_sha"] = cfg.get("current_commit") or srv._GIT_SHA
+                card["git_commit_msg"] = cfg.get("current_commit_msg") or srv._GIT_COMMIT_MSG
+                card["commits_behind"] = cfg.get("commits_behind")
+                card["drift_age_s"] = cfg.get("drift_age_s")
+                card["drift_stale"] = cfg.get("drift_stale", True)
+                card["open_pr"] = cfg.get("open_pr")
                 card["server_started_at"] = srv._STARTED_AT
                 card["last_deployed_at"] = srv._deploy_times.get(f"{slug}/{card['env']}")
             environments.append(card)
 
-    return {"environments": environments}
+    # "registered": slugs in the project registry, so the Overview can hide strays (#2840).
+    return {"environments": environments, "registered": registered}
 
 
 # ── Sprint file archive maintenance route ─────────────────────────────────────
@@ -288,7 +313,8 @@ from routers import estimate_jobs as _ej  # noqa: E402
 @router.get("/api/estimator/health")
 def estimator_health():
     """Check whether the estimator agent (claude CLI) is available."""
-    available = shutil.which("claude") is not None
+    from services.sprint_manager.agent_cli import claude_bin  # noqa: PLC0415
+    available = shutil.which(claude_bin()) is not None
     return {"available": available}
 
 

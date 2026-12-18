@@ -34,7 +34,7 @@ export function _recClose() {
 function _recCheckRow(c) {
   const ok = !!c.ok;
   const icon = ok ? 'ti-circle-check' : 'ti-alert-triangle';
-  const color = ok ? 'var(--green,#1a7f37)' : 'var(--amber,#9a6700)';
+  const color = ok ? 'var(--green)' : 'var(--amber)';
   const name = ({
     summary_issue: 'Summary issue',
     sprint_pr: 'Sprint PR',
@@ -42,7 +42,7 @@ function _recCheckRow(c) {
   })[c.name] || c.name;
   return `<div style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;font-size:13px">
       <i class="ti ${icon}" style="color:${color};margin-top:2px"></i>
-      <span><b>${_recEsc(name)}</b> — ${_recEsc(c.detail || (ok ? 'ok' : 'needs attention'))}</span>
+      <span><b>${_recEsc(name)}</b>: ${_recEsc(c.detail || (ok ? 'ok' : 'needs attention'))}</span>
     </div>`;
 }
 
@@ -54,7 +54,7 @@ function _recRender(preview) {
     if (!preview || preview.exists === false) {
     body.innerHTML = `<div style="font-size:13px;color:var(--text-muted)">
       This sprint has no lifecycle row in this dashboard's DB${preview && preview.wrong_project ? ' for this project' : ''}, so Reconcile cannot change lifecycle here.
-      ${preview && preview.exists === false ? '<div style="margin-top:8px">If git branches are already merged, use <b>Bulk complete</b> on the lineage parent — that seeds the DB row and marks each step completed.</div>' : ''}
+      ${preview && preview.exists === false ? '<div style="margin-top:8px">If git branches are already merged, use <b>Bulk complete</b> on the lineage parent. That seeds the DB row and marks each step completed.</div>' : ''}
     </div>`;
     if (applyBtn) applyBtn.classList.add('hidden');
     return;
@@ -69,9 +69,9 @@ function _recRender(preview) {
   const stateBlock = wouldChange
     ? `<div style="font-size:13px;margin-bottom:10px">
          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-           <span>DB: <b style="color:var(--amber,#9a6700)">${_recEsc(dbState)}</b></span>
+           <span>DB: <b style="color:var(--amber)">${_recEsc(dbState)}</b></span>
            <i class="ti ti-arrow-right" aria-hidden="true"></i>
-           <span>GitHub truth: <b style="color:var(--green,#1a7f37)">${_recEsc(ghState)}</b></span>
+           <span>GitHub truth: <b style="color:var(--green)">${_recEsc(ghState)}</b></span>
          </div>
          <div style="color:var(--text-muted);margin-top:4px">Apply will set the DB lifecycle to <b>${_recEsc(ghState)}</b>${preview.reason ? ` (${_recEsc(preview.reason)})` : ''}.</div>
        </div>`
@@ -80,8 +80,8 @@ function _recRender(preview) {
        </div>`;
 
   const checksBlock = checks.length
-    ? `<div style="border-top:1px solid var(--border,#d0d7de);padding-top:8px;margin-top:6px">
-         <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
+    ? `<div style="border-top:1px solid var(--border);padding-top:8px;margin-top:6px">
+         <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">Post-sprint checks</div>
          ${checks.map(_recCheckRow).join('')}
        </div>`
     : '';
@@ -108,7 +108,7 @@ export async function smgmtReconcileSprint(label) {
   bd.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1000;display:flex;align-items:center;justify-content:center';
   bd.innerHTML = `
     <div id="rec-modal" role="dialog" aria-modal="true"
-         style="background:var(--card,#fff);color:var(--text,#1f2328);width:min(520px,92vw);max-height:80vh;overflow:auto;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px 20px">
+         style="background:var(--card);color:var(--text);width:min(520px,92vw);max-height:80vh;overflow:auto;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px 20px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
         <h3 style="margin:0;font-size:15px">Reconcile ${_recEsc(_recDisplay(label))} against GitHub</h3>
         <button type="button" onclick="_recClose()" aria-label="Close"
@@ -119,7 +119,7 @@ export async function smgmtReconcileSprint(label) {
           <span class="nt-spinner" aria-hidden="true"></span> Checking GitHub (via mirror)…
         </div>
       </div>
-      <div id="rec-error" class="hidden" style="color:var(--red,#cf222e);font-size:13px;margin-top:8px"></div>
+      <div id="rec-error" class="hidden" style="color:var(--red);font-size:13px;margin-top:8px"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
         <button type="button" class="rm-btn" onclick="_recClose()">Close</button>
         <button type="button" id="rec-apply-btn" class="rm-btn rm-btn-prim hidden" disabled

@@ -1,6 +1,6 @@
 /* Plan next sprint (issue #861).
  *
- * Drives the "Plan next sprint" board action: POST /api/sprints/plan-next to
+ * Drives the "Plan next sprint" board action: the plan-next endpoint to
  * draft the upcoming sprint from the active milestone's backlog, then surface
  * the outcome (created / empty / no-milestone / conflict). On a conflict —
  * a pending-sign-off draft already exists — it prompts to replace rather than
@@ -37,10 +37,10 @@ async function _planNextRequest(repo, replace) {
       await loadSprintMgmt();
       _smgmtShowToast(
         `Planned ${data.sprint_label} · ${(data.tickets || []).length} tickets `
-        + `(${data.total_minutes}m) — pending sign-off`);
+        + `(${data.total_minutes}m): pending sign-off`);
       break;
     case 'no_milestone':
-      _smgmtShowToast('No active milestone — nothing to plan.');
+      _smgmtShowToast('No active milestone. Nothing to plan.');
       break;
     case 'empty':
       _smgmtShowToast(data.reason || 'No eligible tickets to plan.');

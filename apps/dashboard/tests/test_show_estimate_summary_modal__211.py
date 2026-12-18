@@ -80,8 +80,7 @@ def api_client(tmp_path, monkeypatch) -> Generator:
         ],
     )
 
-    with TestClient(server.app, raise_server_exceptions=True) as c:
-        yield c
+    yield TestClient(server.app, raise_server_exceptions=True)
 
 
 # ── AC1: Run sprint opens estimate modal, not direct dispatch ─────────────────
@@ -337,11 +336,11 @@ class TestAC7AllUnsized:
             ],
         )
 
-        with TestClient(server.app) as c:
-            resp = c.get(
-                "/api/sprints/sprint-20/estimate-summary",
-                params={"project": "owner/repo"},
-            )
+        c = TestClient(server.app)
+        resp = c.get(
+            "/api/sprints/sprint-20/estimate-summary",
+            params={"project": "owner/repo"},
+        )
         data = resp.json()
         assert data["total_minutes"] == 0, (
             f"All unsized sprint must return total_minutes=0, got {data['total_minutes']}"

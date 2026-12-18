@@ -1,10 +1,24 @@
 # Commander Agent Operate Guide
 
-Canonical workflow recipes for external agents. The full API schema is at
+Canonical workflow recipes for external agents.
+
+**Use the `cmdr` CLI first** ([`docs/cmdr.md`](cmdr.md)) and the `commander-*`
+skills; never spawn agents yourself. The HTTP recipes below are the endpoints
+behind `cmdr` and are the **labelled fallback** for when `cmdr` lacks a command
+or exits 6 (server lacks the capability). The full API schema is at
 `GET /openapi.json` (~60 routers). The **reviewed overnight / Hermes subset**
 (OpenAPI YAML) is [`docs/api/overnight.yaml`](api/overnight.yaml). Capability
 IDs: [`docs/requirements/`](requirements/). This guide documents the call
 chains an external agent needs to operate the Commander platform end-to-end.
+
+| Task | `cmdr` |
+|---|---|
+| Bulk create | `cmdr bulk <file>` |
+| Create sprint | `cmdr create-sprint --tickets N,N` |
+| Dispatch / stop | `cmdr dispatch <label>`, `cmdr stop <run_id>` |
+| Overnight night | `cmdr overnight start`, then `status` / `report` |
+| Retry failures | `cmdr retry <label>` |
+| Finish / sign-off | `cmdr finish <label> [--preview] [--signoff]` |
 
 Served by `GET /api/agent-guide` as `{content, version}`.
 
@@ -17,20 +31,27 @@ approved ones. The estimator runs automatically per ticket after posting.
 
 ### Step 1 — Submit the bulk job (202 Accepted)
 
+The endpoint takes **multipart form fields**, not JSON:
+
 ```
 POST /api/tickets/bulk
-Content-Type: application/json
+Content-Type: multipart/form-data
 
-{
-  "project": "owner/repo",
-  "prompt": "Create tickets for <feature description>"
-}
+repo=owner/repo
+prompts=["<requirement 1>", "<requirement 2>"]      # JSON array string, max 25
+default_labels=["enhancement"]                      # optional JSON array string
+concurrency=3                                       # optional
+sprint_label=                                       # optional: "", "NEW" or "sprint-N"
+files=<attachments>                                 # optional .png/.jpg/.md/.html/.pdf
 ```
 
 Response body:
 ```json
-{"job_id": "<uuid>", "status": "running"}
+{"job_id": "<uuid>"}
 ```
+
+Only send requirements an agent can finish end-to-end — see
+`.claude/skills/commander-bulk-create/SKILL.md` (feasibility gate).
 
 ### Step 2 — Poll the job status
 
@@ -39,8 +60,8 @@ GET /api/tickets/bulk/{job_id}
 ```
 
 Key response fields:
-- `status` — `"running"` | `"done"` | `"failed"`
-- `tickets` — array of draft ticket objects with `title`, `body`, `size`
+- `status` — `"running"` | `"drafts_ready"` | `"done"` | `"stopped"` | `"failed"`
+- `tickets[]` — `index`, `state` (`pending` | `drafting` | `draft_ready` | `failed` | `skipped`), `title`, `body`, `suggested_labels`, `error`
 
 Or stream events via SSE:
 
@@ -54,7 +75,7 @@ GET /api/tickets/bulk/{job_id}/stream
 POST /api/tickets/bulk/{job_id}/post-selected
 Content-Type: application/json
 
-{"selected_indices": [0, 1, 2]}
+{"tickets": [{"index": 0}, {"index": 2, "labels": ["frontend"]}], "sprint_label": null}
 ```
 
 The estimator fires automatically for each posted ticket.
@@ -114,9 +135,11 @@ Or stop at the next step boundary:
 POST /api/sprints/dispatch/{run_id}/stop
 ```
 
-### Step 3b — Overnight babysitter (optional, #2354)
+### Step 3b — Overnight (optional)
 
-For unattended retry-until-done (Claude Code overnight should only call HTTP):
+Preferred: `cmdr overnight start` — the server-side queue keeps running if
+Claude Code closes, and the caller only monitors. Per-sprint babysitter
+fallback (#2354):
 
 ```
 POST /api/sprints/{sprint_label}/overnight

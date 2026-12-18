@@ -166,6 +166,12 @@ async def _periodic_db_integrity_loop() -> None:
         await asyncio.sleep(_DB_QUICK_CHECK_INTERVAL)
 
 
+def _warm_snapshot() -> None:
+    """Prime the sidebar snapshot; other keys warm on first request."""
+    from routers.sidebar import get_sidebar  # noqa: PLC0415
+    get_sidebar()
+
+
 # ── Lifespan ─────────────────────────────────────────────────────────────────
 
 @asynccontextmanager
@@ -177,6 +183,8 @@ async def lifespan(app: FastAPI):
         environment=ENVIRONMENT, git_sha=_GIT_SHA, git_branch=_GIT_BRANCH,
     )
     db.init_db()
+    from threadpool import setup_threadpool  # noqa: PLC0415
+    setup_threadpool()
     try:
         from routers.board_cache import set_main_loop as _set_board_cache_loop  # noqa: PLC0415
         _set_board_cache_loop(asyncio.get_event_loop())
@@ -185,6 +193,8 @@ async def lifespan(app: FastAPI):
     _check_gh_auth()
     _validate_github_repos()
     _sweep_orphan_db_running_rows()
+    import startup_hooks as _startup_hooks  # noqa: PLC0415
+    _startup_hooks.run_startup_checks(_slog)
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()
@@ -199,14 +209,32 @@ async def lifespan(app: FastAPI):
     task3 = asyncio.create_task(_periodic_orphan_sweep_loop())
     task4 = asyncio.create_task(_status_md_sync_loop())
     task6 = asyncio.create_task(_periodic_db_integrity_loop())
+    task7 = asyncio.create_task(_startup_hooks.retention_loop(db, _slog))
     _bootstrap_repos = _mirror_sync_repos()
     await asyncio.to_thread(github_events_sync.bootstrap_full_sync, _bootstrap_repos)
     task5 = asyncio.create_task(github_events_sync.run_issues_sync_loop(_bootstrap_repos))
+    import snapshot_cache  # noqa: PLC0415
+    snapshot_cache.start()
+    import notifier  # noqa: PLC0415
+    snapshot_cache.add_tick_hook(notifier.tick)  # reuse shared poller (#2941)
+    # Warm the always-polled keys so the first request sees data (#2923).
+    try:
+        await asyncio.to_thread(_warm_snapshot)
+    except Exception:
+        logger.warning("snapshot warm-up failed", exc_info=True)
+    task8 = asyncio.create_task(snapshot_cache.run_loop())
     yield
+    task8.cancel()
+    try:
+        await task8
+    except asyncio.CancelledError:
+        pass
+    snapshot_cache.stop()
     task1.cancel()
     task2.cancel()
     task3.cancel()
     task4.cancel()
+    task7.cancel()
     task5.cancel()
     task6.cancel()
     for t in (task1, task2, task3, task4, task5, task6):
@@ -224,10 +252,10 @@ async def lifespan(app: FastAPI):
 # ── App factory ───────────────────────────────────────────────────────────────
 
 app = FastAPI(lifespan=lifespan)
-
 from routers import (  # noqa: E402
     agent_guide_router,
     api_volume_router,
+    usage_router,
     docs_router,
     estimate_jobs_router,
     activity_router,
@@ -236,6 +264,7 @@ from routers import (  # noqa: E402
     bulk_tickets_router,
     calibration_router,
     doctor_router,
+    llm_router,
     environments_router,
     estimates_router,
     finish_card_router,
@@ -249,11 +278,11 @@ from routers import (  # noqa: E402
     mis_sizing_router,
     xl_suggestions_router,
     sprint_collisions_router,
-    llm_provider_router,
     running_router,
+    sidebar_router,
     dev_report_router,
     failures_router,
-    brain_router,
+    baseline_status_router,
     token_usage_debug_router,
     pages_router,
     project_branches_router,
@@ -284,13 +313,17 @@ from routers.logs_service import broadcast, _subscribers  # noqa: E402
 from routers.milestones_service import resolve_bulk_milestone as _resolve_bulk_milestone  # noqa: E402
 
 app.include_router(api_volume_router)
+app.include_router(usage_router)
 app.include_router(token_usage_debug_router)
+from routers.debug_slow import router as debug_slow_router  # noqa: E402
+app.include_router(debug_slow_router)
 app.include_router(pages_router)
 app.include_router(activity_router)
 app.include_router(analytics_router)
 app.include_router(backup_router)
 app.include_router(calibration_router)
 app.include_router(doctor_router)
+app.include_router(llm_router)
 app.include_router(environments_router)
 app.include_router(estimates_router)
 app.include_router(finish_card_router)
@@ -329,21 +362,27 @@ app.include_router(tickets_router)
 app.include_router(timeline_router)
 app.include_router(project_branches_router)
 app.include_router(bulk_tickets_router)
-app.include_router(llm_provider_router)
 app.include_router(running_router)
+app.include_router(sidebar_router)
 app.include_router(dev_report_router)
 app.include_router(docs_router)
 app.include_router(agent_guide_router)
 app.include_router(estimate_jobs_router)
 app.include_router(failures_router)
-app.include_router(brain_router)
+app.include_router(baseline_status_router)
 
 
 # ── Middleware ────────────────────────────────────────────────────────────────
 
+from error_containment import contain_unhandled_errors  # noqa: E402
+
+app.middleware("http")(contain_unhandled_errors)  # first => innermost (#2229)
+
 @app.middleware("http")
 async def _bearer_auth(request: Request, call_next):
-    from routers.auth import bearer_auth_gate  # noqa: PLC0415
+    from routers.auth import bearer_auth_gate, simple_content_type_gate  # noqa: PLC0415
+    if (early := simple_content_type_gate(request)) is not None:
+        return early
     if (early := bearer_auth_gate(request)) is not None:
         return early
     return await call_next(request)
@@ -378,6 +417,15 @@ async def _count_request_paths(request: Request, call_next):
     return response
 
 
-# ── Static files ──────────────────────────────────────────────────────────────
+# Host-header allow-list against DNS rebinding (issue #2414). Added last, so it
+# is the outermost middleware and rejects before any other handling.
+from trusted_hosts import CommanderTrustedHostMiddleware, allowed_hosts  # noqa: E402
 
+from request_timing import RequestTimingMiddleware  # noqa: E402
+app.add_middleware(RequestTimingMiddleware)
+app.add_middleware(CommanderTrustedHostMiddleware, allowed_hosts=allowed_hosts())
+
+# ── Static files ──────────────────────────────────────────────────────────────
+from not_found_page import register as _register_404  # noqa: E402
+_register_404(app)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

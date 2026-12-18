@@ -40,10 +40,6 @@ const PROJECT_HTML = readFileSync(
 // Selector pattern for the two mobile-hidden columns (col 2 = Sprint, col 6 = Time)
 const FBOX_SELECTOR_PAT = /\.fbox-table\s+(?:th|td):nth-child\([26]\)/;
 
-// Confirms the hidden column rule actually applies display:none (not just present)
-const FBOX_DISPLAY_NONE_PAT =
-  /\.fbox-table\s+(?:th|td):nth-child\(\d\)[^}]*}\s*\}\s*|\.fbox-table\s+th:nth-child\(2\)[\s\S]{0,200}display\s*:\s*none/;
-
 /**
  * Extract all @media (max-width: 600px) block bodies using brace-depth tracking.
  * Returns an array of block body strings (content between the outermost braces).

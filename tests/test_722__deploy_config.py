@@ -212,13 +212,20 @@ def test_commander_uat_scripts_are_relative_to_working_dir():
     assert ready, errors
 
 
-def test_enrich_shared_working_dir_prefers_prd_clone():
-    """commander uat defaults to the prd clone path when shared_working_dir is set."""
+def test_enrich_own_working_dir_beats_shared_working_dir():
+    """An env with its own dir uses it; shared_working_dir never overrides it (#2491)."""
     resp = {"uat": {"host": "local", "shared_working_dir": "prd"}}
     dcs.enrich_local_working_dirs(
         resp,
         {"prd": "/dev/commander/prd", "uat": "/dev/commander/uat"},
     )
+    assert resp["uat"]["working_dir"] == "/dev/commander/uat"
+
+
+def test_enrich_shared_working_dir_is_fallback_only():
+    """With no dir of its own, uat falls back to the shared prd clone (#2491)."""
+    resp = {"uat": {"host": "local", "shared_working_dir": "prd"}}
+    dcs.enrich_local_working_dirs(resp, {"prd": "/dev/commander/prd"})
     assert resp["uat"]["working_dir"] == "/dev/commander/prd"
 
 

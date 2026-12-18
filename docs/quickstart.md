@@ -20,7 +20,7 @@ cd ~/dev/commander/prd
 
 # 2. Create the virtualenv and install dependencies
 python3.12 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt -c constraints.txt   # runtime only: requirements.txt
 
 # 3. Copy and edit the environment file
 cp apps/dashboard/.env.example apps/dashboard/.env
@@ -95,6 +95,30 @@ deploy timestamp.
 > If port 8000/8001 is still held after a kill (orphaned uvicorn worker),
 > find and kill it: `lsof -i :8000 -sTCP:LISTEN` → `kill -9 <pid>`, then
 > restart.
+
+## Running on ICA
+
+Production agents run through a `claude-ica` wrapper that points Claude Code at
+IBM ICA instead of the Claude subscription. Two environment variables control it:
+
+- `COMMANDER_CLAUDE_BIN` — the executable agents are launched with (default
+  `claude`; production uses `claude-ica`). It must be a script on the launchd
+  service PATH (e.g. `~/.local/bin`), **not** a shell alias, because agents are
+  started without a shell.
+- `COMMANDER_AGENT_MODEL` — when set, forces one model for every agent. Use a
+  model ID the ICA gateway serves (e.g. `claude-sonnet-5-5`).
+
+Put both in the launchd plist's `EnvironmentVariables`.
+
+The wrapper reads its credentials from `~/.config/claude-ica/env`
+(`ICA_BASE_URL`, `ICA_API_KEY`, and optionally `ICA_BASE_MODEL`). Keep that file
+`chmod 600`. Never commit it, and never paste the key into docs or tickets.
+
+To verify the setup:
+
+```bash
+claude-ica -p "Reply with exactly: OK" --output-format json
+```
 
 ## Next steps
 

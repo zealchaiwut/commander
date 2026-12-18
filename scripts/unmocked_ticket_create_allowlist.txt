@@ -1,0 +1,4 @@
+# Test files that still POST /api/tickets/create to a live UAT server (issue #2883).
+# These create real GitHub tickets. Convert each to TestClient + a github_client.create_issue
+# double, then delete its line and lower max-entries. The list may only shrink.
+# max-entries: 0

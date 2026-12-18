@@ -1,21 +1,23 @@
 """Tests for issue #1960: Add GET /api/dev-report endpoint to dashboard (runs against UAT)"""
-import os
-import json
+from pathlib import Path
+import sys
 import pytest
-import httpx
 
-
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # --- Acceptance Criteria ---
@@ -63,9 +65,9 @@ def test_dev_report_api__404_when_no_artifact_exists_and_no_force(client):
     # and that's OK because it means the AC is not properly implemented
     assert r.status_code == 404
     error_body = r.json()
-    assert "error" in error_body
-    assert past_date in error_body["error"]
-    assert "No dev report artifact found" in error_body["error"]
+    assert "detail" in error_body
+    assert past_date in error_body["detail"]
+    assert "No dev report artifact found" in error_body["detail"]
 
 
 def test_dev_report_api__force_regenerates_and_stores(client):

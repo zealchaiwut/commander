@@ -136,8 +136,8 @@ def _resolve_log_dir() -> Path:
 # Default rotation bounds for prd.log and the .commander/logs handler.
 # Both are overridable via env so a dev/test run can lower maxBytes and exercise
 # the rollover path without writing gigabytes.
-_DEFAULT_LOG_MAX_BYTES = 10_000_000
-_DEFAULT_LOG_BACKUP_COUNT = 5
+_DEFAULT_LOG_MAX_BYTES = 50_000_000
+_DEFAULT_LOG_BACKUP_COUNT = 10
 
 
 def _env_int(name: str, default: int) -> int:
@@ -178,7 +178,7 @@ def setup_logging(
     Wired at every server entry point (run_server, server import) so the
     unattended prd.log can never exhaust disk. Idempotent: a second call with an
     already-installed Commander handler returns the existing handler instead of
-    stacking a duplicate. maxBytes/backupCount default to 10_000_000 / 5 and are
+    stacking a duplicate. maxBytes/backupCount default to 50_000_000 / 10 and are
     overridable via COMMANDER_LOG_MAX_BYTES / COMMANDER_LOG_BACKUP_COUNT.
     """
     path = Path(log_path) if log_path is not None else _prd_log_path()
@@ -413,7 +413,7 @@ class _CommanderFileHandler(logging.Handler):
 
     Size-rotates each daily file (commander-YYYY-MM-DD.log) using the same bounds
     as prd.log so .commander/logs has an equivalent verified upper bound
-    (issue #762): maxBytes default 10_000_000, backupCount default 5.
+    (issue #762): maxBytes default 50_000_000, backupCount default 10.
 
     The rotate+append sequence is guarded by both a threading.Lock (intra-process)
     and an fcntl advisory lock on .rotate.lock (inter-process) so concurrent

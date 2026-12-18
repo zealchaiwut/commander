@@ -35,8 +35,25 @@ def get_token_usage_by_agent_model(
 
     Each row: agent_role, model_name, total_input, total_output, total_tokens.
     Rows without agent_role or model_name are grouped as 'unknown'.
+    Each row also has priced (bool) and cost_usd; models missing from
+    MODEL_PRICE_MAP get priced=false and cost_usd=null rather than $0.
 
     Query params:
       window_start — optional ISO-8601 UTC lower bound (e.g. 2026-01-01T00:00:00)
     """
-    return db.get_token_usage_by_agent_model(window_start_utc=window_start)
+    from startup import lookup_model_price  # lazy: startup is heavy
+
+    rows = db.get_token_usage_by_agent_model(window_start_utc=window_start)
+    for row in rows:
+        price_in, price_out, priced = lookup_model_price(row.get("model_name"))
+        row["priced"] = priced
+        row["cost_usd"] = (
+            round(
+                int(row.get("total_input") or 0) * price_in
+                + int(row.get("total_output") or 0) * price_out,
+                6,
+            )
+            if priced
+            else None
+        )
+    return rows

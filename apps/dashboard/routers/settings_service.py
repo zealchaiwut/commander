@@ -173,7 +173,25 @@ def _invalidate_home_cache(slug: str) -> None:
 
 # ── Settings validation helpers ───────────────────────────────────────────────
 
-_PROXY_CONTROLLED_FIELDS: frozenset[str] = frozenset({"llmProvider"})
+def _validate_usage_budgets(value) -> None:
+    """usage_budgets: {provider: {"window": 5h|today|7d|30d, "tokens": int > 0}}."""
+    from fastapi import HTTPException
+    windows = ("5h", "today", "7d", "30d")
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="usage_budgets must be an object or null.")
+    for prov, b in value.items():
+        if prov not in ("subscription", "ica"):
+            raise HTTPException(status_code=422, detail=f"usage_budgets: unknown provider {prov!r}.")
+        if b is None:
+            continue
+        ok = (isinstance(b, dict) and b.get("window") in windows
+              and isinstance(b.get("tokens"), int) and not isinstance(b.get("tokens"), bool)
+              and b["tokens"] > 0)
+        if not ok:
+            raise HTTPException(
+                status_code=422,
+                detail=f"usage_budgets.{prov} needs window in {list(windows)} and integer tokens > 0.",
+            )
 
 
 def _validate_settings_body(body: dict) -> None:
@@ -186,15 +204,6 @@ def _validate_settings_body(body: dict) -> None:
                 detail=(
                     f"Field '{key}' is a secret and cannot be written via this endpoint. "
                     "Use the dedicated secret management endpoint."
-                ),
-            )
-        if key in _PROXY_CONTROLLED_FIELDS:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"Field '{key}' must be changed via POST /api/settings/provider — "
-                    "it instructs the claude-proxy to switch profiles and cannot be "
-                    "written directly through PUT /api/settings."
                 ),
             )
     unknown = [k for k in body if k not in KNOWN_FIELDS]
@@ -216,6 +225,16 @@ def _validate_settings_body(body: dict) -> None:
                 status_code=400,
                 detail=f"Field '{key}' must be an integer, got {type(value).__name__!r}.",
             )
+    for key, value in body.items():
+        meta = KNOWN_FIELDS.get(key) or {}
+        if "min" in meta and value is not None and type(value) is int:
+            if not meta["min"] <= value <= meta["max"]:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Field '{key}' must be between {meta['min']} and {meta['max']}.",
+                )
+    if body.get("usage_budgets") is not None:
+        _validate_usage_budgets(body["usage_budgets"])
     if "coder_backend" in body and body["coder_backend"] not in _VALID_CODER_BACKENDS:
         raise HTTPException(
             status_code=400,
@@ -583,7 +602,7 @@ def get_env_vars(slug: str, env: str) -> dict:
     return {
         "env": env,
         "working_dir": working_dir,
-        "vars": _env_file.read_env_vars(env_path),
+        "vars": _env_file.mask_env_vars(_env_file.read_env_vars(env_path)),
     }
 
 
@@ -598,6 +617,13 @@ def put_env_vars(slug: str, env: str, pairs: list[tuple[str, str]]) -> dict:
             detail=f"No directory configured for environment '{env}'",
         )
     env_path = Path(working_dir) / ".env"
+    # GET masks secret values, so the UI echoes them back blank: keep the
+    # stored value rather than overwriting it with "" (issue #2953).
+    existing = {v["key"]: v["value"] for v in _env_file.read_env_vars(env_path)}
+    pairs = [
+        (k, existing[k] if (v == "" and k in existing and _env_file._SECRET_NAME_RE.search(k)) else v)
+        for k, v in pairs
+    ]
     try:
         _env_file.write_env_vars(env_path, pairs)
     except OSError as exc:
@@ -609,7 +635,7 @@ def put_env_vars(slug: str, env: str, pairs: list[tuple[str, str]]) -> dict:
         "ok": True,
         "env": env,
         "working_dir": working_dir,
-        "vars": _env_file.read_env_vars(env_path),
+        "vars": _env_file.mask_env_vars(_env_file.read_env_vars(env_path)),
     }
 
 

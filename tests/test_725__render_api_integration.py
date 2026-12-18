@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -30,7 +31,6 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
 from services.sprint_manager import render_actions as ra  # noqa: E402
-
 
 # ── unit: pure builders / validators / normalizers ───────────────────────────
 
@@ -176,6 +176,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)
@@ -201,7 +202,7 @@ def _save_render_config(settings_repo, env_overrides, project="owner/perf-coach"
 def test_status_route_registered(client_ctx):
     """AC4: a deploy-status endpoint exists on the app."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/projects/{slug}/environments/{env}/deploy-status" in paths
 
 
@@ -371,7 +372,7 @@ def test_non_render_host_deploy_unaffected(client_ctx):
     })
 
     def fake_run(cmd, *a, **kw):
-        if cmd[:2] == ["git", "pull"]:
+        if cmd[:2] == ["git", "fetch"]:  # deploy = fetch + reset --hard (#2481)
             return subprocess.CompletedProcess(cmd, 0, stdout="Fast-forward\n", stderr="")
         if cmd[:2] == ["git", "rev-parse"]:
             return subprocess.CompletedProcess(cmd, 0, stdout="abc123\n", stderr="")

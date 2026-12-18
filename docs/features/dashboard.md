@@ -135,12 +135,40 @@ fix-round counts and was meaningless as a sprint total); fix-round badges appear
 on each issue row instead. The strip shows **"Retrying: N tickets"** only while
 one or more tickets are currently in a fix round.
 
+### Shared status poller (sprint 1044)
+
+The page runs one recurring poll, `/api/status` every 10s (project data
+included), plus the events feed (`static/src/shell/status-poller.js`, #2922).
+Sidebar, Overview, Plan, Run and History badges read from it; done/total and
+Overview "Last run" come from the server snapshot (#2925). Polling pauses when
+the tab is hidden and refreshes immediately when visible. Needs-attention lists
+a sprint as "ready to merge" only for an open, unmerged sprint PR with commits
+ahead of develop (#2926); `scripts/close_stale_ready_to_merge.py` (dry-run by
+default, `--apply` to write) closes stale lifecycle rows.
+
 ### History pane
 
 Shows the finished-sprint ledger. Issue rows display the ticket **title** (not
 just the number) and are clickable — they open the GitHub issue in a new tab,
 matching the Board affordance. Rows that can't resolve a title from the ledger
 fall back to the Board's per-sprint ticket cache.
+
+Sprints are ordered newest first by numeric label, deleted sprints are hidden
+(`include_deleted=true` shows them) and the list pages with a **Load more**
+button. Each sprint carries one derived `display_state`, a **Needs you** section
+leads the pane, each sprint has a single primary button, and done sprints are
+collapsed. The failure drawer shows chips, the failing step and agent output,
+with an in-drawer Log link to the sprint logs page (#2834-#2838).
+
+### Overview (Needs attention, Projects, Environments)
+
+Needs attention renders first with rich rows and a badge equal to the list
+length. The Projects table shows idle projects (last sprint done/failed, N/M,
+bar, last run), running projects (segmented bar, legend, now on, started by) and
+a sprint link for UAT-pending projects. Environments lists only registered
+projects (`registered` in `GET /api/deploy/overview`), drift first with the rest
+under an expander, with reserved height. Sidebar rows show a status tag and a
+status-driven dot colour with an aria-label (#2839, #2840).
 
 ### Time tracking
 
@@ -207,6 +235,42 @@ The **+ Add Project** button opens the Init Project modal. Enter a GitHub repo
 
 ---
 
+## Run, Plan And Shell Updates (Sprint 1037)
+
+**Run tab.** A live header shows the running chip, a segmented progress bar,
+done/failed/running/queued counts, elapsed time and ETA. Ticket rows carry
+coder/tester step chips (the running step shows a live timer), All/Failed/Queued
+filters, collapsed done and queued groups, and failed rows with a reason line and
+inline Log and Retry. Run events are typed (`heartbeat_expired`, `timeout`,
+`failure`) and link to the Full log drawer (#2841, #2842).
+
+**Plan readiness.** `services/sprint_manager/readiness.py` builds one readiness
+object per sprint (missing AC, unestimated, branch collisions, estimate versus
+budget, each with an inline action). `GET /api/sprints/{label}/preflight`
+returns it as `sprint_readiness`; Overview attention rows carry it as
+`readiness` (AC and budget only, since Overview sees labels not estimate files).
+The checklist, card chip, focus guide and Overview all read it (#2843). Each
+sprint row has an actions menu (Preflight check, Reconcile labels, copy dispatch
+and overnight commands, Delete draft), there is a single collapsible backlog
+panel, and refresh no longer discards typed input (#2844).
+
+**Shell.** An environment chip (UAT or PRD) sits in the header, sidebar links are
+labelled, the sidebar collapses to an icon rail, Offline is not shown before the
+first load, unknown routes get a styled 404, and Tabler icons are self-hosted
+under `static/vendor/tabler` (#2845).
+
+**Diagnostics and Dev report.** The banner reflects real check status instead of
+"All systems operational" while checks are unknown, the Theme setting applies to
+Diagnostics and Dev report (`static/theme-init.js`), and Dev report offers
+Generate now (#2846).
+
+**Readability.** Text meets 4.5:1 contrast via AA tokens, the minimum font size
+is 12px, skeleton loaders replace conflicting loading text, and the Issues
+row-menu Close shows an 8s Undo that calls `POST /api/issues/{issue_id}/reopen`
+(#2847).
+
+---
+
 ## Shell Shortcuts
 
 Install once with `bash scripts/install_shell_shortcuts.sh`, then add
@@ -219,3 +283,29 @@ Install once with `bash scripts/install_shell_shortcuts.sh`, then add
 | `stop-prd` / `stop-uat` / `stop-all` | Stop servers |
 | `restart-prd` / `restart-uat` | Restart a server |
 | `cmdr-status` | Show PID, port, branch, and running state |
+
+## Mobile Screens (Sprint 1046)
+
+Below 768px the dashboard swaps the sidebar for a mobile shell. Desktop layout at 768px and wider is untouched. All scripts are plain files in `apps/dashboard/static/`, loaded by the HTML pages (no bundle rebuild).
+
+| Script | Page | Role |
+|---|---|---|
+| `mobile-shell.js` | all pages | Bottom tab bar (Now, Plan, Create), compact header with Live dot, usage and ICA chips, "Open on desktop" notice |
+| `mobile-now.js` | Overview | Now screen: running sprints, needs-you rows (Retry, Finish, Fix), idle projects |
+| `mobile-run.js` | `project.html?view=run` | Run screen: header, controls, 4-line live log tail, tickets, failed rows |
+| `mobile-retry-sheet.js` | `project.html` | Retry bottom sheet for failed rows (retry via `POST /api/sprints/{label}/retry-child`, or move to backlog) |
+| `mobile-token.js` | `project.html` | Wraps mobile write calls; prompts for the API token on a missing token or a 401/403 |
+
+Data comes from the shared status poller; the mobile screens add no timers except the 3s log tail. The API token is stored in localStorage and sent only in the `Authorization` header, never in a URL. Reads never prompt for a token.
+
+## Mobile Plan, Dispatch, Create, PWA and Notifications (Sprint 1047)
+
+| Script / module | Role |
+|---|---|
+| `mobile-plan.js` | Plan tab: project switcher, running row, ready drafts, needs-a-retry list (from `GET /api/board`). Writes via `mobile-token.js`: Merge + sign off (`complete-after-dispatch` preview then `uat_signoff: true`; on 409 falls back to `finish-bg` + `finish-stream` + `uat-signoff`), Fix readiness (`preflight-fix`), Retry failed (`retry-child`) |
+| `mobile-dispatch.js` | Dispatch sheet: preflight summary, Overnight / Run once, sign-off toggle, ICA slots. Sends `mode` and `signoff` to `POST /api/sprints/{label}/dispatch`; a running project is queued server-side (`status: queued`, `queued_after`), never a 409 |
+| `mobile-create.js` | Create tab: bulk ticket drafting |
+| `sw.js`, `pwa-register.js`, `/manifest.webmanifest` | Installable PWA (HTTPS notes in `docs/runbooks/mobile-pwa-https.md`) |
+| `apps/dashboard/notifier.py` | Phone notifications for ticket failed, run finished, run stalled, sprint awaiting sign-off |
+
+Notifications: set `COMMANDER_NTFY_URL` to the ntfy topic URL; unset or empty makes the notifier a no-op. Events come from the dispatch events feed on the snapshot cache tick, deduped and persisted so restarts do not resend. Per-type toggles default on and are managed with `GET` / `PUT /api/notifications/settings` (Settings, "Phone notifications"). `POST /api/notifications/push-subscription` accepts Web Push only from a secure context.

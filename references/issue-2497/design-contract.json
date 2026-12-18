@@ -1,0 +1,9 @@
+{
+  "mock": "docs/design/commander-ui-revamp/Plan.html",
+  "canvas": "https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-Plan",
+  "selectors": [
+    "[data-ref=\"plan.sprint-row-running\"]",
+    "[data-ref=\"plan.sprint-row-ready\"]",
+    "[data-ref=\"plan.sprint-actions-menu\"]"
+  ]
+}

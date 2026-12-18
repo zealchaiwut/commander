@@ -13,7 +13,6 @@ _Deterministic snapshot generated at sprint finish. Do not hand-edit — regener
 - **`tests/`** — Pytest test suite (unit and integration)
 - **`hooks/`** — Event webhook handlers that POST to the dashboard
 - **`docs/`** — Project documentation
-- **`alembic/`** — Database migration scripts
 
 ## Recent Deltas (sprint-1026)
 

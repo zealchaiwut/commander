@@ -9,6 +9,7 @@ Verifies all 7 acceptance criteria:
   AC6 - README.md and .commander/README.md pip install lines use root path
   AC7 - No file in the repo still references apps/dashboard/requirements.txt
 """
+import re
 import subprocess
 from pathlib import Path
 
@@ -39,36 +40,38 @@ class TestAC1RequirementsMoved:
 # ---------------------------------------------------------------------------
 
 class TestAC2StartPrdSync:
+    """#2402 removed pip-on-start: start_prd.sh no longer installs deps;
+    scripts/sync_deps.sh is the explicit deploy step."""
+
     @pytest.fixture(scope="class")
     def prd_script(self):
         return (REPO_ROOT / "scripts" / "start_prd.sh").read_text()
 
-    def test_prd_prints_syncing_message(self, prd_script):
-        """AC2: start_prd.sh must print a 'Syncing pip requirements' status line."""
-        assert "Syncing pip requirements" in prd_script, \
-            "start_prd.sh missing 'Syncing pip requirements' status message"
+    def test_prd_does_not_print_syncing_message(self, prd_script):
+        """AC2 (#2402): start_prd.sh must NOT run a 'Syncing pip requirements' step."""
+        assert "Syncing pip requirements" not in prd_script
 
-    def test_prd_runs_pip_install_quiet(self, prd_script):
-        """AC2: start_prd.sh must run pip install --quiet."""
-        assert "pip" in prd_script and "install" in prd_script and "--quiet" in prd_script, \
-            "start_prd.sh missing 'pip install --quiet'"
+    def test_prd_does_not_pip_install(self, prd_script):
+        """AC2 (#2402): start_prd.sh must not run pip install on start."""
+        assert not re.search(r"pip\"?\s+install", prd_script), \
+            "start_prd.sh must not pip install on start (use scripts/sync_deps.sh)"
 
     def test_prd_references_repo_root_requirements(self, prd_script):
-        """AC2: start_prd.sh pip install must reference a root-level requirements.txt."""
-        # Should contain $REPO_ROOT/requirements.txt (not apps/dashboard)
+        """AC2: start_prd.sh points at sync_deps.sh and root-level requirements.txt, not apps/dashboard."""
         assert "apps/dashboard/requirements" not in prd_script, \
             "start_prd.sh still references apps/dashboard/requirements.txt"
+        assert "sync_deps.sh" in prd_script, \
+            "start_prd.sh does not point at scripts/sync_deps.sh"
         assert "requirements.txt" in prd_script, \
             "start_prd.sh does not reference requirements.txt at all"
+        assert (REPO_ROOT / "scripts" / "sync_deps.sh").is_file()
 
-    def test_prd_pip_before_uvicorn(self, prd_script):
-        """AC2: pip install must appear before uvicorn in start_prd.sh."""
-        pip_pos = prd_script.find("pip")
-        uvicorn_pos = prd_script.find("uvicorn")
-        assert pip_pos != -1 and uvicorn_pos != -1, \
-            "start_prd.sh must contain both pip and uvicorn invocations"
-        assert pip_pos < uvicorn_pos, \
-            "pip install must appear before uvicorn launch in start_prd.sh"
+    def test_prd_sync_deps_hint_before_uvicorn(self, prd_script):
+        """AC2: the sync_deps.sh guidance appears before the uvicorn launch."""
+        sync_pos = prd_script.find("sync_deps.sh")
+        uvicorn_pos = prd_script.rfind("uvicorn")
+        assert sync_pos != -1 and uvicorn_pos != -1
+        assert sync_pos < uvicorn_pos
 
 
 # ---------------------------------------------------------------------------
@@ -144,9 +147,10 @@ class TestAC5ClaudeMd:
             "CLAUDE.md still contains 'apps/dashboard/requirements.txt'"
 
     def test_claude_md_references_root_requirements(self, claude_md):
-        """AC5: CLAUDE.md pip install instruction must use root-level requirements.txt."""
-        assert "pip install -r requirements.txt" in claude_md, \
-            "CLAUDE.md does not contain root-level 'pip install -r requirements.txt'"
+        """AC5 (#2402): CLAUDE.md documents the new install flow (sync_deps.sh / requirements split)."""
+        assert "sync_deps.sh" in claude_md, "CLAUDE.md does not mention scripts/sync_deps.sh"
+        assert "pip install -r requirements-dev.txt -c constraints.txt" in claude_md, \
+            "CLAUDE.md does not contain the new pinned install command"
 
 
 # ---------------------------------------------------------------------------
@@ -182,8 +186,8 @@ class TestAC6ReadmesUpdated:
 
     def test_commander_readme_references_root_requirements(self, commander_readme_text):
         """AC6: .commander/README.md pip install line must reference root-level requirements.txt."""
-        assert "requirements.txt" in commander_readme_text, \
-            ".commander/README.md does not reference requirements.txt"
+        assert "requirements-dev.txt" in commander_readme_text or "sync_deps.sh" in commander_readme_text, \
+            ".commander/README.md does not reference the root requirements files / sync_deps.sh"
 
 
 # ---------------------------------------------------------------------------

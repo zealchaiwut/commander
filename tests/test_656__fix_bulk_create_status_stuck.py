@@ -420,10 +420,12 @@ class TestFrontendNoPersistentStaleState:
         # The onerror block must handle the case where _bcJobState exists but
         # readyState === 2 (CLOSED) and job was never updated from 'running'.
         # This ensures total server outage after a snapshot doesn't freeze the UI.
-        onerror_section = _extract_onerror_block(html)
-        assert onerror_section is not None, "onerror handler must exist in _bcConnectSSE"
+        # Logic moved to src/bulk-create/sse-connect.js (#2483).
+        js = (HTML_PATH.parent / "src" / "bulk-create" / "sse-connect.js").read_text(encoding="utf-8")
+        onerror_section = _extract_onerror_block(js)
+        assert onerror_section is not None, "onerror handler must exist in connectBulkSse"
         # Must not be gated exclusively on !_bcJobState
-        assert "_bcJobState.status" in onerror_section or "!_bcJobState" not in onerror_section or \
+        assert "staleRunning" in onerror_section or "_bcJobState.status" in onerror_section or "!_bcJobState" not in onerror_section or \
                _onerror_handles_stale_running(onerror_section), (
             "onerror must recover even when _bcJobState is set to 'running' and SSE is CLOSED"
         )

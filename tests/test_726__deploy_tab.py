@@ -25,6 +25,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from route_utils import flat_routes  # noqa: E402
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -35,8 +36,8 @@ DASHBOARD_DIR = REPO_ROOT / "apps" / "dashboard"
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DASHBOARD_DIR))
 
-from services.sprint_manager import render_actions as ra  # noqa: E402
 from services.sprint_manager import deploy_config_schema as dcs  # noqa: E402
+from services.sprint_manager import render_actions as ra  # noqa: E402
 
 PROJECT_HTML = (DASHBOARD_DIR / "static" / "project.html").read_text(encoding="utf-8")
 
@@ -196,6 +197,7 @@ def client_ctx():
         sys.modules.pop(mod, None)
 
     import server as srv
+
     import services.sprint_manager.settings_repo as settings_repo
 
     SessionLocal = sessionmaker(bind=engine)
@@ -213,7 +215,7 @@ def client_ctx():
 def test_overview_route_registered(client_ctx):
     """AC1: a deploy-overview endpoint exists on the app."""
     client, srv, repo = client_ctx
-    paths = {getattr(r, "path", None) for r in srv.app.routes}
+    paths = {getattr(r, "path", None) for r in flat_routes(srv.app)}
     assert "/api/deploy/overview" in paths
 
 

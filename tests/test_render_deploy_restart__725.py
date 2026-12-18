@@ -256,7 +256,7 @@ def test_render_deploy_restart__non_render_host_unaffected(app_ctx):
                              "branch": "develop", "launchd_label": "com.perfcoach.uat"}})
 
     def fake_run(cmd, *a, **kw):
-        out = "Fast-forward\n" if cmd[:2] == ["git", "pull"] else "abc123\n"
+        out = "Fast-forward\n" if cmd[:2] == ["git", "fetch"] else "abc123\n"
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
 
     render_call = MagicMock()

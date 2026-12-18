@@ -12,7 +12,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import Depends, APIRouter, HTTPException, Query
+from github_client import require_local_only as _require_local_only
 
 _DASHBOARD_ROOT = Path(__file__).resolve().parent.parent
 if str(_DASHBOARD_ROOT) not in sys.path:
@@ -20,10 +21,12 @@ if str(_DASHBOARD_ROOT) not in sys.path:
 
 from routers.running_service import build_running_snapshot  # noqa: E402
 
+from routers.mirror_staleness import add_stale  # noqa: E402
+
 router = APIRouter(tags=["running"])
 
 
-@router.get("/api/running")
+@router.get("/api/running", dependencies=[Depends(_require_local_only)])
 def get_running_snapshot(
     project: str = Query(..., description="Project identifier (owner/repo)"),
 ):
@@ -38,10 +41,17 @@ def get_running_snapshot(
     Reads exclusively from in-memory state, local disk files, and the SQLite
     agent_runs DB. No GitHub API client methods are invoked.
     """
-    snapshot = build_running_snapshot(project)
-    if snapshot is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No running sprint found for project {project!r}",
-        )
-    return snapshot
+    import snapshot_cache  # noqa: PLC0415
+
+    def _load():
+        snapshot = build_running_snapshot(project)
+        if snapshot is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No running sprint found for project {project!r}",
+            )
+        if isinstance(snapshot, dict):
+            add_stale(snapshot, [project])
+        return snapshot
+
+    return snapshot_cache.serve(("running", project), _load)

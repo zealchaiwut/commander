@@ -136,7 +136,7 @@ Create this directory structure:
 
 ```
 ~/dev/commander/
-  prd/               # primary working clone — master branch
+  prd/               # primary working clone — runs develop (see note below)
   coder/             # coder agent clone — develop branch
   tester/            # tester agent clone — develop branch
   uat/               # UAT clone — develop branch (optional)
@@ -155,10 +155,19 @@ git clone https://github.com/zealchaiwut/commander.git ~/dev/commander/prd
 git clone https://github.com/zealchaiwut/commander.git ~/dev/commander/coder
 git clone https://github.com/zealchaiwut/commander.git ~/dev/commander/tester
 
-# The agent clones track develop; prd stays on master.
+# The agent clones track develop. PRD also runs develop today (see below).
 git -C ~/dev/commander/coder  checkout develop
 git -C ~/dev/commander/tester checkout develop
 ```
+
+> **What PRD actually runs.** `~/dev/commander/prd` has run `develop` since
+> 2 Dec 2026; `master` is ~615 commits behind and is not what is deployed.
+> Promotion plan: once a release is signed off on UAT, tag the PRD commit
+> (`scripts/tag_release.sh`), merge `develop` into `master` by hand, and switch
+> PRD back to `master` (`git -C ~/dev/commander/prd checkout master`) so that
+> `master` is again the production line. Until that merge happens, treat the
+> release tags as the source of truth for what PRD ran and for rollback
+> (see [runbook.md](runbook.md#prd-rollback)).
 
 > The optional `uat/` clone (also on `develop`) is only needed if you sign off
 > UAT on this machine. Add it the same way and `git checkout develop`.
@@ -180,7 +189,7 @@ cd ~/dev/commander/prd          # repeat for coder, tester, uat
 python3.12 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 ```
 
 Verify the venv is the active interpreter inside the clone:
@@ -191,7 +200,7 @@ which python          # → ~/dev/commander/prd/venv/bin/python
 
 > If you ever copied a venv and hit `No module named 'encodings'`, delete and
 > recreate it: `rm -rf venv && python3.12 -m venv venv && source
-> venv/bin/activate && pip install -r requirements.txt`.
+> venv/bin/activate && pip install -r requirements.txt -c constraints.txt`.
 
 ---
 

@@ -41,6 +41,7 @@ class SprintHistoryPostSprintAgent(BaseModel):
     blockers: int = 0
     suggestions: int = 0
     nits: int = 0
+    design_gaps: int = 0
     follow_up_tickets: list[int] = []
 
 
@@ -81,6 +82,18 @@ class SprintHistoryResponse(BaseModel):
     offset: int
     limit: int
     total: int
+    # Issue #2856: one source for the History "All" chip and tab badge.
+    next_cursor: str | None = None
+    history_total: int | None = None
+    needs_attention_count: int | None = None
+
+
+def _attention_repo(project: str | None) -> str | None:
+    """Canonical ``owner/repo`` for *project* (slug or repo); None = all projects."""
+    if not project:
+        return None
+    from project_resolver import _match_project  # noqa: PLC0415
+    return _match_project(project).get("repo") or project
 
 
 @router.get("/api/sprints/history", response_model=SprintHistoryResponse)
@@ -90,6 +103,8 @@ def get_sprint_history(
     limit: int = 20,
     project: str | None = None,
     active_only: bool = False,
+    include_deleted: bool = False,
+    cursor: str | None = None,
 ):
     """Return paginated, enriched sprint-history rows. Makes no GitHub calls.
 
@@ -101,7 +116,15 @@ def get_sprint_history(
         limit=limit,
         project=project,
         active_only=active_only,
+        include_deleted=include_deleted,
+        cursor=cursor,
     )
+    from . import counts_service  # noqa: PLC0415
+    result["history_total"] = result.get("total")
+    try:
+        result["needs_attention_count"] = counts_service.needs_attention_count(_attention_repo(project))
+    except Exception:
+        result["needs_attention_count"] = None
     if project:
 
         async def _broadcast(data: dict):
@@ -114,6 +137,20 @@ def get_sprint_history(
             project,
             _broadcast,
         )
+    return result
+
+
+@router.get("/api/sprints/history/counts")
+def get_sprint_history_counts(project: str | None = None, include_deleted: bool = False):
+    """Tab badge, All and per-filter counts: one source for every History count."""
+    from . import counts_service  # noqa: PLC0415
+
+    result = sprint_history_service.get_history_counts(
+        project=project, include_deleted=include_deleted)
+    try:
+        result["needs_attention"] = counts_service.needs_attention_count(_attention_repo(project))
+    except Exception:
+        result["needs_attention"] = None
     return result
 
 

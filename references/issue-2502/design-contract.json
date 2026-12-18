@@ -1,0 +1,9 @@
+{
+  "mock": "docs/design/commander-ui-revamp/Run.html",
+  "canvas": "https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-Run",
+  "objects": ["run.log-tail", "run.events"],
+  "selectors": [
+    "[data-ref=\"run.log-tail\"]",
+    "[data-ref=\"run.events\"]"
+  ]
+}

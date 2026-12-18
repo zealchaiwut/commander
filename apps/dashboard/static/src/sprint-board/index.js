@@ -25,11 +25,11 @@ import {
   smgmtPlanNextSprint, _smgmtLoadPendingSignoff,
 } from './plan-next.js';
 import {
-  _histNeedsActionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
+  _histNeedsActionCount, _histServerAttentionCount, _histLoadLedger, _histPrefetchLedger, _histScanStale, _histCleanupStale,
   _histToggleCard, _histToggleGroup, _histToggleFold, _histFocusLabel, _histStateChip,
   _histRenderLedger, _histToggleAgentTime, _histToggleMetrics, _histClearStaleLabels,
-  _histResetLedgerCache, _histToggleShowClosed, _histForceRefresh, _histSetTtlMin,
-  _histBulkSignOff, _histIsLoading,
+  _histResetLedgerCache, _histToggleShowClosed, _histLoadMore, _histSetStatusFilter, _histSearchChange, _histToggleTidy, _histForceRefresh, _histSetTtlMin,
+  _histBulkSignOff, _histIsLoading, _histRetryFailed, _histToggleOlder, _histBadgeCounts,
 } from './history.js';
 
 import {
@@ -81,7 +81,6 @@ import {
   // SSE board_invalidated handler (issue #1785)
   _boardSseOnInvalidated, _boardSseOnVisible,
   // Clean-up-empty pure helper (issue #2089)
-  _smgmtComputeLeadingEmpty,
 } from './board-render.js';
 
 // Finish modal (issue #367)
@@ -210,6 +209,7 @@ globalThis._smgmtLoadPendingSignoff = _smgmtLoadPendingSignoff;
 
 // History ledger (issue #806 / #797 extraction)
 globalThis._histNeedsActionCount = _histNeedsActionCount;
+globalThis._histServerAttentionCount = _histServerAttentionCount;
 globalThis._histLoadLedger = _histLoadLedger;
 globalThis._histPrefetchLedger = _histPrefetchLedger;
 globalThis._histScanStale = _histScanStale;
@@ -224,9 +224,16 @@ globalThis._histToggleAgentTime = _histToggleAgentTime;
 globalThis._histToggleMetrics = _histToggleMetrics;
 globalThis._histResetLedgerCache = _histResetLedgerCache;
 globalThis._histToggleShowClosed = _histToggleShowClosed;
+globalThis._histSetStatusFilter = _histSetStatusFilter;
+globalThis._histLoadMore = _histLoadMore;
+globalThis._histSearchChange = _histSearchChange;
+globalThis._histToggleTidy = _histToggleTidy;
 globalThis._histForceRefresh = _histForceRefresh;
 globalThis._histSetTtlMin = _histSetTtlMin;
 globalThis._histBulkSignOff = _histBulkSignOff;
+globalThis._histRetryFailed = _histRetryFailed;
+globalThis._histToggleOlder = _histToggleOlder;
+globalThis._histBadgeCounts = _histBadgeCounts;
 globalThis._histClearStaleLabels = _histClearStaleLabels;
 globalThis._histIsLoading = _histIsLoading;
 
@@ -236,7 +243,6 @@ globalThis._sHealthStripRender = _sHealthStripRender;
 globalThis.sprintHealthStripInit = sprintHealthStripInit;
 
 // Clean-up-empty pure helper (issue #2089)
-globalThis._smgmtComputeLeadingEmpty = _smgmtComputeLeadingEmpty;
 
 // Planning insights — inline stale-estimate warnings (issue #2264 AC1)
 globalThis._smgmtStaleEstimateHtml = _smgmtStaleEstimateHtml;
@@ -246,3 +252,9 @@ globalThis._smgmtLoadPlanningInsights = _smgmtLoadPlanningInsights;
 globalThis._smgmtEstVsActualSectionHtml = _smgmtEstVsActualSectionHtml;
 globalThis._smgmtToggleEstVsActual = _smgmtToggleEstVsActual;
 globalThis._smgmtLoadEstVsActual = _smgmtLoadEstVsActual;
+
+// #2844: Plan auto-refresh guard used by the inline _smgmtArDoRefresh.
+import { planRefreshShouldSkip, planLastScrollAt, planRefreshInit } from "./plan-refresh.js";
+globalThis.planRefreshShouldSkip = planRefreshShouldSkip;
+globalThis.planLastScrollAt = planLastScrollAt;
+planRefreshInit();

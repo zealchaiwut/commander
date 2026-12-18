@@ -242,25 +242,69 @@ def run_wal_checkpoint(db_path: "Path | None" = None) -> tuple:
         conn.close()
 
 
+def _busy_timeout_ms() -> int:
+    raw = os.environ.get("COMMANDER_DB_BUSY_TIMEOUT_MS", "").strip()
+    try:
+        val = int(raw) if raw else DEFAULT_BUSY_TIMEOUT_MS
+    except ValueError:
+        val = DEFAULT_BUSY_TIMEOUT_MS
+    return val if val > 0 else DEFAULT_BUSY_TIMEOUT_MS
+
+
+# Single source of truth for how long a connection waits on a locked DB before
+# raising "database is locked" (issue #2400). Override per process with
+# COMMANDER_DB_BUSY_TIMEOUT_MS. Resolved at import time.
+DEFAULT_BUSY_TIMEOUT_MS = 30_000
+BUSY_TIMEOUT_MS = _busy_timeout_ms()
+
+
 @contextlib.contextmanager
 def get_conn() -> Iterator[sqlite3.Connection]:
-    # WAL + an explicit busy_timeout (issue #1688): the server and the sprint
-    # manager subprocess both write this file concurrently. The rollback
-    # journal (sqlite's default) serializes all writers and blocks readers
-    # during a write; WAL lets readers proceed during a writer's transaction
-    # and cuts lock-contention errors between the two processes. busy_timeout
-    # makes SQLite retry internally for up to 5s on SQLITE_BUSY before
-    # raising, on top of the sqlite3 module's own 5s connect(timeout=...)
-    # retry loop — belt and suspenders since some call sites may not go
-    # through this helper.
-    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    # The server and the sprint-manager subprocess both write this file.
+    # journal_mode=WAL is persistent in the DB file and is set ONCE in
+    # init_db() (issue #2400), not per connection. The busy timeout is set here
+    # and only here: sqlite3.connect(timeout=...) installs the same busy
+    # handler as PRAGMA busy_timeout, so one value covers both.
+    conn = sqlite3.connect(DB_PATH, timeout=BUSY_TIMEOUT_MS / 1000.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_MS)}")
     try:
         yield conn
     finally:
         conn.close()
+
+
+def begin_write(conn: sqlite3.Connection) -> None:
+    """Start a write transaction with ``BEGIN IMMEDIATE`` (issue #2400).
+
+    Use before any read-then-write sequence. A deferred transaction that reads
+    first and then upgrades to a write lock fails at once with SQLITE_BUSY when
+    another writer got in between (busy_timeout does not apply to the upgrade).
+    BEGIN IMMEDIATE takes the write lock up front, so it waits on busy_timeout
+    instead. Any transaction already open on ``conn`` is committed first.
+    """
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+
+
+# ── Schema authority ──────────────────────────────────────────────────────────
+# `init_db()` is the SINGLE authority for the SQLite schema (issue #2399):
+# idempotent CREATE TABLE IF NOT EXISTS plus additive, best-effort ALTERs that
+# upgrade databases from older releases in place. There are no numbered
+# migrations and no Alembic for SQLite. After init_db() succeeds the schema
+# level is stamped into `PRAGMA user_version` so it can be read with
+# `get_schema_version()` (or `sqlite3 <db> 'PRAGMA user_version'`).
+# Bump SCHEMA_VERSION whenever init_db() gains a new table/column/index.
+SCHEMA_VERSION = 1
+
+
+def get_schema_version(conn: "sqlite3.Connection | None" = None) -> int:
+    """Return the schema level recorded in the DB (0 = never stamped)."""
+    if conn is not None:
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    with get_conn() as c:
+        return int(c.execute("PRAGMA user_version").fetchone()[0])
 
 
 def init_db():
@@ -278,6 +322,9 @@ def init_db():
         ) from exc
 
     with get_conn() as conn:
+        # WAL is persistent in the DB file: set once here, not per connection
+        # (issue #2400).
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS agents (
                 session_id  TEXT PRIMARY KEY,
@@ -343,15 +390,19 @@ def init_db():
         for col, coltype in [
             ("agent_role", "TEXT"),
             ("model_name", "TEXT"),
-            # ICA metered-path columns (issue #1672)
             ("cache_read_tokens", "INTEGER DEFAULT 0"),
             ("cache_write_tokens", "INTEGER DEFAULT 0"),
+            # Dispatch run that spawned the agent (#2695); NULL for manual sessions.
+            ("run_id", "TEXT"),
+            # Legacy: written by the removed claude-proxy/ICA routing. Kept so
+            # existing databases need no migration; nothing reads or writes it.
             ("ccproxy_profile", "TEXT"),
         ]:
             try:
                 conn.execute(f"ALTER TABLE token_usage ADD COLUMN {col} {coltype}")
             except Exception:
                 pass  # column already exists — ignore
+        _create_dispatch_events_table(conn)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS project_events (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -388,6 +439,9 @@ def init_db():
         _create_advisor_look_ahead_table(conn)
         _create_advisor_dismissed_table(conn)
         conn.commit()
+        # Stamp the schema level (never downgrade a DB written by a newer build).
+        if get_schema_version(conn) < SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
 
 
 def _create_ticket_status_table(conn: sqlite3.Connection) -> None:
@@ -606,48 +660,6 @@ def _create_brief_summaries_table(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (scope, project, date)
         )
     """)
-
-
-def get_brief_summary(scope: str, project: str, date: str) -> dict | None:
-    """Return the cached summary for (scope, project, date), or None."""
-    with get_conn() as conn:
-        _create_brief_summaries_table(conn)
-        row = conn.execute(
-            "SELECT summary, source, created_at FROM brief_summaries "
-            "WHERE scope = ? AND project = ? AND date = ?",
-            (scope, project or "", date),
-        ).fetchone()
-    if row is None:
-        return None
-    return {"summary": row["summary"], "source": row["source"],
-            "created_at": row["created_at"]}
-
-
-def set_brief_summary(scope: str, project: str, date: str, summary: str,
-                      source: str, created_at: str | None = None) -> None:
-    """Upsert the cached summary for (scope, project, date)."""
-    ts = created_at or _now_iso()
-    with get_conn() as conn:
-        _create_brief_summaries_table(conn)
-        conn.execute(
-            "INSERT OR REPLACE INTO brief_summaries "
-            "(scope, project, date, summary, source, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (scope, project or "", date, summary, source, ts),
-        )
-        conn.commit()
-
-
-def delete_brief_summary(scope: str, project: str, date: str) -> None:
-    """Clear the cached summary for (scope, project, date) — used by Regenerate."""
-    with get_conn() as conn:
-        _create_brief_summaries_table(conn)
-        conn.execute(
-            "DELETE FROM brief_summaries "
-            "WHERE scope = ? AND project = ? AND date = ?",
-            (scope, project or "", date),
-        )
-        conn.commit()
 
 
 # ── Daily brief artifact store (issue #841) ───────────────────────────────────
@@ -1105,12 +1117,33 @@ def _migrate_sprints_to_composite_pk(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+# Per-process cache of DB files whose lifecycle tables are already ensured, so
+# hot-path callers skip repeated DDL + backfills (issue #2954). Keyed by
+# (path, inode) so a deleted/recreated DB file is re-initialised.
+_LIFECYCLE_ENSURED: set[tuple[str, int]] = set()
+
+
+def _lifecycle_cache_key(conn: sqlite3.Connection) -> "tuple[str, int] | None":
+    try:
+        path = next(
+            (r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), ""
+        )
+        if not path:
+            return None  # in-memory / temp DB: never cache
+        return (path, os.stat(path).st_ino)
+    except Exception:
+        return None
+
+
 def _create_sprint_lifecycle_tables(conn: sqlite3.Connection) -> None:
     """Create the sprints + sprint_ticket_order tables (issue #757).
 
     Kept in its own helper so the lifecycle writers can ensure the tables exist
     without running the full init_db() migration first.
     """
+    key = _lifecycle_cache_key(conn)
+    if key is not None and key in _LIFECYCLE_ENSURED:
+        return
     _migrate_sprints_state_check(conn)
     _migrate_sprints_to_composite_pk(conn)
     conn.execute(_SPRINTS_TABLE_DDL)
@@ -1132,6 +1165,8 @@ def _create_sprint_lifecycle_tables(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS ix_sprint_ticket_order_label_pos "
         "ON sprint_ticket_order (label, position)"
     )
+    if key is not None:
+        _LIFECYCLE_ENSURED.add(key)
 
 
 _RUN_ARTIFACT_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -1228,7 +1263,7 @@ def _backfill_immediate_parent_labels(
         return
 
     # AC5: report count before writing so operators see the topology-change scope.
-    logging.info(
+    logging.debug(
         "backfill_immediate_parent: %d child sprint row(s) have NULL immediate_parent "
         "(merge topology may be incorrect — applying plan.json backfill, issue #2048)",
         len(null_rows),
@@ -1254,6 +1289,7 @@ def _backfill_immediate_parent_labels(
             pass
 
     updated = 0
+    skipped = 0
     for label, project in null_rows:
         parent_val: str | None = None
 
@@ -1284,18 +1320,15 @@ def _backfill_immediate_parent_labels(
             )
             updated += 1
         else:
-            logging.warning(
+            skipped += 1
+            logging.debug(
                 "backfill_immediate_parent: label=%r project=%r — "
                 "no plan.json parent found; immediate_parent left NULL "
                 "(merge topology falls back to base sprint, issue #2048)",
                 label, project,
             )
 
-    if updated:
-        logging.info(
-            "backfill_immediate_parent: updated %d/%d rows with immediate_parent from plan.json",
-            updated, len(null_rows),
-        )
+    logging.info("backfill_immediate_parent: backfilled %d, skipped %d", updated, skipped)
 
 
 def _backfill_sprint_project(
@@ -1407,6 +1440,7 @@ def ingest_sprint_run_artifact(
     _project = (project or "").strip()
     with get_conn() as conn:
         _create_sprint_lifecycle_tables(conn)
+        begin_write(conn)  # read-then-write (#2400)
         if _project:
             existing = conn.execute(
                 "SELECT label FROM sprints WHERE label = ? AND project = ?",
@@ -1712,6 +1746,7 @@ def _maybe_make_sprint_label_nullable(conn: sqlite3.Connection) -> None:
             "base_sha", "attempt_kind", "log_path", "provider", "is_ica",
             "cost_usd", "final_message", "transcript_path", "backend",
             "project", "session_id",
+            "dispatch_run_id", "input_tokens", "output_tokens",
         }
         copy_cols = [r["name"] for r in info if r["name"] in _known]
         col_list = ", ".join(copy_cols)
@@ -1743,7 +1778,10 @@ def _maybe_make_sprint_label_nullable(conn: sqlite3.Connection) -> None:
                     transcript_path  TEXT,
                     backend          TEXT,
                     project          TEXT,
-                    session_id       TEXT
+                    session_id       TEXT,
+                    dispatch_run_id  TEXT,
+                    input_tokens     INTEGER,
+                    output_tokens    INTEGER
                 )
             """)
             conn.execute(
@@ -1774,9 +1812,8 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
     One row per dispatched agent. `started_at`/`finished_at` are ISO-8601 UTC
     strings; `duration_seconds` is the wall-clock duration of the run. Kept in
     its own helper so the recorder can ensure the table exists without running
-    the full init_db() migration. Mirrors the Alembic migration
-    0009_add_agent_runs so the schema is identical on SQLite and Postgres.
-    `risk_tier` and `model_used` added by issue #790 (alembic 0010).
+    the full init_db() migration.
+    `risk_tier` and `model_used` added by issue #790.
     `attempt_kind` added by issue #787 (initial/fix_round/hang_continue).
     `session_id` added by issue #2246 (manual-run recorder).
     """
@@ -1828,12 +1865,12 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
         # Owning project (owner/repo). Sprint labels are unique only per repo, so
         # without this a same-numbered sprint in another project mixes in here.
         ("project", "TEXT"),
-        # LLM provider used for this run, e.g. 'ICA' (issue #1673).
+        # LLM provider used for this run (issue #1673).
         ("provider", "TEXT"),
-        # ICA metered-path tracking (issue #1672).
-        # is_ica=1 when CCPROXY_PROFILE was set at dispatch time (IBM Cloud metered path).
-        # cost_usd is the pre-computed USD estimate stored atomically at run close.
+        # Legacy: set by the removed claude-proxy/ICA routing. Kept so existing
+        # databases need no migration; nothing writes it any more.
         ("is_ica", "INTEGER DEFAULT 0"),
+        # cost_usd is a USD estimate stored at run close.
         ("cost_usd", "REAL"),
         # Durable agent narrative tail + Claude Code transcript path (issue #2021).
         # final_message: last ~4 KB of the run log, populated at run close.
@@ -1842,6 +1879,10 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
         ("transcript_path", "TEXT"),
         # Hook-driven session key for manual runs (issue #2246).
         ("session_id", "TEXT"),
+        # Dispatch run id + split token counts (#2695).
+        ("dispatch_run_id", "TEXT"),
+        ("input_tokens", "INTEGER"),
+        ("output_tokens", "INTEGER"),
     ):
         try:
             conn.execute(f"ALTER TABLE agent_runs ADD COLUMN {col} {typedef}")
@@ -1976,7 +2017,7 @@ def record_agent_start(
     backend: str | None = None,
     project: str | None = None,
     provider: str | None = None,
-    is_ica: bool = False,
+    dispatch_run_id: str | None = None,
 ) -> int | None:
     """Insert an agent_runs row at dispatch time and return its id (issue #764).
 
@@ -1988,8 +2029,7 @@ def record_agent_start(
     `attempt_kind` is one of 'initial', 'fix_round', or 'hang_continue' (issue #787).
     `log_path` is the absolute path to the issue log file (issue #783).
     `backend` is 'cline' or 'claude-code' (issue #920).
-    `provider` is the LLM provider identifier, e.g. 'ICA' (issue #1673).
-    `is_ica` is True when CCPROXY_PROFILE is set (IBM Cloud metered path) (issue #1672).
+    `provider` is the LLM provider identifier (issue #1673).
     Returns the new row id (used to close the exact run) or None on failure.
     """
     started_at = started_at or _now_iso()
@@ -1998,10 +2038,12 @@ def record_agent_start(
         cur = conn.execute(
             "INSERT INTO agent_runs "
             "(issue_number, sprint_label, agent, started_at, risk_tier, model_used, routing_reason, "
-            "worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider, is_ica) "
+            "worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider, "
+            "dispatch_run_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (int(issue_number), sprint_label, agent, started_at, risk_tier, model_used, routing_reason,
-             worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider, 1 if is_ica else 0),
+             worktree_sha, base_sha, attempt_kind, log_path, backend, project, provider,
+             dispatch_run_id),
         )
         conn.commit()
         return cur.lastrowid
@@ -2016,9 +2058,10 @@ def record_agent_finish(
     outcome: str | None = None,
     total_tokens: int | None = None,
     run_id: int | None = None,
-    is_ica: bool = False,
     cost_usd: float | None = None,
     transcript_path: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
 ) -> None:
     """Close the open agent_runs row with finish time, duration and outcome (#764).
 
@@ -2026,8 +2069,8 @@ def record_agent_finish(
     still-open run (finished_at IS NULL) matching issue/sprint/agent is closed.
     `duration_seconds` is used as supplied (the dispatcher passes a precise
     monotonic measurement — issue #764 AC3); when omitted it is computed from the
-    start/finish timestamps. `is_ica` and `cost_usd` are written atomically with
-    the finish record for ICA metered-path runs (issue #1672 AC4).
+    start/finish timestamps. `cost_usd` is written atomically with the finish
+    record when supplied.
     `final_message` is populated from the tail of the stored `log_path` via
     `_read_log_tail` (issue #2021 AC2). `transcript_path` is stored when
     supplied by the caller (issue #2021 AC2).
@@ -2036,6 +2079,7 @@ def record_agent_finish(
     finished_at = finished_at or _now_iso()
     with get_conn() as conn:
         _create_agent_runs_table(conn)
+        begin_write(conn)  # read-then-write (#2400)
         if run_id is not None:
             row = conn.execute(
                 "SELECT id, started_at, log_path FROM agent_runs WHERE id = ?", (run_id,)
@@ -2055,17 +2099,19 @@ def record_agent_finish(
         final_message = _read_log_tail(row["log_path"])
         conn.execute(
             "UPDATE agent_runs SET finished_at = ?, duration_seconds = ?, "
-            "outcome = ?, total_tokens = ?, is_ica = ?, cost_usd = ?, "
-            "final_message = ?, transcript_path = ? WHERE id = ?",
+            "outcome = ?, total_tokens = ?, cost_usd = ?, "
+            "final_message = ?, transcript_path = ?, "
+            "input_tokens = ?, output_tokens = ? WHERE id = ?",
             (
                 finished_at,
                 None if duration_seconds is None else int(duration_seconds),
                 outcome,
                 None if total_tokens is None else int(total_tokens),
-                1 if is_ica else 0,
                 cost_usd,
                 final_message,
                 transcript_path,
+                None if input_tokens is None else int(input_tokens),
+                None if output_tokens is None else int(output_tokens),
                 row["id"],
             ),
         )
@@ -2114,6 +2160,7 @@ def record_manual_run_close(
         finished_at = finished_at or _now_iso()
         with get_conn() as conn:
             _create_agent_runs_table(conn)
+            begin_write(conn)  # read-then-write (#2400)
             row = conn.execute(
                 "SELECT id, started_at FROM agent_runs "
                 "WHERE session_id = ? AND finished_at IS NULL "
@@ -2351,6 +2398,29 @@ def _set_sprint_terminal(label: str, state: str, end_reason: str | None,
         conn.commit()
 
 
+def mark_sprint_completed(label: str, project: str) -> bool:
+    """Write lifecycle ``completed`` for a shipped sprint, exactly once (#2853).
+
+    Returns True only when this call changed the row. A running sprint is never
+    touched; an already-completed one is a no-op, so repeat board loads do not
+    rewrite ``ended_at``.
+    """
+    cur = get_sprint(label, project=project)
+    state = canonical_lifecycle(cur["state"]) if cur else None
+    if state in ("completed", "running"):
+        return False
+    _set_sprint_terminal(label, "completed", "merged or signed off", None, project=project)
+    return True
+
+
+def delete_sprint_row(label: str, project: str) -> None:
+    """Delete the local sprints row. Local DB only (#2853)."""
+    with get_conn() as conn:
+        _create_sprint_lifecycle_tables(conn)
+        conn.execute("DELETE FROM sprints WHERE label = ? AND project = ?", (label, project))
+        conn.commit()
+
+
 def rename_sprint(old_label: str, new_label: str, project: str | None = None) -> None:
     """Rename a sprint and its ticket-order rows (issue #758).
 
@@ -2403,6 +2473,26 @@ def ensure_sprint_draft_row(label: str, project: str) -> None:
             VALUES (?, ?, 'draft', ?)
             """,
             (label, project, _now_iso()),
+        )
+        conn.commit()
+
+
+def set_sprint_parent_label(label: str, project: str, parent_label: str) -> None:
+    """Create a draft row for *label* carrying ``parent_label`` (issue #2489).
+
+    Used when a child sprint is minted by the retry-child API before it has ever
+    been dispatched, so History groups it under its parent immediately.
+    """
+    with get_conn() as conn:
+        _create_sprint_lifecycle_tables(conn)
+        conn.execute(
+            """
+            INSERT INTO sprints (label, project, state, created_at, parent_label)
+            VALUES (?, ?, 'draft', ?, ?)
+            ON CONFLICT(label, project) DO UPDATE SET
+                parent_label = excluded.parent_label
+            """,
+            (label, project, _now_iso(), parent_label),
         )
         conn.commit()
 
@@ -2837,6 +2927,76 @@ def record_event(
         conn.commit()
 
 
+# ── Dispatch events feed (issue #2701) ────────────────────────────────────────
+# Append-only. The name `events` is already the structured activity log, so the
+# feed lives in `dispatch_events`. Only INSERT and SELECT exist for it; its
+# AUTOINCREMENT id is the monotonically increasing cursor.
+
+def _create_dispatch_events_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS dispatch_events (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            type       TEXT NOT NULL,
+            project    TEXT NOT NULL DEFAULT '',
+            run_id     TEXT,
+            ticket     INTEGER,
+            step       TEXT,
+            payload    TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def record_dispatch_event(
+    type: str,
+    project: str | None = None,
+    run_id: str | None = None,
+    ticket: int | None = None,
+    step: str | None = None,
+    payload: dict | None = None,
+) -> int:
+    """Append one row to dispatch_events; returns its id (the cursor)."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with get_conn() as conn:
+        _create_dispatch_events_table(conn)
+        cur = conn.execute(
+            "INSERT INTO dispatch_events "
+            "(type, project, run_id, ticket, step, payload, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (type, project or "", run_id, ticket, step,
+             json.dumps(payload or {}), now),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
+
+def get_dispatch_events(
+    since: int = 0, project: str | None = None, limit: int = 500
+) -> list[dict]:
+    """Events with id > since, ascending, optionally for one project."""
+    sql = "SELECT * FROM dispatch_events WHERE id > ?"
+    args: list = [since]
+    if project:
+        sql += " AND project = ?"
+        args.append(project)
+    sql += " ORDER BY id ASC LIMIT ?"
+    args.append(limit)
+    with get_conn() as conn:
+        _create_dispatch_events_table(conn)
+        rows = conn.execute(sql, args).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["payload"] = json.loads(d["payload"])
+        except (TypeError, ValueError):
+            d["payload"] = {}
+        out.append(d)
+    return out
+
+
 def record_project_event(
     project: str,
     source: str,
@@ -2939,17 +3099,18 @@ def record_token_usage(
     model_name: str | None = None,
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
-    ccproxy_profile: str | None = None,
+    run_id: str | None = None,
 ) -> None:
     now = utc_now()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO token_usage
                (session_id, project, input_tokens, output_tokens, recorded_at,
-                agent_role, model_name, cache_read_tokens, cache_write_tokens, ccproxy_profile)
+                agent_role, model_name, cache_read_tokens, cache_write_tokens, run_id)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (session_id, project, input_tokens, output_tokens, now,
-             agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0, ccproxy_profile),
+             agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0,
+             run_id),
         )
         conn.commit()
 
@@ -2971,131 +3132,6 @@ def sum_token_usage_window(agent_role: str, since_utc: str, until_utc: str) -> t
             (agent_role, since_utc, until_utc),
         ).fetchone()
     return (int(row["tin"]), int(row["tout"])) if row else (0, 0)
-
-
-def sum_token_usage_window_full(
-    agent_role: str, since_utc: str, until_utc: str
-) -> tuple[int, int, int, int, bool]:
-    """Return (raw_input, output, cache_read, cache_write, is_ica) for an agent role window.
-
-    Extends sum_token_usage_window with the ICA-specific breakdown (issue #1672).
-    `raw_input` = input_tokens - cache_read_tokens (uncached input only).
-    `is_ica` is True when any row in the window has ccproxy_profile set (i.e. CCPROXY_PROFILE
-    was active during the dispatch). Falls back gracefully when cache columns are absent.
-    """
-    try:
-        with get_conn() as conn:
-            row = conn.execute(
-                """SELECT
-                       COALESCE(SUM(input_tokens), 0)       AS tin,
-                       COALESCE(SUM(output_tokens), 0)      AS tout,
-                       COALESCE(SUM(cache_read_tokens), 0)  AS tcr,
-                       COALESCE(SUM(cache_write_tokens), 0) AS tcw,
-                       MAX(CASE WHEN ccproxy_profile IS NOT NULL THEN 1 ELSE 0 END) AS has_ica
-                   FROM token_usage
-                   WHERE agent_role = ? AND recorded_at >= ? AND recorded_at <= ?""",
-                (agent_role, since_utc, until_utc),
-            ).fetchone()
-        if row is None:
-            return (0, 0, 0, 0, False)
-        tin = int(row["tin"])
-        tout = int(row["tout"])
-        tcr = int(row["tcr"])
-        tcw = int(row["tcw"])
-        is_ica = bool(row["has_ica"])
-        # raw_input = total input stored (raw + cache_read as sent by hook) minus cache_read
-        raw_input = max(0, tin - tcr)
-        return (raw_input, tout, tcr, tcw, is_ica)
-    except Exception:
-        # Graceful fallback: cache columns may not exist on old DBs
-        tin, tout = sum_token_usage_window(agent_role, since_utc, until_utc)
-        return (tin, tout, 0, 0, False)
-
-
-def _compute_ica_cost_usd(
-    raw_input_tokens: int,
-    output_tokens: int,
-    cache_read_tokens: int,
-    cache_write_tokens: int,
-    model_name: str | None,
-    price_map: dict | None,
-) -> float | None:
-    """Compute ICA USD cost from token breakdown and a price_map (issue #1672 AC2).
-
-    Uses the model's `in` and `out` rates from price_map ($/million tokens).
-    Cache read costs 10% of the input rate; cache write costs 125% of the input rate
-    (standard Anthropic cache pricing ratios, applicable on the ICA metered path).
-    Returns None when price_map is absent or the model is not found in it.
-    """
-    if not price_map or not model_name:
-        return None
-    model_key = (model_name or "").lower()
-    entry = price_map.get(model_key) or price_map.get(model_key.split("-20")[0])
-    if not entry:
-        return None
-    rate_in = float(entry.get("in", 0)) / 1_000_000
-    rate_out = float(entry.get("out", 0)) / 1_000_000
-    rate_cr = rate_in * 0.10   # cache read: 10% of input rate
-    rate_cw = rate_in * 1.25   # cache write: 125% of input rate
-    cost = (
-        raw_input_tokens * rate_in
-        + output_tokens * rate_out
-        + cache_read_tokens * rate_cr
-        + cache_write_tokens * rate_cw
-    )
-    return cost
-
-
-def ica_sprint_cost_summary(
-    sprint_label: str, project: str | None = None
-) -> dict:
-    """Return ICA cost totals for a sprint, read from agent_runs (issue #1672 AC5/AC6).
-
-    Only includes runs where is_ica=1, outcome in ('success','pass'), and cost_usd
-    is not NULL and > 0 (AC7). Returns a dict:
-      {is_ica, run_count, total_tokens, cost_usd}
-    All values are read from the DB — no re-computation at call time (AC6).
-    """
-    # Outcomes that represent successful/completed runs (exclude failed/crashed)
-    _SUCCESS_OUTCOMES = ("success", "pass")
-    try:
-        with get_conn() as conn:
-            _create_agent_runs_table(conn)
-            if project:
-                rows = conn.execute(
-                    """SELECT total_tokens, cost_usd
-                       FROM agent_runs
-                       WHERE sprint_label = ?
-                         AND project = ?
-                         AND is_ica = 1
-                         AND outcome IN ('success', 'pass')
-                         AND cost_usd IS NOT NULL
-                         AND cost_usd > 0""",
-                    (sprint_label, project),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    """SELECT total_tokens, cost_usd
-                       FROM agent_runs
-                       WHERE sprint_label = ?
-                         AND is_ica = 1
-                         AND outcome IN ('success', 'pass')
-                         AND cost_usd IS NOT NULL
-                         AND cost_usd > 0""",
-                    (sprint_label,),
-                ).fetchall()
-    except Exception:
-        rows = []
-
-    run_count = len(rows)
-    total_tokens = sum(int(r["total_tokens"] or 0) for r in rows)
-    cost_usd = sum(float(r["cost_usd"] or 0.0) for r in rows)
-    return {
-        "is_ica": run_count > 0,
-        "run_count": run_count,
-        "total_tokens": total_tokens,
-        "cost_usd": round(cost_usd, 6),
-    }
 
 
 def get_earliest_token_row_after(after_utc: str | None = None) -> str | None:
@@ -3252,3 +3288,40 @@ def get_debug_token_usage() -> dict:
         "latest_recorded_at": latest_row["ts"] if latest_row and latest_row["ts"] else None,
         "tokens_today":       int(today_row["total"]),
     }
+
+
+
+# ── Retention ────────────────────────────────────────────────────────────────
+# Growth tables and the column holding each row's timestamp. Timestamps are
+# stored in several ISO-ish shapes, all of which begin ``YYYY-MM-DD``, so the
+# cutoff is compared on that 10-char prefix.
+_RETENTION_TABLES = (
+    ("events", "timestamp"),
+    ("token_usage", "recorded_at"),
+    ("session_events", "created_at"),
+)
+
+
+def prune_old_rows(retention_days: int) -> dict[str, int]:
+    """Delete rows older than ``retention_days`` from the growth tables.
+
+    Returns ``{table: rows_deleted}``. ``retention_days <= 0`` is a no-op, so
+    retention stays opt-in (``COMMANDER_RETENTION_DAYS``).
+    """
+    from datetime import datetime, timedelta, timezone
+
+    if retention_days <= 0:
+        return {}
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).strftime("%Y-%m-%d")
+    deleted: dict[str, int] = {}
+    with get_conn() as conn:
+        for table, col in _RETENTION_TABLES:
+            try:
+                cur = conn.execute(
+                    f"DELETE FROM {table} WHERE substr({col}, 1, 10) < ?", (cutoff,)
+                )
+                deleted[table] = cur.rowcount
+            except sqlite3.OperationalError:
+                continue  # table absent on this deployment
+        conn.commit()
+    return deleted

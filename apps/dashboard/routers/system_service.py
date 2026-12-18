@@ -26,23 +26,74 @@ def _server():
     return server
 
 
-def get_version() -> JSONResponse:
-    """Return build metadata for the running process (issue #421).
+# Capability name -> (HTTP method, route path template) (issue #2698).
+CAPABILITY_ROUTES: dict[str, tuple[str, str]] = {
+    "runs": ("GET", "/api/sprints/{sprint_label}/runs"),
+    "status": ("GET", "/api/status"),
+    "events": ("GET", "/api/events"),
+    "dispatch_log": ("GET", "/api/sprints/dispatch/{run_id}/events"),
+    "retry_child": ("POST", "/api/sprints/{sprint_label}/retry-child"),
+    "usage_summary": ("GET", "/api/usage/summary"),
+    "llm_slots": ("GET", "/api/llm/slots"),
+    "overnight_queue": ("POST", "/api/sprints/{sprint_label}/overnight"),
+}
 
-    Response shape:
-    {
-      "git_sha": "<full-commit-hash>",
-      "branch": "main",
-      "build_timestamp": "2026-05-30T12:00:00+00:00"
-    }
+_VALID_ENVS = ("prd", "uat", "dev")
+
+
+def resolve_env(raw: str | None) -> str:
+    """Map a raw environment value to prd/uat/dev; anything else is dev."""
+    value = (raw or "").strip().lower()
+    return value if value in _VALID_ENVS else "dev"
+
+
+def iter_route_keys(routes, prefix: str = ""):
+    """Yield (METHOD, full_path) for every route, descending into included routers.
+
+    Newer FastAPI wraps ``include_router`` results in lazy objects that expose
+    ``original_router`` + ``include_context`` instead of ``path``.
     """
+    for r in routes:
+        path = getattr(r, "path", None)
+        if path is not None:
+            for m in getattr(r, "methods", None) or ():
+                yield (m, prefix + path)
+            continue
+        inner = getattr(r, "original_router", None)
+        if inner is not None:
+            ctx = getattr(r, "include_context", None)
+            sub = prefix + (getattr(ctx, "prefix", "") or "")
+            yield from iter_route_keys(inner.routes, sub)
+        elif getattr(r, "routes", None):
+            yield from iter_route_keys(r.routes, prefix)
+
+
+def registered_capabilities(app) -> list[str]:
+    """Capabilities whose (method, path) route is registered on ``app``."""
+    routes = set(iter_route_keys(app.routes))
+    return [
+        name for name, (method, path) in CAPABILITY_ROUTES.items()
+        if (method, path) in routes
+    ]
+
+
+def get_version(app=None) -> JSONResponse:
+    """Return build identity and capabilities for the running process.
+
+    Pure in-memory: no DB, git or LLM access at request time (issue #2698).
+    """
+    import os  # noqa: PLC0415
     srv = _server()
+    app = app if app is not None else srv.app
+    from .mirror_staleness import add_stale, all_project_repos  # noqa: PLC0415
     return JSONResponse(
-        content={
-            "git_sha": srv._GIT_SHA,
-            "branch": srv._GIT_BRANCH,
-            "build_timestamp": srv._BUILD_TIMESTAMP,
-        },
+        content=add_stale({
+            "sha": srv._GIT_SHA or "unknown",
+            "branch": srv._GIT_BRANCH or "unknown",
+            "env": resolve_env(os.environ.get("ENVIRONMENT")),
+            "started_at": srv._STARTED_AT,
+            "capabilities": registered_capabilities(app),
+        }, all_project_repos()),
         headers={"Cache-Control": "no-cache, must-revalidate"},
     )
 
@@ -107,6 +158,36 @@ def get_diagnostics_page():
 
 # ── Issue #1247: health, environment, repo/config, github/labels ──────────────
 
+def _baseline_regens() -> list:
+    """Baseline regens currently running (issue #2514)."""
+    try:
+        from services.sprint_manager.merge_baseline import active_baseline_regens
+        return active_baseline_regens()
+    except Exception:
+        return []
+
+
+def _auth_status() -> str:
+    from routers.auth import auth_status  # noqa: PLC0415
+    return auth_status()
+
+
+def _backup_health() -> dict:
+    """Off-box backup flag for /api/health (computed per request; env-only, cheap)."""
+    try:
+        import backup  # noqa: PLC0415
+        offbox = bool(backup.off_box_backup_configured())
+    except Exception:
+        offbox = False
+    out: dict = {"offbox": offbox}
+    if not offbox:
+        out["warning"] = (
+            "No off-box DB backup configured (set COMMANDER_BACKUP_REPO); "
+            "local backups do not survive loss of this disk."
+        )
+    return out
+
+
 async def check_health() -> "JSONResponse":
     """Run the full health check and return a cached JSONResponse.
 
@@ -124,7 +205,7 @@ async def check_health() -> "JSONResponse":
     if srv._health_cache is not None:
         ts, cached = srv._health_cache
         if now - ts < srv._HEALTH_CACHE_TTL:
-            return JSONResponse(content=cached, status_code=200)
+            return JSONResponse(content={**cached, "auth": _auth_status(), "backup": _backup_health()}, status_code=200)
 
     checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     loop = asyncio.get_event_loop()
@@ -165,10 +246,11 @@ async def check_health() -> "JSONResponse":
         "orphan_pids": orphan_pids,
         "orphans_removed": srv._orphans_removed_total,
         "recent_dispatches": recent_dispatches,
+        "baseline_regens": _baseline_regens(),
         "checked_at": checked_at,
     }
     srv._health_cache = (now, response)
-    return JSONResponse(content=response, status_code=200)
+    return JSONResponse(content={**response, "auth": _auth_status(), "backup": _backup_health()}, status_code=200)
 
 
 def get_environment() -> dict:

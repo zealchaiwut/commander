@@ -37,3 +37,19 @@ def get_backup_status() -> dict:
     if not BACKUP_AVAILABLE or _backup_module is None:
         raise HTTPException(status_code=503, detail="Backup module not available")
     return _backup_module.get_backup_status()
+
+
+def get_local_backup_status() -> dict:
+    """Restore-verification result and off-box warning for the local DB backups.
+
+    ``apps/dashboard/backup.py`` shares its module name with the sprint_manager
+    one, so it is loaded by file path to avoid the clash.  State is read from
+    the persisted ``restore_verify.json`` (issue #2401).
+    """
+    import importlib.util
+
+    path = Path(__file__).resolve().parent.parent / "backup.py"
+    spec = importlib.util.spec_from_file_location("dashboard_local_backup", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.get_local_backup_status()

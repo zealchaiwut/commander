@@ -45,7 +45,6 @@ FORMERLY_SERVER_ROUTES = [
     ("POST", "/api/projects"),
     ("DELETE", "/api/projects/{owner}/{repo_name}"),
     ("GET", "/api/projects/{project}/running-sprint"),
-    ("POST", "/api/projects/{owner}/{repo_name}/approve-batch"),
     ("POST", "/api/projects/init"),
     ("GET", "/api/project-details"),
     ("POST", "/api/projects/{owner}/{repo_name}/sprint-branch-merge"),
@@ -71,7 +70,6 @@ FORMERLY_SERVER_ROUTES = [
     ("GET", "/api/open-issues"),
     ("POST", "/api/sprints/batch-labels"),
     # sprint run / management
-    ("POST", "/api/sprint-run"),
     ("GET", "/api/sprint-management/issues"),
     # estimates
     ("GET", "/api/sprints/{sprint_label}/estimate-summary"),
@@ -103,8 +101,6 @@ FORMERLY_SERVER_ROUTES = [
     ("POST", "/api/tickets/bulk/{job_id}/retry-all"),
     ("POST", "/api/tickets/bulk/{job_id}/size-remedy-comment"),
     ("POST", "/api/tickets/bulk/{job_id}/size-remedy-images"),
-    # deploy
-    ("POST", "/api/deploy/promote"),
     # mis-sizing
     ("GET", "/api/sprints/{sprint_label}/mis-sizing-flags"),
     ("POST", "/api/sprints/{sprint_label}/mis-sizing-flags/generate"),
@@ -198,14 +194,8 @@ def app_routes():
     os.environ.setdefault("COMMANDER_DISABLE_NEON", "1")
     os.environ.setdefault("DB_PATH", "/tmp/commander-test-1267.db")
     import server
-    route_set = set()
-    for route in server.app.routes:
-        path = getattr(route, "path", None)
-        methods = getattr(route, "methods", None)
-        if path and methods:
-            for m in methods:
-                route_set.add((m.upper(), path))
-    return route_set
+    from route_utils import route_method_paths
+    return route_method_paths(server.app)
 
 
 class TestRouteInventoryPreserved:
@@ -275,7 +265,6 @@ class TestRoutersExist:
         "calibration",
         "metrics",
         "finish_card",
-        "deploy",
         "mis_sizing",
     ]
 

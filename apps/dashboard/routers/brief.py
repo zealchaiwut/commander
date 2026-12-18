@@ -14,7 +14,6 @@ daily-report job are gone; lookout's situation.md is the replacement digest.
 """
 from __future__ import annotations
 
-import logging
 from typing import Optional
 
 from fastapi import APIRouter
@@ -22,7 +21,6 @@ from pydantic import BaseModel
 
 from . import brief_service
 
-_log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["brief"])
 

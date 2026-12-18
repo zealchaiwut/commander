@@ -133,7 +133,7 @@ globalThis._smgmtToggleEstVsActual = _noop;
 
 // ── Import modules under test ─────────────────────────────────────────────────
 
-const { _smgmtCardHtml, _smgmtLoadConflicts, _smgmtLoadDepOrder } = await import(
+const { _smgmtCardHtml, _smgmtLoadConflicts, _smgmtLoadDepOrder, loadSprintMgmt } = await import(
   '../../apps/dashboard/static/src/sprint-board/board-render.js'
 );
 
@@ -208,6 +208,97 @@ test('AC2 — planning card includes pi-stale-slot for stale-estimate injection'
   );
   assert.ok(html.includes('pi-stale-sprint-100'),
     'card must contain pi-stale-${label} slot for stale-estimate injection');
+});
+
+// Behavioral AC2 (#2294): drive the real loaders with a /api/board payload
+// (the only way _smgmtAggregateCards is populated) and assert the data and
+// badge updates they emit — not just that the symbols exist.
+
+async function _loadBoardWith(label, card) {
+  const realFetch = globalThis.fetch;
+  globalThis._cachedFullRepo = { test: 'owner/test' };
+  globalThis.document = {
+    getElementById: (id) => (id === 'smgmt-sprint-list' ? { innerHTML: '' } : null),
+    querySelector: () => null,
+  };
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ sections: { draft: [{ label, ...card }] } }),
+  });
+  try {
+    await loadSprintMgmt(true); // render errors on stubs are swallowed; the card index is set first
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const _backlog = (...nums) => nums.map((n) => ({ number: n, status: 'backlog' }));
+
+test('AC2 behavior — _smgmtLoadConflicts records both sides of a conflict and updates badges', async () => {
+  await _loadBoardWith('sprint-200', {
+    conflicts: {
+      conflicts: [{
+        ticket1_id: 1, ticket1_title: 'One',
+        ticket2_id: 2, ticket2_title: 'Two',
+        shared_files: ['a.py', 'b.py'],
+      }],
+    },
+  });
+  const badged = [];
+  globalThis._smgmtUpdateConflictBadge = (n) => badged.push(n);
+  globalThis._smgmtConflictsByIssue = {};
+  await _smgmtLoadConflicts(['sprint-200'], { 'sprint-200': _backlog(1, 2, 3) });
+
+  assert.deepStrictEqual(globalThis._smgmtConflictsByIssue[1],
+    [{ partnerId: 2, partnerTitle: 'Two', sharedFiles: ['a.py', 'b.py'] }]);
+  assert.deepStrictEqual(globalThis._smgmtConflictsByIssue[2],
+    [{ partnerId: 1, partnerTitle: 'One', sharedFiles: ['a.py', 'b.py'] }]);
+  assert.strictEqual(globalThis._smgmtConflictsByIssue[3], undefined,
+    'a ticket with no conflict must have no entry');
+  assert.deepStrictEqual(badged.sort(), [1, 2, 3], 'badge refreshed for every pending ticket');
+});
+
+test('AC2 behavior — _smgmtLoadConflicts skips sprints with fewer than 2 backlog tickets', async () => {
+  await _loadBoardWith('sprint-201', {
+    conflicts: { conflicts: [{ ticket1_id: 1, ticket2_id: 2, shared_files: ['x'] }] },
+  });
+  globalThis._smgmtConflictsByIssue = {};
+  globalThis._smgmtUpdateConflictBadge = () => assert.fail('must not touch badges');
+  await _smgmtLoadConflicts(['sprint-201'], { 'sprint-201': _backlog(1) });
+  assert.deepStrictEqual(globalThis._smgmtConflictsByIssue, {});
+});
+
+test('AC2 behavior — _smgmtLoadDepOrder maps dep_hints to per-ticket upstream/downstream', async () => {
+  await _loadBoardWith('sprint-202', {
+    dep_order: {
+      has_cycle: false,
+      dep_hints: { 10: { upstream: [], downstream: [11] }, 11: { upstream: [10], downstream: [] } },
+    },
+  });
+  const badged = [];
+  globalThis._smgmtUpdateDepOrderBadge = (n) => badged.push(n);
+  globalThis._smgmtDepOrderByIssue = {};
+  await _smgmtLoadDepOrder(['sprint-202'], { 'sprint-202': _backlog(10, 11) });
+
+  assert.deepStrictEqual(globalThis._smgmtDepOrderByIssue[10],
+    { upstream: [], downstream: [11], inCycle: false });
+  assert.deepStrictEqual(globalThis._smgmtDepOrderByIssue[11],
+    { upstream: [10], downstream: [], inCycle: false });
+  assert.deepStrictEqual(badged.sort(), [10, 11]);
+});
+
+test('AC2 behavior — _smgmtLoadDepOrder flags only the tickets in a dependency cycle', async () => {
+  await _loadBoardWith('sprint-203', {
+    dep_order: { has_cycle: true, in_cycle_tickets: [20, 21] },
+  });
+  globalThis._smgmtUpdateDepOrderBadge = _noop;
+  globalThis._smgmtDepOrderByIssue = {};
+  await _smgmtLoadDepOrder(['sprint-203'], { 'sprint-203': _backlog(20, 21, 22) });
+
+  assert.deepStrictEqual(globalThis._smgmtDepOrderByIssue[20], { upstream: [], downstream: [], inCycle: true });
+  assert.deepStrictEqual(globalThis._smgmtDepOrderByIssue[21], { upstream: [], downstream: [], inCycle: true });
+  assert.strictEqual(globalThis._smgmtDepOrderByIssue[22], undefined);
 });
 
 // ── AC3: Estimate-vs-actual reachable in ≤2 clicks ───────────────────────────

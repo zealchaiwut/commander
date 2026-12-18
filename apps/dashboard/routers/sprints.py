@@ -11,12 +11,14 @@ finish_sprint, set_sprint_status — plus get_sprint_management_issues,
 get_sprint_estimate_vs_actual, get_sprint_estimate_summary and
 get_sprint_branch_status.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import Depends, APIRouter, HTTPException, Request
+from github_client import require_local_only as _require_local_only
 from pydantic import BaseModel
 
 import config
 
 from . import brief
+from . import overnight_queue
 from . import sprints_service
 from .board_cache import invalidate_board
 
@@ -27,6 +29,7 @@ router = APIRouter(tags=["sprints"])
 # router declares full paths and carries no prefix, so include_router mounts
 # them unchanged.
 router.include_router(brief.router)
+router.include_router(overnight_queue.router)  # overnight queue API (#2706)
 
 class SprintOrderBody(BaseModel):
     order: list[str]
@@ -118,6 +121,27 @@ def rerun_sprint(sprint_label: str, body: SprintRerunBody | None = None):
     return result.to_dict()
 
 
+class RetryChildBody(BaseModel):
+    """Body for POST /api/sprints/{label}/retry-child (issue #2489)."""
+
+    project: str
+    tickets: list[int] = []  # empty -> every failed ticket in the sprint
+    mode: str = "ticket"  # "ticket" | "step"
+    note: str | None = None
+
+
+@router.post("/api/sprints/{sprint_label}/retry-child")
+def retry_child_sprint(sprint_label: str, body: RetryChildBody):
+    """Move failed tickets into a child sprint ``sprint-N.k`` and reset them.
+
+    Does not dispatch; call ``/api/sprints/{child}/dispatch`` afterwards.
+    """
+    result = sprints_service.retry_child(
+        sprint_label, body.project, body.tickets, body.mode, body.note)
+    invalidate_board(body.project)
+    return result
+
+
 class SprintDispatchBody(BaseModel):
     """Body for POST /api/sprints/{label}/dispatch (issue #2315 / #2353).
 
@@ -133,7 +157,19 @@ class SprintDispatchBody(BaseModel):
     order: str | None = None  # "dag" | None (default: ascending issue number)
     repo: str | None = None
     cwd: str | None = None
+    # Pipeline coder N+1 with tester N (#2510); None defers to sprint.yaml dispatch.pipeline.
+    pipeline: bool | None = None
+    # True keeps the old behaviour: stop the run at the first failed ticket (#2912).
+    stop_on_failure: bool = False
     baseline_note: str | None = None
+    # "ui" from the dashboard, "claude-code:<session>" from a Claude Code
+    # session; absent -> "api" (#2495).
+    started_by: str | None = None
+    # Mobile Dispatch sheet (#2938). ``mode`` opts into queue-instead-of-409:
+    # "overnight" retries failures as child sprints, "once" does not. Absent
+    # (desktop, Claude Code) keeps the historical behaviour incl. the 409.
+    mode: str | None = None
+    signoff: bool = False
 
 
 def _commander_repo_root():
@@ -194,8 +230,117 @@ def _resolve_dispatch_tickets(
     return tickets
 
 
+def _ensure_sprint_branch_best_effort(sprint_label, repo, cwd):
+    if not repo:
+        return None
+    try:
+        from services.sprint_manager.sprint_branch import ensure_sprint_branch  # noqa: PLC0415
+        return ensure_sprint_branch(sprint_label, repo, cwd=str(cwd))
+    except Exception as exc:
+        import logging as _logging
+        _logging.getLogger(__name__).warning(
+            "sprint branch creation failed for %s/%s: %s", repo, sprint_label, exc,
+        )
+        return None
+
+
+def _refuse_if_dispatch_active(repo_root, sprint_label, repo):
+    """409 when a dispatch for this sprint/repo is already queued or running.
+
+    Kept for existing callers/tests; the dispatch/overnight endpoints now use
+    ``_reuse_or_refuse_active`` (#2697).
+    """
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    active = list_dispatch_runs(repo_root, sprint_label=sprint_label, repo=repo)
+    if active:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"a dispatch for {sprint_label} is already active "
+                f"(run {active[0].get('run_id')}); stop it or wait for it to finish"
+            ),
+        )
+
+
+def _reuse_or_refuse_active(repo_root, sprint_label, repo):
+    """Handle an already-active run in this project (#2697).
+
+    Same sprint running -> return the existing run payload with
+    ``reused: true`` (no new run). A different sprint running in the same
+    project -> 409 with ``running_label`` and ``run_id``. Runs in other
+    projects are ignored by the repo filter. Returns None when clear.
+    """
+    from fastapi.responses import JSONResponse  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    active = list_dispatch_runs(repo_root, repo=repo)
+    if not active:
+        return None
+    same = [r for r in active if r.get("sprint_label") == sprint_label]
+    if same:
+        return {**same[0], "reused": True}
+    other = active[0]
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": (
+                f"sprint {other.get('sprint_label')} is already running "
+                f"(run {other.get('run_id')}); wait for it to finish or stop it"
+            ),
+            "running_label": other.get("sprint_label"),
+            "run_id": other.get("run_id"),
+        },
+    )
+
+
+def _started_by(request: Request, body_value: str | None) -> str:
+    """``Claude Code`` when X-Commander-Client: claude-code (#2862); else the old value."""
+    client = (request.headers.get("x-commander-client") or "").strip().lower()
+    if client == "claude-code":
+        return "Claude Code"
+    return (body_value or "").strip() or "api"
+
+
+def _dispatch_or_queue(sprint_label, body, repo, repo_root):
+    """Mobile dispatch (#2938): start now when the project is idle, else queue.
+
+    Both go through the overnight queue service so ``signoff`` is honoured the
+    same way. A running project yields 200 ``status: queued`` naming the
+    running sprint -- never a 409.
+    """
+    from services.sprint_manager import overnight_queue_service as svc  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    from . import overnight_queue as oqr  # noqa: PLC0415
+
+    mode = (body.mode or "").lower()
+    if mode not in ("overnight", "once"):
+        raise HTTPException(status_code=400, detail="mode must be 'overnight' or 'once'")
+    if not repo:
+        raise HTTPException(status_code=400, detail="repo is required to dispatch")
+
+    active = list_dispatch_runs(repo_root, repo=repo)
+    same = [r for r in active if r.get("sprint_label") == sprint_label]
+    if same:
+        return {**same[0], "reused": True, "status": "started", "sprint_label": sprint_label}
+    running = active[0].get("sprint_label") if active else None
+
+    def _clear() -> bool:
+        return not list_dispatch_runs(repo_root, repo=repo)
+
+    rec = svc.create_queue(
+        project=repo, sprints=[sprint_label], signoff=body.signoff, stop_after=None,
+        max_child_retries=svc.DEFAULT_MAX_CHILD_RETRIES if mode == "overnight" else 0,
+        repo_root=repo_root, ops=oqr._build_ops(repo, body.signoff),
+        wait_fn=_clear if running else None,
+    )
+    out = {"queue_id": rec["queue_id"], "sprint_label": sprint_label, "mode": mode,
+           "signoff": body.signoff, "status": "queued" if running else "started"}
+    if running:
+        out["queued_after"] = running
+    return out
+
+
 @router.post("/api/sprints/{sprint_label}/dispatch")
-def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
+def dispatch_sprint(sprint_label: str, body: SprintDispatchBody, request: Request):
     """Start a dispatch run for a sprint and return its handle (issue #2315).
 
     The privileged agent spawn happens inside this service, which is the point
@@ -238,6 +383,20 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
 
     repo = body.repo or config.repo_name or None
 
+    if body.mode is not None:
+        return _dispatch_or_queue(sprint_label, body, repo, repo_root)
+
+    existing = _reuse_or_refuse_active(repo_root, sprint_label, repo)
+    if existing is not None:
+        return existing
+
+    if repo:
+        from services.sprint_manager.agent_cli import check_gh_token
+
+        token_ok, token_msg = check_gh_token(repo)
+        if not token_ok:
+            raise HTTPException(status_code=400, detail=token_msg)
+
     tickets = _resolve_dispatch_tickets(sprint_label, body, repo=repo)
 
     # Sprint-branch model: create sprint/sprint-N from develop before
@@ -263,20 +422,128 @@ def dispatch_sprint(sprint_label: str, body: SprintDispatchBody):
         cwd=cwd,
         config=config,
         sprint_branch=sprint_branch,
+        started_by=_started_by(request, body.started_by),
+        pipeline=body.pipeline,
+        stop_on_failure=body.stop_on_failure,
         **kwargs,
     )
     return run.to_dict()
 
 
+@router.get("/api/sprints/{sprint_label}/runs")
+def get_sprint_runs(sprint_label: str, project: str):
+    """All dispatch/overnight/queue runs for a sprint, newest first, with stop reasons (#2696)."""
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_sprint_runs  # noqa: PLC0415
+
+    repo = resolve_project_repo(project)
+    return list_sprint_runs(_commander_repo_root(), sprint_label, repo=repo)
+
+
 @router.get("/api/sprints/dispatch/{run_id}")
 def get_dispatch_run(run_id: str):
     """Live status of a dispatch run: current ticket, step, and outcomes."""
-    from services.sprint_manager.dispatch_runner import load_run
+    from services.sprint_manager.dispatch_runner import run_state
 
-    data = load_run(run_id, _commander_repo_root())
-    if data is None:
+    import snapshot_cache  # noqa: PLC0415
+
+    def _load():
+        data = run_state(run_id, _commander_repo_root())
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
+        return data
+
+    return snapshot_cache.serve(("dispatch", run_id), _load)
+
+
+@router.get("/api/sprints/dispatch/{run_id}/events")
+def get_dispatch_run_events(run_id: str):
+    """Chronological events for a run: dispatched, babysitter reset, failure (#2502)."""
+    from services.sprint_manager.dispatch_runner import run_events
+
+    events = run_events(run_id, _commander_repo_root())
+    if events is None:
         raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
-    return data
+    return {"run_id": run_id, "events": events}
+
+
+@router.get("/api/sprints/dispatch/{run_id}/log")
+def get_dispatch_step_log(run_id: str, issue: int, step: str, tail: int = 200):
+    """Last ``tail`` readable lines of a step's live agent output (#2909)."""
+    from fastapi.responses import PlainTextResponse
+    from services.sprint_manager.dispatch_runner import tail_dispatch_log
+
+    if not step.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="invalid step")
+    lines = tail_dispatch_log(run_id, issue, step, _commander_repo_root(), tail)
+    if lines is None:
+        raise HTTPException(status_code=404, detail="no log for that step")
+    return PlainTextResponse("\n".join(lines) + ("\n" if lines else ""))
+
+
+@router.get("/api/run/idle", dependencies=[Depends(_require_local_only)])
+def get_run_idle(project: str):
+    """Last run's result + next ready sprint for the idle Run tab (#2502). No GitHub calls."""
+    import db  # noqa: PLC0415
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+    from .brief_service import _build_up_next  # noqa: PLC0415
+
+    repo = resolve_project_repo(project)
+    runs = [r for r in list_dispatch_runs(
+                _commander_repo_root(),
+                statuses={"queued", "running", "paused", "done", "failed", "stopped", "interrupted"},
+                repo=repo)
+            if r.get("started_at")]
+    last = max(runs, key=lambda r: r["started_at"]) if runs else None
+    up = _build_up_next(db, repo, repo.split("/")[-1])
+    from .mirror_staleness import add_stale  # noqa: PLC0415
+    return add_stale({
+        "last_run": ({"run_id": last.get("run_id"), "status": last.get("status"),
+                      "sprint_label": last.get("sprint_label"),
+                      "finished_at": last.get("finished_at") or None} if last else None),
+        "next_sprint": up if up and up.get("ready") and up.get("ticket_count") else None,
+        "repo": repo,
+    }, [repo])
+
+
+def _active_run_state(run_id: str, *, allow_paused: bool = False) -> dict:
+    from services.sprint_manager.dispatch_runner import run_state
+
+    state = run_state(run_id, _commander_repo_root())
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"unknown dispatch run: {run_id}")
+    ok = {"queued", "running"} | ({"paused"} if allow_paused else set())
+    if state.get("status") not in ok:
+        raise HTTPException(
+            status_code=409,
+            detail=f"dispatch run {run_id} is not active (status: {state.get('status')})",
+        )
+    return state
+
+
+@router.post("/api/sprints/dispatch/{run_id}/pause")
+def pause_dispatch_run(run_id: str):
+    """Pause after the current ticket finishes (#2500). Idempotent."""
+    from services.sprint_manager.dispatch_runner import request_pause, run_state
+
+    _active_run_state(run_id, allow_paused=True)
+    request_pause(run_id, _commander_repo_root())
+    return run_state(run_id, _commander_repo_root())
+
+
+@router.post("/api/sprints/dispatch/{run_id}/skip")
+def skip_dispatch_run(run_id: str):
+    """Terminate the current ticket's agent, mark it skipped, move on (#2500)."""
+    from services.sprint_manager.dispatch_runner import request_skip, run_state
+
+    state = _active_run_state(run_id)
+    if state.get("status") != "running" or state.get("current_issue") is None:
+        raise HTTPException(
+            status_code=409, detail=f"dispatch run {run_id} has no ticket currently running"
+        )
+    request_skip(run_id, _commander_repo_root())
+    return run_state(run_id, _commander_repo_root())
 
 
 @router.post("/api/sprints/dispatch/{run_id}/stop")
@@ -346,6 +613,9 @@ def overnight_sprint(sprint_label: str, body: SprintOvernightBody):
         cwd=str(cwd),
         baseline_note=body.baseline_note,
     )
+    existing = _reuse_or_refuse_active(repo_root, sprint_label, repo)
+    if existing is not None:
+        return existing
     tickets = _resolve_dispatch_tickets(sprint_label, dispatch_body, repo=repo)
 
     if body.max_retries < 0:
@@ -361,6 +631,7 @@ def overnight_sprint(sprint_label: str, body: SprintOvernightBody):
         config=config,
         github_client=github_client,
         background=True,
+        sprint_branch=_ensure_sprint_branch_best_effort(sprint_label, repo, cwd),
     )
     return run.to_dict()
 
@@ -414,7 +685,11 @@ async def complete_after_dispatch_endpoint(
 
     import github_client
     from project_resolver import resolve_project_path as _project_root_path
-    from services.sprint_manager.complete_after_dispatch import complete_after_dispatch
+    from services.sprint_manager.complete_after_dispatch import (
+        complete_after_dispatch,
+        default_pr_state,
+        gate_pr,
+    )
 
     project_root = Path(_project_root_path(body.project))
     preview = body.preview or body.dry_run
@@ -436,7 +711,7 @@ async def complete_after_dispatch_endpoint(
             )
         return True, "merged"
 
-    async def _run_finish(sprint_pr_url: str):
+    async def _run_finish(sprint_pr_url: str, merge_pr: bool = True):
         from routers.sprint_finish import FinishSprintBody, finish_sprint_flat
 
         return await finish_sprint_flat(
@@ -444,7 +719,7 @@ async def complete_after_dispatch_endpoint(
             body.project,
             FinishSprintBody(
                 confirmed=True,
-                merge_pr=True,
+                merge_pr=merge_pr,
                 sprint_pr_url=sprint_pr_url,
             ),
         )
@@ -473,8 +748,27 @@ async def complete_after_dispatch_endpoint(
         return lookup
 
     pr_url = lookup["sprint_pr"]["url"]
+
+    # Idempotent + safe: verify PR open state and CI before merging (#2415).
+    gate = gate_pr(pr_url, body.project, default_pr_state)
+    if gate["ok"] and gate["already_merged"] and not body.uat_signoff:
+        return {
+            "preview": False, "ok": True, "merged": True, "uat_signoff": False,
+            "already_merged": True,
+            "sprint_pr": lookup["sprint_pr"],
+            "uat_tickets": lookup.get("uat_tickets") or [],
+            "detail": "already merged", "errors": [],
+        }
+    if not gate["ok"]:
+        return {
+            "preview": False, "ok": False, "merged": False,
+            "uat_signoff": body.uat_signoff,
+            "sprint_pr": lookup["sprint_pr"],
+            "uat_tickets": lookup.get("uat_tickets") or [],
+            "errors": gate["errors"],
+        }
     if body.uat_signoff:
-        finish_result = await _run_finish(pr_url)
+        finish_result = await _run_finish(pr_url, merge_pr=not gate["already_merged"])
         return {
             "preview": False,
             "ok": True,
@@ -527,12 +821,6 @@ def get_pending_signoff_sprints(project: str):
 @router.get("/api/sprints/running-all")
 def get_all_running_sprints():
     return sprints_service.get_all_running_sprints()
-
-
-@router.get("/api/sprints/{sprint_label}/dispatch-log")
-def get_dispatch_log(sprint_label: str, project: str, tail_lines: int = 200):
-    """Return the last N lines of the most recent sprint-run-<label>-*.log."""
-    return sprints_service.get_dispatch_log(sprint_label, project, tail_lines)
 
 
 @router.get("/api/sprints/{sprint_label}/preview-dag")

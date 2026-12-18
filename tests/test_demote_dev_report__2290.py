@@ -1,20 +1,23 @@
 """Tests for issue #2290: Demote the Dev Report to its own route (runs against UAT)"""
-import os
+from pathlib import Path
+import sys
 import pytest
-import httpx
 
-
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # --- Acceptance Criteria ---
@@ -37,10 +40,12 @@ def test_demote_dev_report__date_picker_navigation(client):
 def test_demote_dev_report__home_page_has_plain_link(client):
     # AC3: The home page links to `/report` — a plain navigation link
     # /home is a 301 redirect; the actual home page content is served at /
+    # Since #2492 the link lives in the sidebar shell the home page loads.
+    from shell_sidebar_render import hrefs
     r = client.get("/")
     assert r.status_code == 200
-    # Check for a link to /report
-    assert 'href="/report"' in r.text or "href='/report'" in r.text
+    assert r.text.count("/static/shell-sidebar.js") == 1
+    assert "/report" in hrefs(path="/")
 
 
 def test_demote_dev_report__home_html_no_dev_report_references(client):

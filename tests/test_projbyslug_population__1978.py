@@ -8,22 +8,25 @@ Acceptance Criteria:
 
 Tests verify the backend API contract and frontend behavior.
 """
-import os
+from pathlib import Path
+import sys
 import pytest
-import httpx
 
-
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # ── AC1: /api/dev-report returns project metadata fields ──────────────────
@@ -130,12 +133,12 @@ def test_home_page_contains_badge_logic(client):
 
 
 def test_home_page_calls_build_proj_by_slug(client):
-    """AC2: Home page calls _buildProjBySlug with report.projects."""
+    """AC2: Home page calls _buildProjBySlug with data.projects."""
     r = client.get("/static/home.html")
     assert r.status_code == 200
     html = r.text
     # Should load report and build the map
-    assert "_buildProjBySlug(report.projects)" in html
+    assert "_buildProjBySlug(data.projects)" in html
 
 
 # ── AC3: Project badges use color from _projBySlug ──────────────────────────
@@ -157,27 +160,6 @@ def test_badge_defaults_to_gray_without_color(client):
     html = r.text
     # Should have fallback logic
     assert "pbic--gray" in html
-
-
-# ── AC4: Run sprint button sends full repo from _projBySlug ────────────────
-
-def test_home_page_has_run_sprint_button_logic(client):
-    """AC4: Home page contains _runSprintBtn function."""
-    r = client.get("/static/home.html")
-    assert r.status_code == 200
-    html = r.text
-    assert "_runSprintBtn" in html
-
-
-def test_run_sprint_uses_projbyslug_repo(client):
-    """AC4: _runSprintBtn uses repo from _projBySlug[slug], not just slug."""
-    r = client.get("/static/home.html")
-    assert r.status_code == 200
-    html = r.text
-    # Should reference _projBySlug[slug] for repo field
-    assert "_projBySlug[" in html
-    # The button should send to /api/sprints/run with project field
-    assert '"/api/sprints/run"' in html
 
 
 # ── Integration: dev-report endpoint correctness ──────────────────────────

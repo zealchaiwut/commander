@@ -28,6 +28,7 @@ from services.sprint_manager import fill_acceptance_criteria as _fill_ac
 from services.sprint_manager.ticket_spec import (
     parse_ticket_spec as _parse_ticket_spec,
 )
+from services.sprint_manager.readiness import compute_readiness
 from services.sprint_manager.sizing import SIZE_TO_MINUTES as _SIZE_TO_MINUTES
 from services.sprint_manager.definition_of_ready import (
     check_ticket_readiness as _check_dor,
@@ -200,6 +201,23 @@ async def preflight_fix(sprint_label: str, project: str):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/api/preflight-batch")
+def get_preflight_batch(project: str, labels: str):
+    """Preflight for several sprints in one request (#2851).
+
+    ``labels`` is a comma-separated list. Returns ``{label: payload}``; a label
+    whose preflight fails maps to ``{"error": <status>}`` so one bad sprint
+    does not sink the page.
+    """
+    out: dict = {}
+    for label in [l for l in labels.split(",") if l]:
+        try:
+            out[label] = get_sprint_preflight(label, project)
+        except HTTPException as exc:
+            out[label] = {"error": exc.status_code}
+    return out
 
 
 @router.get("/api/sprints/{sprint_label}/preflight")
@@ -411,6 +429,18 @@ def get_sprint_preflight(sprint_label: str, project: str):
     if dor_mode == "block" and readiness and readiness.get("not_ready"):
         ok = False
 
+    try:
+        _rd_tickets = [
+            {"number": t["number"], "size": t.get("size"),
+             "has_ac": t["id"] not in warnings["missing_ac"]}
+            for t in ((dag_payload or {}).get("tickets") or [])
+        ]
+        _budget = int(_eff.get("sprint_budget_minutes", 0) or 0)
+        sprint_readiness = compute_readiness(
+            _rd_tickets, _budget, collisions=len(cycle_path or []))
+    except Exception:
+        sprint_readiness = None
+
     response: dict = {
         "ok": ok,
         "sprint_label": sprint_label,
@@ -425,6 +455,7 @@ def get_sprint_preflight(sprint_label: str, project: str):
         "xl_minutes_saved": xl_minutes_saved,
         "strict_xl_gate": strict_xl_gate,
         "dor_mode": dor_mode,
+        "sprint_readiness": sprint_readiness,
     }
     if readiness is not None:
         response["readiness"] = readiness

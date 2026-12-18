@@ -41,11 +41,13 @@ def test_ac1_report_route_returns_html(client):
 
 
 def test_ac1_report_page_links_back_to_home(client):
-    """The report page must contain a nav link back to the home page."""
+    """The report page loads the sidebar shell, whose Overview item links home (#2492)."""
+    from shell_sidebar_render import sidebar_links
     resp = client.get("/report")
-    body = resp.text
-    assert 'href="/"' in body or "href='/'" in body, \
-        "report.html must contain a back-link to / (home page)"
+    assert resp.status_code == 200
+    assert resp.text.count("/static/shell-sidebar.js") == 1
+    overview = next(l for l in sidebar_links(path="/report") if l["ref"] == "shell.sidebar.overview")
+    assert overview["href"] == "/"
 
 
 # ── AC4: date picker is present on the report route ──────────────────────────

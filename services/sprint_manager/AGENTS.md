@@ -40,3 +40,5 @@ metadata. This is the brain of the Commander orchestration layer.
 - `.commander/estimates/` — cached estimates; only the estimator writes here.
 - `DATABASE_URL` env var — Neon connection string; never log, print, or expose.
 - Sprint summary GitHub issues — once created they are the permanent sprint record; do not close or edit their bodies.
+
+<!-- needs-review: sprint-1037 — directory had changes; review and update this file -->

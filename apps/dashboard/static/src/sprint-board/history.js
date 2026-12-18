@@ -23,7 +23,16 @@ const _HIST_ACTION_STATES = new Set([
 ]);
 const _HIST_INBOX_STATES = _HIST_ACTION_STATES;
 
+// Server-owned Needs-attention count (issue #2856); null until the feed loads.
+let _histServerAttention = null;
+export function _histServerAttentionCount() {
+  return _histServerAttention;
+}
+
 export function _histNeedsActionCount() {
+  if (_histServerAttention !== null) return _histServerAttention;
+  if ((_histLedgerData || []).some((s) => s && s.display_state))
+    return _histBadgeCounts(_histLedgerData).failed;
   return (_histLedgerData || []).reduce(
     (acc, s) => acc + (_HIST_ACTION_STATES.has(s && s.lifecycle_state) ? 1 : 0),
     0,
@@ -35,6 +44,14 @@ export function _histNeedsActionCount() {
 // fed by GET /api/sprints/history (issue #805) — local-only, no GitHub call.
 let _histLedgerData = [];
 globalThis._histLedgerData = _histLedgerData;
+// Paging: the API total (all sprints, not the page size) and Load more state.
+const _HIST_PAGE_SIZE = 20;
+let _histTotal = 0;
+let _histNextCursor = null; // server cursor for the next page (null = no more)
+let _histHasCursor = false; // feed advertises next_cursor; else page by offset
+let _histCounts = null; // GET /api/sprints/history/counts — one source for badge/All/chips
+let _histLoadingMore = false;
+let _histLoadMoreFailed = false;
 const _histExpanded = new Set(); // labels of currently-expanded cards
 let _histDidAutoExpand = false; // auto-expand recent cards once per session
 // Folding (issue #807): the N most-recent sprints render expanded; older ones
@@ -55,11 +72,23 @@ let _histLedgerInflight = null;
 // Default to the action inbox (ready_to_merge / needs_rework / failed /
 // partial_finished lineage groups). Running uses the Running tab. "Show completed"
 // loads the full archive with fold groups.
-let _histShowClosed = false;
+let _histShowClosed = true;
+
+// Status filter chips + search (issue #2503). One chip selected at a time.
+let _histStatusFilter = "all";
+let _histSearchText = "";
+let _histTidyOpen = false;
 
 export function _histResetLedgerCache() {
   _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
+  _histTotal = 0;
+  _histNextCursor = null;
+  _histHasCursor = false;
+  _histCounts = null;
+  _histServerAttention = null;
+  _histLoadingMore = false;
+  _histLoadMoreFailed = false;
   _histLedgerCacheRepo = "";
   _histLedgerCacheAt = 0;
   _histLedgerInflight = null;
@@ -105,7 +134,7 @@ function _histIsChild(label) {
 
 // Whole seconds → compact "Xs" / "Xm Ys" / "Xh Ym"; missing time reads as a dash.
 function _histFmtSecs(secs) {
-  if (secs == null || isNaN(secs)) return "—";
+  if (secs == null || isNaN(secs)) return "-";
   secs = Math.round(secs);
   if (secs < 60) return secs + "s";
   const m = Math.floor(secs / 60),
@@ -181,6 +210,11 @@ function _histIssueSucceeded(iss, sprint) {
 }
 
 function _histProgressText(s, group) {
+  if (s && s.counts && !group) {
+    const c = s.counts;
+    const moved = c.moved ? ` · ${c.moved} moved` : "";
+    return c.total || c.moved ? `${c.done}/${c.total} done${moved}` : "";
+  }
   const issues = group
     ? _histIssuesForDisplay(s, group)
     : Array.isArray(s.issues)
@@ -242,6 +276,10 @@ function _histIssueLogUrl(s, issueNum) {
   return (
     base + sep + "issue=" + encodeURIComponent(String(issueNum)) + "&view=raw"
   );
+}
+
+function _histLogDrawerAttrs(s, num, title, reason) {
+  return `data-fd-log="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title))}" data-fd-reason="${escHtml(String(reason))}"`;
 }
 
 function _histFailedIssueMeta(ft, s) {
@@ -375,8 +413,11 @@ function _histIssueRowHtml(iss, isChild, s) {
   // Clickable like the board: open the GitHub issue in a new tab. Guard
   // stopPropagation so it doesn't toggle the history card's expand state.
   const repo = typeof _histRepo === "function" ? _histRepo(s) : "";
-  const clickable =
-    num != null && repo
+  const crashed = chip.cls === "crashed";
+  const drawerAttrs = crashed && num != null && repo ? _histFdAttrs(num, s, titleText, iss.failure_reason) : "";
+  const clickable = drawerAttrs
+    ? ` role="button" tabindex="0" ${drawerAttrs}`
+    : num != null && repo
       ? ` role="link" tabindex="0" title="Open #${escHtml(String(num))} on GitHub"` +
         ` onclick="event.stopPropagation();window.open('https://github.com/${escHtml(repo)}/issues/${escHtml(String(num))}','_blank','noopener')"`
       : "";
@@ -438,6 +479,33 @@ function _histFailedBlockHtml(s) {
   </div>`;
 }
 
+// data-* hooks read by failure-drawer.js (issue #2505).
+function _histFdAttrs(num, s, title, reason) {
+  return `data-fd-issue="${escHtml(String(num))}" data-fd-sprint="${escHtml(String(s.label || ""))}" data-fd-project="${escHtml(_histRepo(s))}" data-fd-title="${escHtml(String(title || ""))}" data-fd-reason="${escHtml(String(reason || ""))}"`;
+}
+
+// One muted line for a sprint's not-done tickets (issue #2907), e.g.
+// "2 not done: #1708 Title → backlog, #1710 Title → sprint-131". Never bare red
+// ids. Destination comes from the ticket (moved_to / destination), else backlog.
+// Empty string — no placeholder — when the sprint has no failed tickets.
+export function _histFailedInlineHtml(s) {
+  const failed = Array.isArray(s && s.failed_tickets) ? s.failed_tickets : [];
+  if (!failed.length) return "";
+  const items = failed
+    .map((ft) => {
+      const id = ft.ticket_id != null ? "#" + ft.ticket_id : "#?";
+      const title = _histFailedIssueMeta(ft, s).title;
+      const dest = ft.moved_to || ft.destination || "backlog";
+      const fd =
+        ft.ticket_id != null && _histRepo(s)
+          ? " " + _histFdAttrs(ft.ticket_id, s, title, ft.failure_reason) + ' role="button" tabindex="0"'
+          : "";
+      return `<span class="hist-failed-ticket" data-ref="history.failed-ticket"${fd}><span class="fail-id">${escHtml(String(id))}</span> <span class="hist-failed-title">${escHtml(title)}</span> → ${escHtml(String(dest))}</span>`;
+    })
+    .join(", ");
+  return `<p class="hist-failed-inline hist-notdone">${failed.length} not done: ${items}</p>`;
+}
+
 function _histPartialChildrenHtml(s) {
   const state = (s.lifecycle_state || "").toLowerCase();
   if (state !== "partial_finished") return "";
@@ -493,7 +561,6 @@ export function _histVerbsHtml(s) {
   if (_histIsLocked(s.lifecycle_state)) return "";
   const state = (s.lifecycle_state || "").toLowerCase();
   const lbl = escHtml(s.label || "");
-  const rawLabel = s.label || "";
   let html = "";
   if (state === "completed" || state === "ready_to_merge") {
     html += `<button class="hist-verb hist-verb--finish" onclick="smgmtFinishSprint('${lbl}')">
@@ -595,7 +662,6 @@ export function _histHeadActionsHtml(s) {
   const state = (s.lifecycle_state || "").toLowerCase();
   if (!_histIsLocked(s.lifecycle_state) && state !== "running") {
     const lbl = escHtml(s.label || "");
-    const rawLabel = s.label || "";
     html += `<button type="button" class="hist-head-btn hist-head-btn--reconcile"
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">
@@ -657,7 +723,27 @@ export function _histMetricsHtml(s) {
   return `<div class="hist-metrics">${bar}${badges.join("")}</div>`;
 }
 
+// issue #2836: the server derives one honest display_state per sprint; the chip
+// text and colour class read ONLY that field when present.
+const _HIST_DISPLAY_CHIPS = {
+  running: ["running", "RUNNING"],
+  needs_signoff: ["needs_signoff", "NEEDS SIGN-OFF"],
+  ready_to_merge: ["ready_to_merge", "READY TO MERGE"],
+  failed: ["failed", "FAILED"],
+  partial: ["partial", "PARTIAL"],
+  completed: ["completed", "COMPLETED"],
+  deleted: ["deleted", "DELETED"],
+};
+
 export function _histStateChip(state, sprint) {
+  const ds = sprint && sprint.display_state;
+  if (ds && _HIST_DISPLAY_CHIPS[ds]) {
+    const pair = _HIST_DISPLAY_CHIPS[ds];
+    const note = sprint.display_note
+      ? ` title="${escHtml(String(sprint.display_note))}"`
+      : "";
+    return `<span class="hist-state ${pair[0]}"${note}>${pair[1]}</span>`;
+  }
   // Unified lifecycle (docs/architecture/sprint-lifecycle.md). The server maps
   // legacy values (cancelled→needs_rework, failed→needs_rework, …) and derives
   // partial_finished from children's states, so no client-side inference here.
@@ -1084,7 +1170,7 @@ function _histPostSprintHtml(s) {
   if (doc) {
     let body = "";
     if (doc.status === "skipped") {
-      body = '<span class="ps-skipped">Skipped — nothing merged</span>';
+      body = '<span class="ps-skipped">Skipped: nothing merged</span>';
     } else if (doc.status === "failed") {
       body = '<span class="ps-skipped">Documenter failed</span>';
     } else if ((doc.files_touched || []).length) {
@@ -1171,7 +1257,7 @@ function _histReconcileHtml(s) {
     .join("");
   const failed = r.checks.filter((c) => !c.ok).length;
   const summary = allClear
-    ? "All clear — no loose ends"
+    ? "All clear: no loose ends"
     : failed + (failed === 1 ? " item unresolved" : " items unresolved");
   return `<div class="recon">
     <div class="recon-head ${allClear ? "clear" : "flagged"}">
@@ -1423,7 +1509,7 @@ function _histDoneIssueRowHtml(iss, s, stats, titleMap) {
       : "";
   const logHtml =
     crashed && num != null
-      ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" onclick="event.stopPropagation()" title="View issue log">Log →</a>`
+      ? `<a class="hist-irow-log" href="${escHtml(_histIssueLogUrl(s, num))}" ${_histLogDrawerAttrs(s, num, titleText, iss.failure_reason || "")} onclick="event.stopPropagation()" title="View issue log">Log →</a>`
       : "";
   return `<div class="hist-irow${crashed ? " hist-irow--failed" : ""}${clickable ? " hist-irow-link" : ""}"${clickable}>
     ${icon}
@@ -1499,7 +1585,8 @@ function _histChildMetricsHtml(s) {
       </div>`
     : "";
   return `<div class="hist-metrics-v2${metricsOpen ? " open" : ""}">
-    <div class="hist-metrics-head" onclick="event.stopPropagation();_histToggleAgentTime('${lbl}')">
+    <div class="hist-metrics-head" role="button" tabindex="0" aria-expanded="${metricsOpen}" onclick="event.stopPropagation();_histToggleAgentTime('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();_histToggleAgentTime('${lbl}');}">
       <i class="ti ${chev} hist-chev"></i>
       <span class="hist-metrics-label">Agent time</span>
       ${barHtml}
@@ -1535,115 +1622,29 @@ function _histChildCardHtml(s, group, opts) {
   if (displayState === "ready_to_merge") cls.push("ready");
   if (displayState === "completed") cls.push("settled");
   if (expanded) cls.push("expanded");
-  const display = sprintLabelDisplay(s.label);
   const fromLine =
     !isLineageParent && _histIsChild(s.label)
       ? _histParentFromLabel(s.label)
       : "";
-  const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
-  const recoveryBtn = _histRecoveryBtnHtml(s);
-  const deleteBtn = _histDeleteBtnHtml(s);
-  const secondaryLinks = _histSecondaryLinksHtml(s);
-  const bulkBtn = opts.bulkCompleteBtn || "";
-  const headRight = `<span class="hist-child-head-right">${secondaryLinks}${recoveryBtn}${deleteBtn}${bulkBtn}</span>`;
 
   if (expanded && !(s.label in _histRunStats)) _histLoadRunStats(s.label);
 
   const body = expanded
     ? `<div class="hist-child-body">
         ${isLineageParent ? _histPartialChildrenHtml(s) : ""}
-        ${_histLooseEndBandHtml(s)}
         ${_histWhatListHtml(s, group)}
         ${_histCardOutcomeHtml(s, group)}
       </div>`
     : "";
 
   return (
-    `<div class="${cls.join(" ")}" data-label="${lbl}">
-    <div class="hist-child-head" onclick="_histToggleCard('${lbl}')">
-      <div class="hist-child-head-left">
-        <i class="ti ${chev} hist-chev"></i>
-        <span class="hist-child-title">${escHtml(display)}` +
-    (fromLine
-      ? ` <span class="hist-child-from">${escHtml(fromLine)}</span>`
-      : "") +
-    `</span>
-        ${_histStateChip(s.lifecycle_state, s)}
-        ${_histHeadStatsHtml(s, group)}
-      </div>
-      ${headRight}
-    </div>
+    `<div class="${cls.join(" ")}" data-label="${lbl}" data-ref="${opts.dataRef || "history.child-sprint"}">
+    ${_histRowHtml(s, group, { bulkCompleteBtn: opts.bulkCompleteBtn, child: true, fromLine })}
+    ${_histFailedInlineHtml(s)}
     ${body}
+    ${opts.nestedHtml || ""}
   </div>`
   );
-}
-
-// ── Loose-end amber band (issue #1041) ─────────────────────────────────────
-// Exactly ONE amber band per card showing the single highest-priority actionable
-// loose end. Priority: unresolved stale-labels recon check > stale branches.
-// Returns '' when no loose end exists (no band rendered — AC4 / AC7).
-function _histLooseEndBandHtml(s) {
-  const r = s.reconciliation;
-  if (r && Array.isArray(r.checks)) {
-    const prCheck = r.checks.find((c) => !c.ok && c.name === "sprint_pr");
-    if (prCheck) {
-      const looseN = r.checks.filter((c) => !c.ok).length || 1;
-      const prNum = s.pr_number;
-      const prUrl = _histPrUrl(s);
-      const prRef = prNum ? `#${prNum}` : "PR";
-      const msg = `${looseN} loose end — Sprint PR ${prRef} is not yet merged`;
-      const cta = prUrl
-        ? `<a class="hist-band-cta" href="${escHtml(prUrl)}" target="_blank" rel="noopener"
-            onclick="event.stopPropagation()">Merge PR</a>`
-        : "";
-      return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        ${cta}
-      </div>`;
-    }
-    const staleCheck = r.checks.find((c) => !c.ok && c.name === "stale_labels");
-    if (staleCheck) {
-      const offenders = Array.isArray(staleCheck.tickets)
-        ? staleCheck.tickets
-        : [];
-      const looseN = r.checks.filter((c) => !c.ok).length || 1;
-      const offenderCount = offenders.length;
-      const labelParts = offenderCount
-        ? offenders
-            .map((o) => "#" + o.issue + " " + (o.labels || []).join(", "))
-            .join(" · ")
-        : staleCheck.detail || "Clear stale status labels";
-      const msg = offenderCount
-        ? looseN +
-          " loose end — " +
-          offenderCount +
-          " stale status labels to clear: " +
-          labelParts
-        : looseN + " loose end — " + labelParts;
-      const lbl = escHtml(s.label || "");
-      return `<div class="hist-loose-end-band">
-        <i class="ti ti-alert-triangle"></i>
-        <span class="hist-band-msg">${escHtml(msg)}</span>
-        <button type="button" class="hist-band-cta hist-band-cta--clear"
-          onclick="event.stopPropagation();_histClearStaleLabels('${lbl}')">Clear labels</button>
-      </div>`;
-    }
-  }
-  // Priority 2: stale feature branches
-  const g = _histStaleBySprint[s.label];
-  if (g && g.count) {
-    const n = g.count;
-    const word = n === 1 ? "stale branch" : "stale branches";
-    const lbl = escHtml(s.label || "");
-    return `<div class="hist-loose-end-band">
-      <i class="ti ti-git-branch"></i>
-      <span class="hist-band-msg">${n} ${word}</span>
-      <button type="button" class="hist-band-cta"
-        onclick="event.stopPropagation();_histCleanupStale('${lbl}')">Clean up</button>
-    </div>`;
-  }
-  return "";
 }
 
 // ── What-list (issue #1041) ─────────────────────────────────────────────────
@@ -1695,7 +1696,7 @@ function _histWhatListHtml(s, group) {
           ${titleHtml}${accentHtml}
         </span>
         ${timeHtml}
-        <a class="wl-log" href="${logHref}" onclick="event.stopPropagation()" title="View issue log">Log →</a>
+        <a class="wl-log" href="${logHref}" ${_histLogDrawerAttrs(s, ft.ticket_id, "", "")} onclick="event.stopPropagation()" title="View issue log">Log →</a>
       </div>`;
       })
       .join("");
@@ -1755,7 +1756,8 @@ function _histDetailsHtml(s) {
     </div>`
     : "";
   return `<div class="hist-details${expanded ? " expanded" : ""}">
-    <div class="hist-details-head" onclick="event.stopPropagation();_histToggleMetrics('${lbl}')">
+    <div class="hist-details-head" role="button" tabindex="0" aria-expanded="${expanded}" onclick="event.stopPropagation();_histToggleMetrics('${lbl}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();_histToggleMetrics('${lbl}');}">
       <i class="ti ti-chart-bar hist-details-icon" aria-hidden="true"></i>
       <span class="hist-details-label">Metrics &amp; reconciliation</span>
       <i class="ti ${chev} hist-chev hist-details-chev" aria-hidden="true"></i>
@@ -1786,11 +1788,10 @@ export function _histToggleMetrics(label) {
 
 // Recovery CTA: one per card — failed → amber Re-run, ready_to_merge → Complete,
 // complete/partial → none (partial uses bulk-complete at group level — AC2).
-function _histRecoveryBtnHtml(s) {
+function _histRecoveryBtnHtml(s, opts) {
   if (_histIsLocked(s.lifecycle_state)) return "";
   const state = (s.lifecycle_state || "").toLowerCase();
   const lbl = escHtml(s.label || "");
-  const rawLabel = s.label || "";
   // Reconcile against GitHub truth — available on every actionable (non-locked)
   // History card so a zombie (e.g. needs_rework after a mid-run restart orphaned
   // a finished sprint) can be corrected here instead of curling the reconcile
@@ -1799,6 +1800,8 @@ function _histRecoveryBtnHtml(s) {
       onclick="event.stopPropagation();smgmtReconcileSprint('${lbl}')"
       title="Reconcile this sprint's DB state against GitHub truth">
       <i class="ti ti-git-compare"></i> Reconcile</button>`;
+  // Menu variant (#2837): only Reconcile; the primary action is its own button.
+  if (opts && opts.menu) return state === "running" ? "" : reconcileBtn;
   if (
     _histSprintFailed(s) ||
     state === "needs_rework" ||
@@ -1810,7 +1813,7 @@ function _histRecoveryBtnHtml(s) {
   if (state === "ready_to_merge") {
     return `${reconcileBtn}<button type="button" class="hist-head-btn hist-head-btn--bulk"
       onclick="event.stopPropagation();smgmtFinishSprint('${lbl}')"
-      title="Complete sprint — merge to develop">
+      title="Complete sprint: merge to develop">
       <i class="ti ti-circle-check"></i> Complete</button>`;
   }
   if (state === "draft" && s.parent) {
@@ -1828,7 +1831,7 @@ function _histRecoveryBtnHtml(s) {
 }
 
 // Delete button: quiet icon only, no label, no red styling (AC11).
-function _histDeleteBtnHtml(s) {
+function _histDeleteBtnHtml(s, opts) {
   if (_histIsLocked(s.lifecycle_state)) return "";
   const state = (s.lifecycle_state || "").toLowerCase();
   const actionable = new Set([
@@ -1841,7 +1844,12 @@ function _histDeleteBtnHtml(s) {
   ]);
   if (!actionable.has(state)) return "";
   const lbl = escHtml(s.label || "");
-  return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon"
+  if (opts && opts.menu) {
+    return `<button type="button" class="hist-head-btn hist-head-btn--delete"
+    onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
+    title="Delete sprint"><i class="ti ti-trash"></i> Delete</button>`;
+  }
+  return `<button type="button" class="hist-head-btn hist-head-btn--delete-icon" aria-label="Delete sprint"
     onclick="event.stopPropagation();smgmtDeleteSprint('${lbl}')"
     title="Delete sprint"><i class="ti ti-trash"></i></button>`;
 }
@@ -1873,6 +1881,112 @@ function _histSecondaryLinksHtml(s) {
   return html;
 }
 
+// ── One primary button + three-dots menu (issue #2837) ──────────────────────
+// The primary action is chosen ONLY from display_state. Reconcile, Bulk complete
+// and Delete live in a menu so Delete is never beside the primary action.
+const _histActionErr = {};
+
+export function _histPrimaryAction(s) {
+  const lbl = escHtml((s && s.label) || "");
+  switch (_histDS(s)) {
+    case "needs_signoff":
+      return { text: "Sign off", icon: "ti-circle-check", onclick: `smgmtFinishSprint('${lbl}')` };
+    case "ready_to_merge":
+      return { text: "Finish to develop", icon: "ti-git-merge", onclick: `smgmtFinishSprint('${lbl}')` };
+    case "failed":
+    case "partial":
+      return { text: "Retry failed", icon: "ti-refresh", onclick: `_histRetryFailed('${lbl}')` };
+    case "running":
+      return { text: "View run", icon: "ti-player-play", onclick: "_smgmtShowSubView('running')" };
+    default:
+      return null;
+  }
+}
+
+function _histPrimaryBtnHtml(s) {
+  const a = _histPrimaryAction(s);
+  if (!a) return "";
+  return `<button type="button" class="hist-head-btn hist-primary-btn" data-ref="history.primary-action"
+    onclick="event.stopPropagation();${a.onclick}"><i class="ti ${a.icon}"></i> ${a.text}</button>`;
+}
+
+function _histMenuHtml(s, bulkBtn, recoveryBtn, deleteBtn) {
+  const logs = `<a class="hist-menu-item" href="${escHtml(_histLogsUrl(s))}" onclick="event.stopPropagation()"><i class="ti ti-list-details"></i> Logs</a>`;
+  const items = [logs, recoveryBtn, bulkBtn || "", deleteBtn].join("");
+  return `<details class="hist-menu" data-ref="history.card-menu" onclick="event.stopPropagation()">
+    <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
+    <div class="hist-menu-pop">${items}</div>
+  </details>`;
+}
+
+/** Reset a sprint's failed tickets (POST /rerun), then reload History. */
+export async function _histRetryFailed(label) {
+  const s = (_histLedgerData || []).find((x) => x.label === label) || { label };
+  delete _histActionErr[label];
+  try {
+    const resp = await fetch(`/api/sprints/${encodeURIComponent(label)}/rerun`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repo: _histRepo(s) || _cachedFullRepo[_slug] || null }),
+    });
+    if (!resp.ok) throw new Error("Retry failed (" + resp.status + ")");
+    _histResetLedgerCache();
+    const repo = _cachedFullRepo[_slug];
+    if (repo) await _histLoadLedger(repo, { force: true });
+  } catch (e) {
+    _histActionErr[label] = (e && e.message) || "Retry failed";
+    _histRenderLedger(_histLedgerData);
+  }
+}
+
+function _histActionErrHtml(s) {
+  const m = _histActionErr[s.label];
+  return m ? `<div class="hist-act-err" role="alert">${escHtml(m)}</div>` : "";
+}
+
+// ── One row design for every sprint (issue #2907) ───────────────────────────
+// Status chip, Sprint N, done/total, agent time, PR + summary links, ⋯ menu.
+// Merged, completed, partial and failed sprints all use this, at one height
+// (the .hist-row class); only the chip and numbers differ.
+function _histRowPrSumHtml(s) {
+  let html = "";
+  const pr = _histPrUrl(s);
+  if (pr) {
+    html += `<a class="hist-row-link" href="${escHtml(pr)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open sprint PR">PR${s.pr_number ? " #" + s.pr_number : ""}</a>`;
+  }
+  const sum = _histSummaryUrl(s);
+  if (sum) {
+    html += `<a class="hist-row-link" href="${escHtml(sum)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open sprint summary">${s.summary_issue_num ? "#" + s.summary_issue_num : "Summary"}</a>`;
+  }
+  return html;
+}
+
+export function _histRowHtml(s, group, o) {
+  o = o || {};
+  const lbl = escHtml(s.label || "");
+  const expanded = _histExpanded.has(s.label);
+  const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
+  const display =
+    typeof sprintLabelDisplay === "function" ? sprintLabelDisplay(s.label) : s.label || "";
+  const menu = _histMenuHtml(
+    s,
+    o.bulkCompleteBtn,
+    _histRecoveryBtnHtml(s, { menu: true }),
+    _histDeleteBtnHtml(s, { menu: true }),
+  );
+  const from = o.fromLine
+    ? ` <span class="hist-child-from">${escHtml(o.fromLine)}</span>`
+    : "";
+  return `<div class="hist-row${o.child ? " hist-row--child" : ""}" role="button" tabindex="0" aria-expanded="${expanded}" onclick="_histToggleCard('${lbl}')"
+       onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleCard('${lbl}');}">
+    <i class="ti ${chev} hist-chev"></i>
+    ${_histStateChip(s.lifecycle_state, s)}
+    <span class="hist-row-title">${escHtml(display)}${from}</span>
+    ${_histHeadStatsHtml(s, group)}
+    <span class="hist-row-right">${_histRowPrSumHtml(s)}${_histPrimaryBtnHtml(s)}${menu}</span>
+  </div>`;
+}
+
 // ── Redesigned card builder (issue #1041) ───────────────────────────────────
 // Section order: Header → Loose-end band → What-list → Stats / timeline
 // AC1 / AC13 / AC14
@@ -1886,34 +2000,18 @@ function _histCardHtml(s, opts) {
   if (child) cls.push("child");
   if (expanded) cls.push("expanded");
   const lifecycle = (s.lifecycle_state || "").toLowerCase();
-  if (lifecycle === "completed") cls.push("settled");
-  if (lifecycle === "ready_to_merge") cls.push("ready");
+  const dstate = s.display_state || lifecycle;
+  if (dstate === "completed") cls.push("settled");
+  if (dstate === "ready_to_merge") cls.push("ready");
+  if (s.display_state) cls.push("ds-" + s.display_state);
 
-  const display =
-    typeof sprintLabelDisplay === "function"
-      ? sprintLabelDisplay(s.label)
-      : s.label || "";
-  const chev = expanded ? "ti-chevron-down" : "ti-chevron-right";
   const lbl = escHtml(s.label || "");
-
-  // Compact header stats: progress · duration · loose ends (mock)
-  const headStatsHtml = _histHeadStatsHtml(s);
-
-  const recoveryBtn = _histRecoveryBtnHtml(s);
-  const bulkBtn = opts.bulkCompleteBtn || "";
-  const deleteBtn = _histDeleteBtnHtml(s);
-  const secondaryLinks = _histSecondaryLinksHtml(s);
-  const headRight =
-    secondaryLinks || deleteBtn || bulkBtn || recoveryBtn
-      ? `<span class="hist-card-head-right">${secondaryLinks}${recoveryBtn}${deleteBtn}${bulkBtn}</span>`
-      : "";
 
   if (expanded && !(s.label in _histRunStats)) _histLoadRunStats(s.label);
 
   // Body: loose-end band → what-list → done summary → stats / timeline
   const body = expanded
     ? `<div class="hist-card-body">
-      ${_histLooseEndBandHtml(s)}
       ${_histWhatListHtml(s)}
       ${_histCardOutcomeHtml(s, null)}
       ${_histDetailsHtml(s)}
@@ -1921,17 +2019,10 @@ function _histCardHtml(s, opts) {
     </div>`
     : "";
 
-  return `<div class="${cls.join(" ")}" data-label="${lbl}">
-    <div class="hist-card-head" onclick="_histToggleCard('${lbl}')">
-      <div class="hist-card-head-left">
-        <i class="ti ${chev} hist-chev"></i>
-        ${child ? '<span class="hist-child-arrow">↳</span>' : ""}
-        <span class="hist-card-title">${escHtml(display)}</span>
-        ${_histStateChip(s.lifecycle_state, s)}
-        ${headStatsHtml}
-      </div>
-      ${headRight}
-    </div>
+  return `<div class="${cls.join(" ")}"${opts.dataKind && !expanded ? ` data-kind="${opts.dataKind}"` : ""} data-label="${lbl}" data-ref="${opts.dataRef || "history.sprint-card"}">
+    ${_histRowHtml(s, null, { bulkCompleteBtn: opts.bulkCompleteBtn, child })}
+    ${_histActionErrHtml(s)}
+    ${_histFailedInlineHtml(s)}
     ${body}
   </div>`;
 }
@@ -2095,40 +2186,38 @@ function _histGroupHasActionable(group) {
   });
 }
 
-function _histSynthParent(baseLabel, group) {
-  const children = group.children || [];
-  return {
-    label: baseLabel,
-    lifecycle_state: "partial_finished",
-    partial_children: children.map((c) => c.label).filter(Boolean),
-    issues: [],
-  };
-}
-
 function _histGroupHtml(group) {
   const bulkBtn = _histBulkCompleteBtnHtml(group);
   const children = group.children || [];
+  // Parent not in the loaded history: children render as top-level cards
+  // rather than under a synthesized parent (issue #2504).
+  if (!group.baseSprint) {
+    return children
+      .map((c) =>
+        _histChildCardHtml(c, group, { dataRef: "history.sprint-card" }),
+      )
+      .join("");
+  }
   if (children.length) {
-    const baseLbl =
-      group.baseLabel || (group.baseSprint && group.baseSprint.label) || "";
+    const baseLbl = group.baseLabel || group.baseSprint.label || "";
     const groupCls =
       "hist-sprint-group" + (_histExpanded.has(baseLbl) ? "" : " collapsed");
-    const parentSprint = group.baseSprint || _histSynthParent(baseLbl, group);
-    const parentCard = _histChildCardHtml(parentSprint, group, {
-      isLineageParent: true,
-      bulkCompleteBtn: bulkBtn,
-    });
     const childHtml = children
       .map((c) => _histChildCardHtml(c, group))
       .join("");
-    return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}<div class="hist-child-wrap">${childHtml}</div></div>`;
+    const parentCard = _histChildCardHtml(group.baseSprint, group, {
+      isLineageParent: true,
+      bulkCompleteBtn: bulkBtn,
+      dataRef: "history.sprint-card",
+      nestedHtml: `<div class="hist-child-wrap">${childHtml}</div>`,
+    });
+    return `<div class="${groupCls}" data-group="${escHtml(baseLbl)}">${parentCard}</div>`;
   }
-  if (group.baseSprint) {
-    return _histIsChild(group.baseSprint.label)
-      ? _histChildCardHtml(group.baseSprint, group)
-      : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
-  }
-  return "";
+  return _histIsChild(group.baseSprint.label)
+    ? _histChildCardHtml(group.baseSprint, group, {
+        dataRef: "history.sprint-card",
+      })
+    : _histCardHtml(group.baseSprint, { bulkCompleteBtn: bulkBtn });
 }
 
 // ── Folding (issue #807) ────────────────────────────────────────────────────
@@ -2219,7 +2308,7 @@ function _histFoldAgg(group) {
 
 function _histFoldAggHtml(group) {
   const a = _histFoldAgg(group);
-  const acc = a.avgAcc != null ? Number(a.avgAcc).toFixed(2) + "×" : "—";
+  const acc = a.avgAcc != null ? Number(a.avgAcc).toFixed(2) + "×" : "-";
   return `<div class="fold-agg">
     <span class="fold-stat"><i class="ti ti-checks"></i> ${a.done} done</span>
     <span class="fold-stat"><i class="ti ti-gauge"></i> ${escHtml(acc)} avg est</span>
@@ -2254,7 +2343,8 @@ function _histFoldHtml(fold) {
     ? `<div class="fold-body">${(fold.groups || []).map(_histGroupHtml).join("")}</div>`
     : "";
   return `<div class="fold ${open ? "expanded" : ""}" data-fold="${fid}">
-    <div class="fold-head" onclick="_histToggleFold('${fid}')">
+    <div class="fold-head" role="button" tabindex="0" aria-expanded="${open}" onclick="_histToggleFold('${fid}')"
+         onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();_histToggleFold('${fid}');}">
       <i class="ti ${chev} fold-chev"></i>
       <span class="fold-title">${open ? escHtml(range) : "Older sprints"}</span>
       ${open ? `<span class="fold-count">${fold.sprints.length} sprints</span>` : ""}
@@ -2273,16 +2363,22 @@ export function _histToggleFold(id) {
 }
 
 // Toolbar note above the ledger explaining the fold behaviour (mock v5 AC10).
-function _histToolbarHtml() {
-  const note = _histShowClosed
-    ? `<span class="hist-toolbar-note"><i class="ti ti-history"></i> Full archive — older sprint groups collapse into numbered folds; click to expand.</span>`
-    : `<span class="hist-toolbar-note"><i class="ti ti-inbox"></i> Action inbox — sprints needing Complete, Re-run, or Bulk complete. Lineage groups stay together (e.g. Sprint 98 with 98.1).</span>`;
-  const signOffBtn = _histShowClosed
-    ? ""
-    : `<button type="button" class="btn-ghost hist-bulk-signoff-btn" id="hist-bulk-signoff-btn"` +
-      ` onclick="_histBulkSignOff()" title="Complete every ready-to-merge sprint in this inbox">` +
-      `<i class="ti ti-circle-check"></i> Sign off all ready</button>`;
-  return `<div class="hist-toolbar">${note}${signOffBtn}</div>`;
+// Compact overflow menu (#2837): bulk sign-off, refresh, CSV and the agent colour
+// legend live behind one button so the first sprint card starts near the top.
+function _histToolbarHtml(legendHtml, tidyHtml) {
+  const item = (icon, label, onclick, extra) =>
+    `<button type="button" class="hist-menu-item" ${extra || ""} onclick="${onclick}"><i class="ti ${icon}"></i> ${label}</button>`;
+  return `<div class="hist-toolbar"><details class="hist-menu hist-toolbar-menu" data-ref="history.toolbar-menu">
+    <summary class="hist-head-btn hist-menu-btn" title="More actions" aria-label="More actions"><i class="ti ti-dots"></i></summary>
+    <div class="hist-menu-pop">
+      ${tidyHtml || ""}
+      ${item("ti-circle-check", "Sign off all ready", "_histBulkSignOff()", 'id="hist-bulk-signoff-btn"')}
+      ${item("ti-refresh", "Refresh all", "_histForceRefresh()", 'id="hist-refresh-btn"')}
+      ${item("ti-download", "Export CSV", "_histCsvExport()")}
+      ${item("ti-upload", "Import CSV", "document.getElementById('hist-csv-file').click()")}
+      ${legendHtml || ""}
+    </div>
+  </details></div>`;
 }
 
 // ── Stale-branch scan + cleanup (issue #808) ────────────────────────────────
@@ -2396,7 +2492,7 @@ export async function _histCleanupStale(label) {
       toDelete.join("\n")
     : "No merged branches to delete for this sprint.";
   if (skipped.length) {
-    msg += "\n\nSkipped (unmerged — never deleted):\n" + skipped.join("\n");
+    msg += "\n\nSkipped (unmerged, never deleted):\n" + skipped.join("\n");
   }
   if (!confirm(msg)) return;
   if (!toDelete.length) return; // dialog already surfaced the skipped list
@@ -2425,43 +2521,282 @@ export async function _histCleanupStale(label) {
   }
 }
 
+// ── Status chips, search, tidy chip (issue #2503) ───────────────────────────
+const _HIST_STATUS_CHIPS = [
+  ["all", "All"],
+  ["failed", "Failed tickets"],
+  ["partial", "Partial"],
+  ["ready", "Ready to merge"],
+  ["uat", "Waiting UAT"],
+  ["signoff", "Needs sign off"],
+  ["done", "Done"],
+];
+
+/** True when sprint `s` belongs to status bucket `key`. */
+export function _histSprintMatchesStatus(s, key) {
+  if (key === "all") return true;
+  if (s && s.display_state) {
+    const ds = s.display_state;
+    if (key === "failed") return ds === "failed";
+    if (key === "partial") return ds === "partial";
+    if (key === "ready") return ds === "ready_to_merge";
+    if (key === "uat" || key === "signoff") return ds === "needs_signoff";
+    if (key === "done") return ds === "completed";
+    return true;
+  }
+  const st = ((s && s.lifecycle_state) || "").toLowerCase();
+  if (key === "failed") {
+    return (
+      _histSprintFailed(s) ||
+      (Array.isArray(s.failed_tickets) && s.failed_tickets.length > 0)
+    );
+  }
+  if (key === "partial") return st === "partial_finished";
+  if (key === "ready") return st === "ready_to_merge";
+  if (key === "uat" || key === "signoff")
+    return st === "waiting_uat" || st === "uat";
+  if (key === "done") return st === "completed" || st === "finished";
+  return true;
+}
+
+/** True when sprint `s` matches the free-text query (label, ticket #/title). */
+export function _histSprintMatchesText(s, text) {
+  const q = (text || "").trim().toLowerCase();
+  if (!q) return true;
+  const hay = [s.label, sprintLabelDisplay(s.label || "")];
+  for (const i of Array.isArray(s.issues) ? s.issues : []) {
+    hay.push("#" + (i.number != null ? i.number : i.issue), i.title);
+  }
+  return hay.some((h) => h != null && String(h).toLowerCase().includes(q));
+}
+
+/** Keep groups with at least one member matching the status chip and search. */
+export function _histFilterGroups(groups, status, text) {
+  return groups.filter((g) =>
+    _histGroupMembers(g).some(
+      (s) =>
+        s &&
+        _histSprintMatchesStatus(s, status) &&
+        _histSprintMatchesText(s, text),
+    ),
+  );
+}
+
+function _histChipCount(sprints, key) {
+  // "All" is the API total, not the loaded page size.
+  if (_histCounts && Number.isFinite(_histCounts[key])) return _histCounts[key];
+  if (key === "all") return Math.max(_histTotal, sprints.length); // _histTotal = API history_total
+  return sprints.filter((s) => _histSprintMatchesStatus(s, key)).length;
+}
+
+/** Paint chip selection/counts into the static [data-ref="history.filters"]. */
+function _histRenderFilters(sprints) {
+  const box = document.getElementById("hist-status-chips");
+  if (!box) return;
+  box.setAttribute && box.setAttribute("role", "group");
+  box.innerHTML = _HIST_STATUS_CHIPS.map(([key, label]) => {
+    const on = key === _histStatusFilter;
+    return `<button type="button" class="hist-status-chip${on ? " on" : ""}" data-status="${key}" aria-pressed="${on}" onclick="_histSetStatusFilter('${key}')">${label} <span class="hist-chip-count">${_histChipCount(sprints, key)}</span></button>`;
+  }).join("");
+}
+
+export function _histSetStatusFilter(key) {
+  _histStatusFilter = key;
+  _histRenderLedger(_histLedgerData);
+}
+
+export function _histSearchChange(value) {
+  _histSearchText = value || "";
+  _histRenderLedger(_histLedgerData);
+}
+
+export function _histToggleTidy() {
+  _histTidyOpen = !_histTidyOpen;
+  _histRenderLedger(_histLedgerData);
+}
+
+/** Sprints with loose ends: [{s, n}] and their total. */
+function _histTidyItems(sprints) {
+  const items = (sprints || [])
+    .filter((s) => s.display_state !== "deleted")
+    .map((s) => ({ s, n: _histLooseEndCount(s) }))
+    .filter((x) => x.n > 0);
+  return { items, total: items.reduce((a, x) => a + x.n, 0) };
+}
+
+/** "⚠ N to tidy" lives in the ⋯ toolbar menu (issue #2907); hidden at 0. */
+function _histTidyMenuHtml(sprints) {
+  const { items, total } = _histTidyItems(sprints);
+  if (!total) return "";
+  const rows = items
+    .map(({ s, n }) => {
+      const lbl = escHtml(s.label || "");
+      const clear = (s.reconciliation?.checks || []).some(
+        (c) => !c.ok && c.name === "stale_labels",
+      )
+        ? ` <button type="button" class="btn-ghost" onclick="_histClearStaleLabels('${lbl}')">Clear labels</button>`
+        : "";
+      const clean = (_histStaleBySprint[s.label] || {}).count
+        ? ` <button type="button" class="btn-ghost" onclick="_histCleanupStale('${lbl}')">Clean up</button>`
+        : "";
+      return `<li><a href="#" class="hist-tidy-link" onclick="event.preventDefault();_histFocusLabel('${lbl}')">${escHtml(sprintLabelDisplay(s.label || ""))}</a>: ${n} to tidy${clear}${clean}</li>`;
+    })
+    .join("");
+  return `<div class="hist-tidy" data-ref="history.tidy-chip">
+    <button type="button" class="hist-menu-item hist-tidy-chip" aria-expanded="${_histTidyOpen}" onclick="event.stopPropagation();_histToggleTidy()">⚠ ${total} to tidy</button>
+    ${_histTidyOpen ? `<ul class="hist-tidy-list">${rows}</ul>` : ""}
+  </div>`;
+}
+
+// ── Needs you + collapsed done rows (issue #2837) ───────────────────────────
+const _HIST_NEEDS_ORDER = ["running", "ready_to_merge", "needs_signoff", "partial", "failed"];
+const _HIST_DONE_VISIBLE = 10;
+let _histShowOlder = false;
+
+function _histNewestFirst(a, b) {
+  const pa = _histLabelParts(a.label);
+  const pb = _histLabelParts(b.label);
+  return pb.baseNum - pa.baseNum || pb.sub - pa.sub;
+}
+
+const _HIST_LIFECYCLE_TO_DISPLAY = {
+  running: "running", draft: "running", planned: "running",
+  ready_to_merge: "ready_to_merge", waiting_uat: "needs_signoff", uat: "needs_signoff",
+  failed: "failed", needs_rework: "failed", cancelled: "failed",
+  partial_finished: "partial", completed: "completed", finished: "completed",
+  deleted: "deleted",
+};
+
+/** display_state when the server sent one, else derived from lifecycle_state. */
+function _histDS(s) {
+  if (!s) return "";
+  return (
+    s.display_state ||
+    _HIST_LIFECYCLE_TO_DISPLAY[(s.lifecycle_state || "").toLowerCase()] ||
+    ""
+  );
+}
+
+export function _histIsNeedsYou(s) {
+  return _HIST_NEEDS_ORDER.includes(_histDS(s));
+}
+
+/** Sprint counts for the tab / sidebar badges, from display_state only. */
+export function _histBadgeCounts(sprints) {
+  const rows = sprints || _histLedgerData || [];
+  let failed = 0;
+  let signoff = 0;
+  for (const s of rows) {
+    if (s && s.display_state === "failed") failed += 1;
+    else if (s && s.display_state === "needs_signoff") signoff += 1;
+  }
+  return { failed, signoff };
+}
+
+// Lineage groups (a parent with child sprints) stay nested and render with
+// _histGroupHtml; every other sprint renders alone.
+function _histIsLineage(g) {
+  return !!(g.baseSprint && (g.children || []).length);
+}
+
+function _histGroupRank(g) {
+  const ranks = _histGroupMembers(g)
+    .filter(_histIsNeedsYou)
+    .map((s) => _HIST_NEEDS_ORDER.indexOf(_histDS(s)));
+  return ranks.length ? Math.min(...ranks) : 99;
+}
+
+function _histNeedsYouHtml(groups) {
+  const needs = groups
+    .filter((g) => _histGroupMembers(g).some(_histIsNeedsYou))
+    .sort((a, b) => {
+      const d = _histGroupRank(a) - _histGroupRank(b);
+      return d || _histLabelParts(b.baseLabel).baseNum - _histLabelParts(a.baseLabel).baseNum;
+    });
+  if (!needs.length) return "";
+  const cards = needs
+    .map((g) => {
+      if (_histIsLineage(g) || !g.baseSprint) return _histGroupHtml(g);
+      return _histCardHtml(g.baseSprint, {
+        bulkCompleteBtn: _histBulkCompleteBtnHtml(g),
+      });
+    })
+    .join("");
+  return `<section class="hist-needs" data-ref="history.needs-you">
+    <h3 class="hist-section-title">Needs you <span class="hist-section-count">${needs.length}</span></h3>
+    ${cards}
+  </section>`;
+}
+
+function _histDoneRowHtml(s) {
+  return _histCardHtml(s, { dataKind: "done-row" });
+}
+
+function _histDoneHtml(groups) {
+  const done = groups
+    .filter((g) => !_histGroupMembers(g).some(_histIsNeedsYou))
+    .sort(
+      (a, b) =>
+        _histLabelParts(b.baseLabel).baseNum - _histLabelParts(a.baseLabel).baseNum,
+    );
+  if (!done.length) return "";
+  const shown = _histShowOlder ? done : done.slice(0, _HIST_DONE_VISIBLE);
+  const older = done.length - shown.length;
+  const link =
+    older > 0
+      ? `<button type="button" class="hist-show-older" data-ref="history.show-older" onclick="_histToggleOlder()">Show ${older} older sprint${older !== 1 ? "s" : ""}</button>`
+      : _histShowOlder && done.length > _HIST_DONE_VISIBLE
+        ? `<button type="button" class="hist-show-older" onclick="_histToggleOlder()">Show fewer</button>`
+        : "";
+  const rows = shown
+    .map((g) =>
+      _histIsLineage(g) || !g.baseSprint
+        ? _histGroupHtml(g)
+        : _histDoneRowHtml(g.baseSprint),
+    )
+    .join("");
+  return `<section class="hist-done" data-ref="history.done">${rows}${link}</section>`;
+}
+
+export function _histToggleOlder() {
+  _histShowOlder = !_histShowOlder;
+  _histRenderLedger(_histLedgerData);
+}
+
 export function _histRenderLedger(sprints) {
   const el = document.getElementById("hist-ledger");
   if (!el) return;
   if (!sprints || !sprints.length) {
     const emptyMsg = _histShowClosed
-      ? "No sprint history yet — finished and deleted sprints appear here."
-      : "Inbox clear — no sprints need action. Toggle Show completed for the archive.";
+      ? "No sprint history yet. Finished and deleted sprints appear here."
+      : "Inbox clear. No sprints need action. Toggle Show completed for the archive.";
     el.innerHTML = `<div class="hist-ledger-empty" role="status">
       <i class="ti ti-inbox-off" aria-hidden="true"></i>
       <span>${emptyMsg}</span>
     </div>`;
     return;
   }
-  let groups = _histGroupSprints(sprints);
-  if (!_histShowClosed) {
-    groups = groups.filter(_histGroupHasActionable);
-    if (!groups.length) {
-      el.innerHTML = `<div class="hist-ledger-empty" role="status">
+  _histRenderFilters(sprints);
+  const groups = _histFilterGroups(
+    _histGroupSprints(sprints),
+    _histStatusFilter,
+    _histSearchText,
+  );
+  if (!groups.length) {
+    el.innerHTML =
+      _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) +
+      `<div class="hist-ledger-empty" role="status" data-ref="history.empty">
         <i class="ti ti-inbox-off" aria-hidden="true"></i>
-        <span>Inbox clear — no sprints need action. Toggle Show completed for the archive.</span>
+        <span>No sprints match the current filter.</span>
       </div>`;
-      return;
-    }
+    return;
   }
-  if (!_histDidAutoExpand && groups.length) {
-    _histAutoExpandRecent(groups);
-    _histDidAutoExpand = true;
-  }
-  let bodyHtml;
-  if (!_histShowClosed) {
-    bodyHtml = groups.map(_histGroupHtml).join("");
-  } else {
-    const { recent, folds } = _histPartitionGroups(groups, _histFoldSize);
-    bodyHtml =
-      recent.map(_histGroupHtml).join("") + folds.map(_histFoldHtml).join("");
-  }
-  el.innerHTML = _histLegendHtml() + _histToolbarHtml() + bodyHtml;
+  const bodyHtml =
+    _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
+  el.innerHTML =
+    _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) +
+    bodyHtml +
+    _histLoadMoreHtml();
 }
 
 export function _histPrefetchLedger(repo) {
@@ -2522,14 +2857,26 @@ export async function _histLoadLedger(repo, opts) {
       // active_only is the default fast feed; "Show completed" loads the full set.
       const activeParam = _histShowClosed ? "" : "&active_only=1";
       const historyUrl =
-        "/api/sprints/history?limit=50" +
+        "/api/sprints/history?limit=" +
+        _HIST_PAGE_SIZE +
+        "&offset=0" +
         activeParam +
         "&project=" +
         encodeURIComponent(repo || "");
-      const [sresp, resp] = await Promise.all([
+      const countsUrl =
+        "/api/sprints/history/counts?project=" + encodeURIComponent(repo || "");
+      const [sresp, resp, cresp] = await Promise.all([
         fetch(settingsUrl).catch(() => null),
         fetch(historyUrl),
+        fetch(countsUrl).catch(() => null),
       ]);
+      if (cresp && cresp.ok) {
+        try {
+          _histCounts = await cresp.json();
+        } catch (_) {
+          _histCounts = null;
+        }
+      }
       if (sresp && sresp.ok) {
         try {
           const settings = await sresp.json();
@@ -2552,6 +2899,19 @@ export async function _histLoadLedger(repo, opts) {
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;
+      _histTotal = Number.isFinite(data.history_total)
+        ? data.history_total
+        : Number.isFinite(data.total) ? data.total : sprints.length;
+      _histServerAttention = Number.isFinite(data.needs_attention_count)
+        ? data.needs_attention_count : null;
+      if (_histCounts) {
+        if (Number.isFinite(_histCounts.all)) _histTotal = _histCounts.all;
+        if (Number.isFinite(_histCounts.needs_attention))
+          _histServerAttention = _histCounts.needs_attention;
+      }
+      _histHasCursor = "next_cursor" in data;
+      _histNextCursor = data.next_cursor || null;
+      _histLoadMoreFailed = false;
       // Seed _histRunStats from inline run_stats so per-card lazy-fetches become no-ops.
       _histSeedRunStatsFromInline(sprints);
       _histLedgerCacheRepo = repo;
@@ -2574,6 +2934,68 @@ export async function _histLoadLedger(repo, opts) {
 
   _histLedgerInflight = loadPromise;
   await loadPromise;
+}
+
+/** Append a fetched page, skipping sprints already present (label+project). */
+export function _histMergePage(existing, page) {
+  const key = (x) => (x.project || "") + "\u0000" + (x.label || "");
+  const seen = new Set(existing.map(key));
+  const out = existing.slice();
+  for (const x of page || []) {
+    if (!seen.has(key(x))) {
+      seen.add(key(x));
+      out.push(x);
+    }
+  }
+  return out;
+}
+
+/** Fetch the next page (offset = rows already loaded) and append it. */
+export async function _histLoadMore() {
+  const repo = _cachedFullRepo[_slug];
+  if (!repo || _histLoadingMore || (_histHasCursor && !_histNextCursor)) return;
+  _histLoadingMore = true;
+  _histLoadMoreFailed = false;
+  _histRenderLedger(_histLedgerData);
+  try {
+    const activeParam = _histShowClosed ? "" : "&active_only=1";
+    const resp = await fetch(
+      "/api/sprints/history?limit=" +
+        _HIST_PAGE_SIZE +
+        (_histHasCursor
+          ? "&cursor=" + encodeURIComponent(_histNextCursor || "")
+          : "&offset=" + _histLedgerData.length) +
+        activeParam +
+        "&project=" +
+        encodeURIComponent(repo),
+    );
+    if (!resp.ok) throw new Error("http " + resp.status);
+    const data = await resp.json();
+    const page = data.sprints || [];
+    _histSeedRunStatsFromInline(page);
+    _histLedgerData = _histMergePage(_histLedgerData, page);
+    globalThis._histLedgerData = _histLedgerData;
+    if (Number.isFinite(data.history_total)) _histTotal = data.history_total;
+    else if (Number.isFinite(data.total)) _histTotal = data.total;
+    _histNextCursor = data.next_cursor || null;
+    if (!page.length || (_histHasCursor && !_histNextCursor)) _histTotal = _histLedgerData.length; // nothing more
+  } catch (_) {
+    _histLoadMoreFailed = true;
+  } finally {
+    _histLoadingMore = false;
+    _histRenderLedger(_histLedgerData);
+  }
+}
+
+function _histLoadMoreHtml() {
+  const remaining = _histTotal - (_histLedgerData || []).length;
+  if ((remaining <= 0 || (_histHasCursor && !_histNextCursor)) && !_histLoadMoreFailed) return "";
+  const err = _histLoadMoreFailed
+    ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
+    : "";
+  return `<div class="hist-load-more" data-ref="history.load-more">
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
+  </div>`;
 }
 
 // Reflect the current view mode on the toolbar's "Show completed" button.
@@ -2609,10 +3031,6 @@ export function _histForceRefresh() {
   _histStaleBySprint = {};
   const repo = _cachedFullRepo[_slug];
   if (repo) _histLoadLedger(repo, { force: true });
-}
-
-function _histNextChildLabel(parentLabel) {
-  return _nextSprintSublabel(parentLabel);
 }
 
 /** Collect ready_to_merge targets for bulk sign-off (inbox rows only). */
@@ -2655,10 +3073,6 @@ function _histBulkSignOffTargets(sprints) {
 
 /** Complete every ready_to_merge sprint in the current inbox (batch sign-off). */
 export async function _histBulkSignOff() {
-  if (_histShowClosed) {
-    alert("Switch to the action inbox first (toggle off Show completed).");
-    return;
-  }
   const targets = _histBulkSignOffTargets(_histLedgerData);
   if (!targets.length) {
     alert("No ready-to-merge sprints in the inbox.");
@@ -2678,7 +3092,7 @@ export async function _histBulkSignOff() {
     return;
   }
   if (typeof finishSprintAndWait !== "function") {
-    alert("Finish helper unavailable — refresh the page.");
+    alert("Finish helper unavailable. Refresh the page.");
     return;
   }
   const total = targets.length;
@@ -2702,7 +3116,7 @@ export async function _histBulkSignOff() {
       if (kind === "bulk") {
         if (typeof bulkCompleteLineageAndWait !== "function") {
           throw new Error(
-            "Bulk complete helper unavailable — refresh the page.",
+            "Bulk complete helper unavailable. Refresh the page.",
           );
         }
         await bulkCompleteLineageAndWait(label);

@@ -4,19 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dev Report — Commander</title>
-    <script>
-      try {
-        document.documentElement.setAttribute(
-          "data-theme",
-          localStorage.getItem("theme") || "dark",
-        );
-      } catch (_) {
-        document.documentElement.setAttribute("data-theme", "dark");
-      }
-    </script>
+    <script src="/static/theme-init.js"></script>
     <link
       rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.30.0/dist/tabler-icons.min.css"
+      href="/static/vendor/tabler/tabler-icons.min.css"
     />
     <link rel="stylesheet" href="/static/css/tokens.css" />
     <style>
@@ -42,7 +33,7 @@
       }
 
       /* ── top nav ── */
-      .top-nav {
+      .report-toolbar {
         position: sticky;
         top: 0;
         z-index: var(--z-nav);
@@ -150,6 +141,10 @@
         animation: spin 1s linear infinite;
       }
       @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        .loading-state .ti { animation: none; }
+        .nav-back, .nav-btn { transition: none; }
+      }
 
       .empty-state {
         display: flex;
@@ -161,13 +156,15 @@
         color: var(--text-muted);
       }
       .empty-state .ti { font-size: 36px; color: var(--text-sub); }
+      .generate-now { margin-top: 8px; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px; cursor: pointer; }
+      .generate-now:disabled { opacity: .5; cursor: not-allowed; }
       .empty-state h2 { font-size: 16px; font-weight: 600; color: var(--text); margin-top: 4px; }
       .empty-state p { font-size: 13px; max-width: 380px; line-height: 1.5; }
 
       /* ── report sections ── */
       .report-meta {
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
         margin-bottom: 28px;
         display: flex;
@@ -181,7 +178,7 @@
         margin-bottom: 28px;
       }
       .section-title {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 700;
         font-family: var(--mono);
         letter-spacing: 0.06em;
@@ -197,7 +194,7 @@
         border: 1px solid var(--border);
         border-radius: var(--radius-full);
         padding: 1px 7px;
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--text-muted);
         font-family: var(--mono);
@@ -217,13 +214,16 @@
         line-height: 1.4;
       }
       .item-row.completed {
-        border-left: 3px solid var(--green);
+        border-color: var(--green);
+        background: var(--green-bg);
       }
       .item-row.needs-review {
-        border-left: 3px solid var(--amber);
+        border-color: var(--amber);
+        background: var(--amber-bg);
       }
       .item-row.dead-letter {
-        border-left: 3px solid var(--red);
+        border-color: var(--red);
+        background: var(--red-bg);
         color: var(--text-muted);
       }
 
@@ -256,7 +256,7 @@
       .proj-sub-item:first-child { border-top: none; }
       .proj-sub-label {
         font-family: var(--mono);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.05em;
@@ -267,7 +267,7 @@
 
       .cost-footer {
         font-family: var(--mono);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--text-sub);
         margin-top: 32px;
         padding-top: 16px;
@@ -282,11 +282,7 @@
     </style>
   </head>
   <body>
-    <nav class="top-nav" aria-label="Commander">
-      <a href="/" class="nav-back" aria-label="Back to projects">
-        <i class="ti ti-arrow-left" aria-hidden="true"></i> Projects
-      </a>
-      <span class="nav-sep" aria-hidden="true"></span>
+    <nav class="report-toolbar" aria-label="Report date">
       <span class="nav-title" id="nav-title">Dev Report</span>
       <div class="nav-date-group">
         <button class="nav-btn" id="prev-day" title="Previous day" aria-label="Previous day">
@@ -444,8 +440,21 @@
           '<i class="ti ti-file-off"></i>' +
           "<h2>No report available</h2>" +
           "<p>" + msg + "</p>" +
+          '<button type="button" id="generate-now" class="generate-now" onclick="_generateNow()">Generate now</button>' +
           "</div>"
         );
+      }
+
+      async function _generateNow() {
+        var btn = document.getElementById("generate-now");
+        if (btn) { btn.disabled = true; btn.textContent = "Generating…"; }
+        try {
+          var resp = await fetch("/api/dev-report?force=1&date=" + encodeURIComponent(_currentDate));
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          document.getElementById("report-root").innerHTML = _renderReport(await resp.json());
+        } catch (_) {
+          if (btn) { btn.disabled = false; btn.textContent = "Generate now"; }
+        }
       }
 
       function _renderReport(data) {
@@ -460,11 +469,11 @@
         if (generatedAt) {
           try {
             var gt = new Date(generatedAt);
-            meta += '<span><i class="ti ti-clock" style="font-size:10px"></i>Generated ' +
+            meta += '<span><i class="ti ti-clock" style="font-size:12px"></i>Generated ' +
               gt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "</span>";
           } catch (_) {}
         }
-        if (cost) meta += '<span><i class="ti ti-coin" style="font-size:10px"></i>' + esc(cost) + "</span>";
+        if (cost) meta += '<span><i class="ti ti-coin" style="font-size:12px"></i>' + esc(cost) + "</span>";
         if (data.window_start && data.window_end) {
           try {
             var ws = new Date(data.window_start);
@@ -541,5 +550,7 @@
         return html;
       }
     </script>
-  </body>
+  <script src="/static/shell-sidebar.js" defer></script>
+  <script src="/static/mobile-shell.js" defer></script>
+</body>
 </html>

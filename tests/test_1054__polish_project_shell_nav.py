@@ -20,7 +20,7 @@ HTML_FILE = Path("apps/dashboard/static/project.html")
 HTML = HTML_FILE.read_text()
 
 TABS_JS_FILE = Path("apps/dashboard/static/src/shell/tabs.js")
-TABS_JS = TABS_JS_FILE.read_text()
+TABS_JS = TABS_JS_FILE.read_text() + Path("apps/dashboard/static/src/shell/nav.js").read_text()  # #2493: aria-selected sync lives in nav.js
 
 
 def _all_style_blocks(html: str) -> str:
@@ -160,20 +160,20 @@ class TestKeyboardNavigation:
         )
 
     def test_active_tab_initial_html_has_tabindex_zero(self):
-        """Initial active tab (stab-sprint-mgmt) must have tabindex='0' in HTML."""
+        """Initial active tab (stab-plan) must have tabindex='0' in HTML."""
         sprint_btn = re.search(
-            r'<button[^>]+id="stab-sprint-mgmt"[^>]*>', HTML
+            r'<button[^>]+id="stab-plan"[^>]*>', HTML
         )
-        assert sprint_btn, "stab-sprint-mgmt not found"
+        assert sprint_btn, "stab-plan not found"
         tag = sprint_btn.group(0)
         assert 'tabindex="0"' in tag, (
-            "Initial active tab (stab-sprint-mgmt) must have tabindex='0' in HTML "
+            "Initial active tab (stab-plan) must have tabindex='0' in HTML "
             "so the tab strip is focusable via the Tab key on page load"
         )
 
     def test_inactive_tabs_initial_html_have_tabindex_minus_one(self):
         """Non-active top-level stab buttons must have tabindex='-1' in initial HTML."""
-        for tab_id in ["stab-tickets", "stab-settings"]:
+        for tab_id in ["stab-run", "stab-history"]:
             btn = re.search(rf'<button[^>]+id="{re.escape(tab_id)}"[^>]*>', HTML)
             assert btn, f"#{tab_id} not found in HTML"
             tag = btn.group(0)
@@ -200,28 +200,30 @@ class TestAriaRoles:
 
     def test_sprint_tab_has_role_tab(self):
         """Sprint tab button must have role='tab'."""
-        btn = re.search(r'<button[^>]+id="stab-sprint-mgmt"[^>]*>', HTML)
-        assert btn, "stab-sprint-mgmt not found"
-        assert 'role="tab"' in btn.group(0), "stab-sprint-mgmt must have role='tab'"
+        btn = re.search(r'<button[^>]+id="stab-plan"[^>]*>', HTML)
+        assert btn, "stab-plan not found"
+        assert 'role="tab"' in btn.group(0), "stab-plan must have role='tab'"
 
     def test_tickets_tab_has_role_tab(self):
         """Issues tab button must have role='tab'."""
         btn = re.search(r'<button[^>]+id="stab-tickets"[^>]*>', HTML)
         assert btn, "stab-tickets not found"
-        assert 'role="tab"' in btn.group(0), "stab-tickets must have role='tab'"
+        # #2493: lives in the More menu, so it is a menuitem.
+        assert 'role="menuitem"' in btn.group(0), "stab-tickets must have role='menuitem'"
 
     def test_settings_tab_has_role_tab(self):
         """Settings tab button must have role='tab'."""
         btn = re.search(r'<button[^>]+id="stab-settings"[^>]*>', HTML)
         assert btn, "stab-settings not found"
-        assert 'role="tab"' in btn.group(0), "stab-settings must have role='tab'"
+        # #2493: lives in the More menu, so it is a menuitem.
+        assert 'role="menuitem"' in btn.group(0), "stab-settings must have role='menuitem'"
 
     def test_active_tab_has_aria_selected_true(self):
         """Initial active tab must have aria-selected='true'."""
-        btn = re.search(r'<button[^>]+id="stab-sprint-mgmt"[^>]*>', HTML)
-        assert btn, "stab-sprint-mgmt not found"
+        btn = re.search(r'<button[^>]+id="stab-plan"[^>]*>', HTML)
+        assert btn, "stab-plan not found"
         assert 'aria-selected="true"' in btn.group(0), (
-            "Initial active tab (stab-sprint-mgmt) must have aria-selected='true'"
+            "Initial active tab (stab-plan) must have aria-selected='true'"
         )
 
     def test_inactive_tabs_have_aria_selected_false(self):

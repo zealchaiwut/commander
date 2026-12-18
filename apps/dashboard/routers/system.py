@@ -6,6 +6,7 @@ logic lives in the sibling ``system_service`` module.
 """
 from typing import Optional
 
+from fastapi.responses import RedirectResponse
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from services.logging import log as _slog
@@ -15,16 +16,22 @@ from . import system_service
 router = APIRouter(tags=["system"])
 
 
-@router.get("/diagnostics")
-async def diagnostics_page():
-    """Serve the system diagnostics page (issue #230)."""
+@router.get("/settings/diagnostics")
+async def settings_diagnostics_page():
+    """Diagnostics, now a Global settings sub-section (#2860)."""
     return system_service.get_diagnostics_page()
 
 
+@router.get("/diagnostics")
+async def diagnostics_page():
+    """Old Diagnostics URL — redirects to its Global settings home (#2860)."""
+    return RedirectResponse(url="/settings/diagnostics", status_code=302)
+
+
 @router.get("/api/version")
-def get_version():
-    """Return build metadata for the running process (issue #421)."""
-    return system_service.get_version()
+def get_version(request: Request):
+    """Return build identity and capabilities (issues #421, #2698)."""
+    return system_service.get_version(request.app)
 
 
 @router.get("/api/gh-auth-status")

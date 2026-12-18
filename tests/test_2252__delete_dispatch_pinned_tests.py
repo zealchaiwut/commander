@@ -144,7 +144,6 @@ class TestRetainedModuleTestsPresent:
 
     @pytest.mark.parametrize("test_file", [
         "test_2086__finish_merge_safety.py",
-        "test_2170__finish_flow_project_scoped.py",
         "test_2230__finish_feature_uat_transition.py",
     ])
     def test_finish_tests_retained(self, test_file):

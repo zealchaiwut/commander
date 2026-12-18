@@ -7,7 +7,8 @@
     "build": "esbuild apps/dashboard/static/src/index.js --bundle --format=iife --sourcemap --outfile=apps/dashboard/static/dist/bundle.js",
     "watch": "esbuild apps/dashboard/static/src/index.js --bundle --format=iife --sourcemap --watch --outfile=apps/dashboard/static/dist/bundle.js",
     "lint": "eslint apps/dashboard/static/src",
-    "test": "node --test tests/frontend/"
+    "test": "bash scripts/run_frontend_tests.sh",
+    "test:all": "bash scripts/run_frontend_tests.sh --all"
   },
   "devDependencies": {
     "esbuild": "^0.20.0",

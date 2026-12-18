@@ -1,5 +1,124 @@
 # Changelog
 
+## Sprint 1048
+
+**PRD hardening (#2953, #2951):** with `ENVIRONMENT=prd` or `COMMANDER_REQUIRE_TOKEN=1` and no `COMMANDER_API_TOKEN`, remote write endpoints now fail closed (un-proxied loopback stays allowed); `GET /api/health` reports `auth` (`ok`, `open` or `misconfigured`). The env-vars GET masks secret values (a blank secret on PUT keeps the stored value), and `/runs/.../log`, `/runs/.../log/tail` and `/logs/tail` are now inside the optional read-token gate. The repo-wide `POST /api/projects/{owner}/{repo}/approve-batch` is removed; use `POST /api/sprints/{label}/uat-signoff`. `uat-signoff`, `finish`, `finish-bg` and `dispatch` POSTs return 415 for `text/plain`, form and multipart bodies (no-preflight content types). **DAG order and dependencies (#2955):** `"order": "dag"` adds `Depends on: #N` edges from the issue mirror; the runner orders in-sprint dependencies first (`tickets_reordered` event) and skips dependents of failed or unknown dependencies (`dependency_failed`, `dependency_unknown`), leaving them in backlog. **Baseline recorder (#2952):** `scripts/record_test_baseline.py` writes to the `.commander` dir the sprint-PR gate reads, prints the path and refuses a mismatch unless `--force-path`; new `GET /api/baseline/status?project=owner/repo`. **Ops docs (#2948):** `docs/runbook.md` gains PRD rollback and off-box backup sections, `scripts/tag_release.sh` tags each PRD release, `/api/health` adds `backup.offbox` (with a warning when `COMMANDER_BACKUP_REPO` is unset), and `docs/machine-onboarding.md` now says PRD runs `develop`. Backend changes need a uvicorn restart. **Backfill log flood (#2954):** the sprint lifecycle table setup and its backfills now run once per DB file per process (in-memory DBs are never cached) instead of on every call; `backfill_immediate_parent` logs one INFO summary (`backfilled N, skipped M`) with per-row detail at DEBUG; `prd.log` and `.commander/logs` rotation defaults rise to 50 MB x 10 backups (`COMMANDER_LOG_MAX_BYTES` / `COMMANDER_LOG_BACKUP_COUNT` still override). Backend change needs a uvicorn restart. Tickets #2949 (test pruning) and #2950 (stop kills gate pytest) have no commits on the sprint branch and are not covered here.
+
+- [#2948](https://github.com/zealchaiwut/commander/issues/2948) PRD rollback runbook, onboarding doc fix, off-box backup health flag — 2026-12-17
+- [#2951](https://github.com/zealchaiwut/commander/issues/2951) Remove approve-batch; reject no-preflight content types on GitHub-mutating POSTs — 2026-12-17
+- [#2952](https://github.com/zealchaiwut/commander/issues/2952) Baseline recorder writes where the gate reads; show active baseline — 2026-12-17
+- [#2953](https://github.com/zealchaiwut/commander/issues/2953) Fail closed on PRD without API token; mask secrets in env GET; gate log routes — 2026-12-17
+- [#2954](https://github.com/zealchaiwut/commander/issues/2954) Run lifecycle backfill once per process, one INFO summary, bigger log rotation — 2026-12-17
+- [#2955](https://github.com/zealchaiwut/commander/issues/2955) DAG order honours Depends on; skip dependents of failed or unknown deps — 2026-12-17
+
+## Sprint 1047
+
+**Mobile Plan screen (#2942, #2943):** new `static/mobile-plan.js`. Project switcher chips, running sprint row, ready drafts and a "needs a retry" list from `GET /api/board`. Write actions go through the mobile token wrapper: **Merge + sign off** previews with `complete-after-dispatch` (`preview: true`) then confirms with `uat_signoff: true`; on a 409 (no recorded sprint PR) it falls back to `finish-bg` (progress from `finish-stream`) then `uat-signoff`. **Fix readiness** calls `preflight-fix` and refreshes the chips; **Retry failed** posts to `retry-child`. Errors show readable messages, never raw status codes. **Dispatch sheet (#2938):** new `static/mobile-dispatch.js` (preflight summary, Overnight / Run once, sign-off toggle, ICA slots). `POST /api/sprints/{label}/dispatch` accepts optional `mode` (`overnight` or `once`) and `signoff`; with `mode` set, a running project queues the dispatch server-side (200 `status: queued`, `queued_after`) instead of returning 409. `create_queue` takes a `wait_fn` hold. Without `mode` behaviour is unchanged. **Phone notifications (#2941):** new `apps/dashboard/notifier.py`. ntfy POSTs to `COMMANDER_NTFY_URL` (unset = no-op) for ticket failed, run finished, run stalled and sprint waiting for sign-off, driven by the dispatch events feed on the snapshot cache tick; deduped and persisted. Per-type toggles (default on) via `GET/PUT /api/notifications/settings` and a Settings section; Web Push subscriptions are accepted only from a secure context. **Mobile Create and PWA (#2939, #2940):** new `static/mobile-create.js` (Create tab, bulk ticket drafting) and an installable PWA (`/manifest.webmanifest`, icons, `sw.js`, `pwa-register.js`; see `docs/runbooks/mobile-pwa-https.md`). Backend changes need a uvicorn restart.
+
+- [#2938](https://github.com/zealchaiwut/commander/issues/2938) Add mobile Dispatch sheet with server-side queueing — 2026-12-17
+- [#2939](https://github.com/zealchaiwut/commander/issues/2939) Add mobile Create screen with bulk ticket drafting — 2026-12-17
+- [#2940](https://github.com/zealchaiwut/commander/issues/2940) Make dashboard installable as a PWA — 2026-12-17
+- [#2941](https://github.com/zealchaiwut/commander/issues/2941) Send phone notifications for key run and sprint events — 2026-12-17
+- [#2942](https://github.com/zealchaiwut/commander/issues/2942) Mobile Plan screen: switcher, running row, ready drafts (M6a) — 2026-12-17
+- [#2943](https://github.com/zealchaiwut/commander/issues/2943) Mobile Plan screen: merge + sign off, fix readiness, retry (M6b) — 2026-12-17
+
+## Sprint 1046
+
+**Mobile shell (#2932):** new `static/mobile-shell.js`. Below 768px a bottom tab bar (Now, Plan, Create) and a compact header (title, Live dot, usage chip, ICA chip) replace the sidebar; desktop-only screens show an "Open on desktop" notice. At 768px and wider nothing changes. Pages now use `viewport-fit=cover`. **Now screen (#2933):** new `static/mobile-now.js` on Overview renders running sprints, needs-you rows (Retry, Finish, Fix) and idle projects from the shared poller and `/api/overview/attention`, with first paint from a localStorage snapshot. **Run screen (#2934):** new `static/mobile-run.js` on `project.html?view=run` shows header, controls, a 4-line live log tail (3s, via the poller's limited fetch), tickets and failed rows. **Retry sheet (#2935):** new `static/mobile-retry-sheet.js` bottom sheet opened from failed rows; Retry posts to `POST /api/sprints/{label}/retry-child`, Move to backlog uses `POST /api/issues/{n}/sprint-label`. **API token prompt (#2936):** new `static/mobile-token.js` wraps mobile write calls only; a missing or rejected (401/403) token opens a prompt ("Token missing" or "Token invalid"), the token is kept in localStorage and sent only in the Authorization header. Reads never prompt. No backend changes.
+
+- [#2932](https://github.com/zealchaiwut/commander/issues/2932) Add mobile shell with bottom tab bar below 768px — 2026-12-17
+- [#2933](https://github.com/zealchaiwut/commander/issues/2933) Build M2 Now screen with running, needs-you, idle sections — 2026-12-17
+- [#2934](https://github.com/zealchaiwut/commander/issues/2934) Build mobile Run screen with live log and tickets — 2026-12-17
+- [#2935](https://github.com/zealchaiwut/commander/issues/2935) Add retry bottom sheet to mobile ticket view — 2026-12-17
+- [#2936](https://github.com/zealchaiwut/commander/issues/2936) Add API token prompt and 401/403 handling on mobile — 2026-12-17
+
+## Sprint 1045
+
+**Run view first paint (#2927):** new `static/src/run/run-first-paint.js`. Until the shared poller (`commanderStatus`) delivers its first snapshot, the Run header and ticket list show a skeleton instead of "No active run"; a failed first poll shows an error with a Retry button. It makes no requests of its own. **Run events (#2929):** each event is one line (time · type · ticket · short reason, truncated with ellipsis) with a `details` toggle that reveals the raw text; open state survives re-renders. **Plan sprint row (#2930):** a running sprint row has an expand control that shows a compact ticket list (status plus step), read from the shared poller. **Sprint UI polish (#2931):** "+ New sprint — drop a ticket here" copy, the More tab menu is a real menu (Esc closes, arrows move, focus goes to the first item, `aria-labelledby`) and the desktop flat-tab override is removed, and the Overview "Manage in More › Deploy" link is styled quietly. Bundle rebuilt. Ticket #2928 (Run ticket row restyle) has no commits on the sprint branch and is not covered here.
+
+- [#2927](https://github.com/zealchaiwut/commander/issues/2927) Show skeleton on Run view first paint — 2026-12-17
+- [#2929](https://github.com/zealchaiwut/commander/issues/2929) Render run events as one-line rows with expandable details — 2026-12-17
+- [#2930](https://github.com/zealchaiwut/commander/issues/2930) Show expandable ticket list in running Plan sprint row — 2026-12-17
+- [#2931](https://github.com/zealchaiwut/commander/issues/2931) Polish sprint UI: new-sprint copy, More menu, Deploy link — 2026-12-17
+
+## Sprint 1044
+
+**Snapshot-backed hot endpoints (#2923):** new `apps/dashboard/snapshot_cache.py` holds an in-memory snapshot of `/api/status`, `/api/sidebar`, `/api/running`, `/api/sprints/dispatch/{id}` and `/api/sprints/{label}/timeline`. A background task started in the app lifespan refreshes it every 5s; handlers read only the snapshot (no subprocess, `gh` or full-file scan per request). A failed refresh keeps the last good entry and logs; the first request for a key runs the loader once as a warm-up; idle keys are evicted. **Shared poller (#2922):** new `static/src/shell/status-poller.js` is the single client poller of `/api/status` (every 10s, project data included) plus the events feed. Sidebar, Overview, Plan, Run and History badges read from it, recurring polls of `/api/running`, `/api/sprint-nav-status`, `/api/sprint-status`, timeline and dispatch are removed, at most 3 requests are in flight per tab, and polling pauses while the tab is hidden and refreshes immediately on return. Bundle rebuilt. **Unified progress (#2925):** done/total in the Plan row, Run header, sidebar pill and Overview comes from the server snapshot with no client recount, and Overview "Last run" is the newest run of any type or status. **Needs-attention (#2926):** a sprint is "ready to merge" only when its sprint-branch PR is open and unmerged and the branch has commits not in develop; a failed GitHub lookup hides the item and logs. New `scripts/close_stale_ready_to_merge.py [--db PATH] [--apply]` sets stale `ready_to_merge` lifecycle rows to `completed` (dry-run by default, idempotent, rows with a failed lookup are left untouched). **History (#2924):** no code changed in this sprint; keyset paging of `/api/sprints/history` and `/api/sprints/history/counts` already shipped in #2906, and the tab-open-only fetch now rides on the shared poller change.
+
+- [#2922](https://github.com/zealchaiwut/commander/issues/2922) Consolidate client polling into one shared /api/status poller — 2026-12-16
+- [#2923](https://github.com/zealchaiwut/commander/issues/2923) Serve hot endpoints from a background-refreshed snapshot — 2026-12-16
+- [#2924](https://github.com/zealchaiwut/commander/issues/2924) Page History server-side and load it only on tab open — 2026-12-16
+- [#2925](https://github.com/zealchaiwut/commander/issues/2925) Unify sprint progress and Overview last-run source — 2026-12-16
+- [#2926](https://github.com/zealchaiwut/commander/issues/2926) Exclude merged sprints from Needs-attention and clean stale rows — 2026-12-16
+
+## Sprint 1043
+
+**Sprint-PR baseline gate (#2918):** the gate in `dispatch_runner` that runs pytest before the sprint → develop PR now keeps the pytest return code and output instead of discarding them. The full output is written to a gate log (`logs/dispatch/<run_id>/sprint-pr-gate.log` under the project's `.commander`, or `logs/sprint-pr-gate-<branch>-<stamp>.log` without a run id) before the temporary worktree is removed. An empty run (0 passed, 0 failed: killed, OOM or INTERNALERROR) is retried once in a fresh worktree. A negative rc with a partial summary also refuses. Refusals now carry the rc, the last 1500 characters of output and the log path rather than an opaque 0/0 message.
+
+- [#2918](https://github.com/zealchaiwut/commander/issues/2918) Sprint-PR baseline gate keeps rc and output — 2026-12-15
+
+## Sprint 1042
+
+**Log rotation (#2917):** new stdlib-only `scripts/rotate_dashboard_logs.py <log-dir> [--max-size BYTES] [--retention-days N]` gzips any `*.log` over 10 MB to `<name>.<UTC timestamp>.log.gz`, truncates the original in place (inode unchanged, so launchd's file descriptor keeps working) and deletes `*.log.gz` older than 14 days. Exits non-zero if the directory is missing. The new runbook `docs/runbooks/dashboard-log-rotation.md` includes an example daily launchd plist; nothing is installed automatically. **Tests (#2915):** tests broken by the dashboard UI rewrite were triaged; stale assertions in the `test_1041`, `test_1045`–`test_1049` and `test_1053` modules were rewritten or removed. No product code changed.
+
+- [#2915](https://github.com/zealchaiwut/commander/issues/2915) Triage tests broken by dashboard UI rewrite — 2026-12-15
+- [#2917](https://github.com/zealchaiwut/commander/issues/2917) Add log rotation script for dashboard launchd logs — 2026-12-15
+
+## Sprint 1041
+
+**Agent GitHub writes (#2913):** spawned agents now always receive a `GH_TOKEN`. `agent_cli.resolve_gh_token()` uses `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token` (5s timeout, cached for the process lifetime), because launchd-spawned children cannot reach the macOS Keychain and `gh issue edit` failed silently. `POST /api/sprints/{label}/dispatch` runs `check_gh_token(repo)` first and returns 400 with a clear message when the token is missing or lacks issue-edit scope. When a coder or tester step reports success but the SIT/UAT label is missing, `ticket_verify.verify_step` has Commander apply it through the state machine (a tester with an unmerged open PR is still a failure). `tests/test_agent_cli__claude_bin.py` was fixed for the new token handling.
+
+- [#2913](https://github.com/zealchaiwut/commander/issues/2913) GitHub writes inside agents: diagnose and fix — 2026-12-14
+
+## Sprint 1040
+
+**Project board (#2881):** new `POST /api/mirror/resync` runs one mirror sync for a project on demand (reusing the existing mirror sync, 10s per-project rate limit, 429 with `Retry-After`). `last_synced_at` is added to `/api/home` and `/api/sidebar`. The project header gains a Resync from GitHub button and a Last synced line that ticks every 30s; the board reloads in place. Bundle rebuilt.
+
+- [#2881](https://github.com/zealchaiwut/commander/issues/2881) Resync from GitHub button and last-synced time on the project board — 2026-12-14
+
+## Sprint 1038
+
+Dashboard revamp follow-ups. **Brain removal (#2859):** the Brain tab, its `routers/brain.py` and `brain_service.py` routes, the Clean up empty sprints button and the Plan next sprint button are removed from the UI (the plan-next route stays); tests covering only those surfaces were deleted or updated. **Settings (#2860):** Dev report and Diagnostics move under Global settings. **Overview (#2861, #2862):** header title and subtitle stack, Environments lists prd first and is always visible; "Started by" reads Claude Code from the `X-Commander-Client` header and last-run results replace "All clear". **Data cleanup (#2863):** new `scripts/cleanup_revamp_data.py` (`--dry-run` default, `--apply`, `--db`) archives mislabelled August sprints and deletes empty draft sprints. **CLI (#2864):** `cmdr status` prints the resolver-based report with a progress bar, failures and a Needs you section (see `docs/cmdr.md`).
+
+- [#2859](https://github.com/zealchaiwut/commander/issues/2859) Remove Brain tab and the Clean up empty sprints and Plan next sprint buttons — 2026-12-13
+- [#2860](https://github.com/zealchaiwut/commander/issues/2860) Dev report and Diagnostics move under Global settings — 2026-12-13
+- [#2861](https://github.com/zealchaiwut/commander/issues/2861) Overview header layout fix and Environments order — 2026-12-13
+- [#2862](https://github.com/zealchaiwut/commander/issues/2862) Started by Claude Code from header; last-run results — 2026-12-13
+- [#2863](https://github.com/zealchaiwut/commander/issues/2863) Data cleanup: mislabelled August sprints and empty drafts — 2026-12-13
+- [#2864](https://github.com/zealchaiwut/commander/issues/2864) cmdr status prints the resolver-based report — 2026-12-13
+
+## Sprint 1037
+
+Second dashboard UX pass: Run, Plan, shell, diagnostics and readability. **Run tab (#2841, #2842):** live header with a segmented progress bar, done/failed/running/queued counts, elapsed and ETA, and a single idle message; ticket rows gain step chips (coder/tester with a live timer), All/Failed/Queued filters, grouped done and queued rows, failed-row reason lines with inline Log and Retry, and typed run events (`heartbeat_expired`, `timeout`, `failure`) with a Full log drawer link. **Plan readiness (#2843):** new `services/sprint_manager/readiness.py` computes one server readiness object (missing AC, unestimated, branch collisions, estimate vs budget) exposed as `sprint_readiness` on `/api/sprints/{label}/preflight` and `readiness` on Overview attention rows, so the Plan checklist, card chip, focus guide and Overview agree. **Plan actions (#2844):** per-sprint actions menu (Preflight check, Reconcile labels, copy dispatch and overnight commands, Delete draft), a single backlog panel with collapse and Show more, one sticky bar, and refresh that keeps typed input. **Shell (#2845):** environment chip (UAT or PRD), labelled sidebar links, icon-rail collapsible sidebar, no pre-load Offline flash, a styled 404 page and self-hosted Tabler icons. **Diagnostics and report (#2846):** honest diagnostics banner (no "All systems operational" while checks are unknown), theme setting honoured on Diagnostics and Dev report, Dev report Generate now, and an XL-below-L sizing guard. **Readability (#2847):** AA contrast tokens, 12px minimum font size, skeleton loaders in place of conflicting loading text, and Issues row-menu Close with an 8s Undo backed by the new `POST /api/issues/{issue_id}/reopen`. Bundle rebuilt and committed.
+
+- [#2841](https://github.com/zealchaiwut/commander/issues/2841) Run tab: live header with segmented progress, counts, elapsed and ETA — 2026-12-12
+- [#2842](https://github.com/zealchaiwut/commander/issues/2842) Run tab: ticket step chips, grouped rows, run events and a live log pane — 2026-12-12
+- [#2843](https://github.com/zealchaiwut/commander/issues/2843) Plan: one source of truth for readiness text, show estimate versus budget — 2026-12-12
+- [#2844](https://github.com/zealchaiwut/commander/issues/2844) Plan: sprint actions menu, one backlog, no sticky clutter, refresh keeps input — 2026-12-12
+- [#2845](https://github.com/zealchaiwut/commander/issues/2845) Shell: environment chip, tidy tabs and header, collapsible sidebar, link labels — 2026-12-12
+- [#2846](https://github.com/zealchaiwut/commander/issues/2846) Diagnostics honesty, theme setting honoured, Dev report generate — 2026-12-12
+- [#2847](https://github.com/zealchaiwut/commander/issues/2847) Readability: contrast, minimum text size, loading states, row action safety — 2026-12-12
+
+## Sprint 1036
+
+Dashboard UX pass on History, the failure drawer and Overview. **History API (#2834, #2835):** `GET /api/sprints/history` now sorts by numeric sprint label (newest first), hides deleted sprints unless `include_deleted=true`, and reports the real total; the History pane loads fast and pages with a "Load more" button instead of loading all 50. **History state (#2836, #2837):** each sprint shows one derived `display_state` (no COMPLETED with hidden failures), a "Needs you" section leads the pane, each sprint has one primary button, and done sprints are collapsed. **Failure drawer and logs (#2838):** the drawer shows chips, the failing step and agent output with an in-drawer Log link, backed by a real sprint logs page. **Overview (#2839, #2840):** Needs attention comes first with rich rows and a badge equal to the list length; the Projects table shows idle (last sprint, full or partial bar, last run), running (segmented bar, legend, now on, started by) and UAT-pending (sprint link) states; Environments lists only registered projects, shows drift first with the rest under an expander, reserves its height and makes no requests for unregistered projects (`GET /api/deploy/overview` gains a `registered` list); sidebar rows show a per-project status tag with status-driven dot colour and aria-label. Bundle rebuilt and committed.
+
+- [#2834](https://github.com/zealchaiwut/commander/issues/2834) History API: newest sprint first, hide deleted, report real total — 2026-12-12
+- [#2835](https://github.com/zealchaiwut/commander/issues/2835) History: load fast and page the list — 2026-12-12
+- [#2836](https://github.com/zealchaiwut/commander/issues/2836) History: one honest state per sprint — 2026-12-12
+- [#2837](https://github.com/zealchaiwut/commander/issues/2837) History: Needs you section, one primary button per sprint — 2026-12-12
+- [#2838](https://github.com/zealchaiwut/commander/issues/2838) Failure drawer and Logs link — 2026-12-12
+- [#2839](https://github.com/zealchaiwut/commander/issues/2839) Overview: Needs attention first, rich rows, badge equals list — 2026-12-12
+- [#2840](https://github.com/zealchaiwut/commander/issues/2840) Overview: Projects table idle state, UAT pending link, tidy Environments — 2026-12-12
+
+## Sprint 1035
+
+Docs-only pass. **Switch docs and skills to the cmdr CLI (#2708):** new `docs/cmdr.md` documents every `cmdr` command with its flags, an example and its exit codes (including `board` and `stop`), and the `commander-*` skills and sprint docs now drive Commander through `cmdr` instead of raw HTTP endpoints, which stay as a labelled fallback when `cmdr` lacks a command (exit code 6). **Running on ICA quickstart (#2391):** `docs/quickstart.md` gains a "Running on ICA" section. Per-ticket affected tests with a full suite once per sprint (#2707) shipped in the same sprint. **Fix `crashed` ReferenceError in History rows (#2833):** `_histIssueRowHtml` in `static/src/sprint-board/history.js` referenced an undefined `crashed` variable, which broke History issue rows and the frontend lint; it is now defined.
+
+- [#2708](https://github.com/zealchaiwut/commander/issues/2708) Switch docs and skills to the cmdr CLI — 2026-12-11
+- [#2391](https://github.com/zealchaiwut/commander/issues/2391) Add Running on ICA section to quickstart — 2026-12-11
+- [#2833](https://github.com/zealchaiwut/commander/issues/2833) Fix crashed ReferenceError in History rows — 2026-12-11
+
 ## Sprint 1025
 
 Planning-board visibility and cross-project navigation, all landing on existing backend data. **Live cross-project status view (#2261):** `static/home.html` was rewritten from the nightly Dev Report into a live status view that consumes `/api/home` directly — per-project sprint state rendered on load instead of a stale generated report. **Definition of Ready — parser, preflight readiness, board gate (#2262):** `GET /api/sprints/{label}/preflight` now sets `ok: false` when `dor_mode == "block"` and any work ticket is `not_ready` (previously `ok` was hard-coded `true`); the `readiness` (`ready` / `not_ready` with per-ticket `missing` reasons) and `dor_mode` fields already returned inline continue to drive the board's ✓/✗ badges. Non-work tickets (`sprint-summary`, `docs`, `documentation`) are skipped; DoR stays advisory in `warn`/`off` modes. **Diagnostics reachable from the shell (#2263):** `diagnostics.html` now has a nav link from the current project shell so it is no longer an orphaned page. **Surface buried planning data (#2264):** the sprint board injects two server-computed panels inline on cards — a stale-estimate warning row (from `/preflight` `warnings.stale_estimates`, planning-state cards) and a collapsible per-ticket estimate-vs-actual panel (from `/api/sprints/{label}/estimate-vs-actual`, finished-sprint cards) — surfacing data that previously required opening a modal. **Project switcher in the header (#2291):** a keyboard-accessible, all-viewport `<select>` in the project header switches projects while preserving the active tab, so navigation no longer routes back through the home page. Bundle rebuilt and committed.

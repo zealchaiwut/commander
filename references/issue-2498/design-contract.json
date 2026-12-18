@@ -1,0 +1,9 @@
+{
+  "mock": "docs/design/commander-ui-revamp/Plan.html",
+  "canvas": "https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-Plan",
+  "objects": ["plan.sprint-not-ready", "plan.readiness-checklist"],
+  "selectors": [
+    "[data-ref=\"plan.sprint-not-ready\"]",
+    "[data-ref=\"plan.readiness-checklist\"]"
+  ]
+}

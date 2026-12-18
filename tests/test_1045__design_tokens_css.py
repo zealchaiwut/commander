@@ -27,9 +27,7 @@ TOKENS_CSS_PATH = CSS_DIR / "tokens.css"
 PAGES = {
     "home.html": STATIC_DIR / "home.html",
     "project.html": STATIC_DIR / "project.html",
-    "analytics.html": STATIC_DIR / "analytics.html",
     "diagnostics.html": STATIC_DIR / "diagnostics.html",
-    "run_browser.html": STATIC_DIR / "run_browser.html",
 }
 
 
@@ -346,14 +344,6 @@ def test_ac5_existing_style_blocks_preserved():
     assert "<style>" in html or "<style " in html, (
         "project.html must retain its inline <style> block — "
         "it holds page-specific vars and component rules not in tokens.css"
-    )
-
-
-def test_ac5_analytics_style_blocks_preserved():
-    """Existing <style> blocks in analytics.html must still be present."""
-    html = (STATIC_DIR / "analytics.html").read_text(encoding="utf-8")
-    assert "--bg:" in html or "--color-bg:" in html, (
-        "analytics.html must retain its existing inline <style> block"
     )
 
 

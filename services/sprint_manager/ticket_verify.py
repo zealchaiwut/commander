@@ -34,24 +34,36 @@ POST_CODER_LABELS = ("SIT", "UAT", "UAT-approved", "done")
 _REWORK_PATTERNS = (
     r"recommend(?:ed|ing)?\s+\*{0,2}needs-rework",
     r"recommend(?:ed|ing)?\s+(?:a\s+)?rework",
-    r"not\s+merging\s+as[- ]is",
-    r"did\s+not\s+merge",
-    r"declin(?:e|ed|ing)\s+to\s+merge",
     r"should\s+not\s+be\s+merged",
     r"blocking\s+(?:the\s+)?merge",
 )
 
+# Merge-refusal phrases. Only meaningful from the tester, whose job is to merge.
+# A coder is told never to merge, so "I did not merge it" from a coder is the
+# workflow being followed, not a verdict — matching it stopped good runs on
+# viral-radar sprint-17 (#198, #205) and lookout.
+_TESTER_ONLY_REWORK_PATTERNS = (
+    r"not\s+merging\s+as[- ]is",
+    r"did\s+not\s+merge",
+    r"declin(?:e|ed|ing)\s+to\s+merge",
+)
 
-def report_recommends_rework(text: str) -> tuple[bool, str]:
+
+def report_recommends_rework(text: str, step: str = "tester") -> tuple[bool, str]:
     """True when an agent's own report says the work should not be merged.
 
     The agent is the one that read the acceptance criteria. When it says the
     ticket is not done, that outranks the fact that its process exited cleanly.
+    Merge-refusal phrases are only read from the tester step; see
+    ``_TESTER_ONLY_REWORK_PATTERNS``.
     """
     if not text:
         return False, ""
     lowered = text.lower()
-    for pattern in _REWORK_PATTERNS:
+    patterns = _REWORK_PATTERNS
+    if step != "coder":
+        patterns = _REWORK_PATTERNS + _TESTER_ONLY_REWORK_PATTERNS
+    for pattern in patterns:
         m = re.search(pattern, lowered)
         if m:
             excerpt = text[max(0, m.start() - 90): m.end() + 90].strip().replace("\n", " ")
@@ -111,6 +123,7 @@ def verify_step(
     report: str,
     fetch_labels: Callable[[int, Optional[str]], list[str]],
     fetch_open_pr: Optional[Callable[[int, Optional[str]], Any]] = None,
+    apply_label: Optional[Callable[[int, str, Optional[str]], None]] = None,
 ) -> tuple[bool, str]:
     """Return (ok, reason) for a step whose agent reported success.
 
@@ -118,7 +131,7 @@ def verify_step(
     then label sanity, then whether the ticket moved, then whether a PR is still
     open behind a passing tester.
     """
-    rework, why = report_recommends_rework(report)
+    rework, why = report_recommends_rework(report, step=step)
     if rework:
         return False, why
 
@@ -133,6 +146,22 @@ def verify_step(
         return False, why
 
     advanced, why = ticket_advanced(labels, step)
+    if not advanced and apply_label is not None and step in ("coder", "tester"):
+        # The agent reported success but could not write the label (#2913).
+        # Commander applies it; a tester with an unmerged PR is not a success.
+        blocked = False
+        if step == "tester" and fetch_open_pr is not None:
+            try:
+                blocked = bool(fetch_open_pr(issue, repo))
+            except Exception:
+                blocked = False
+        if not blocked:
+            try:
+                apply_label(issue, step, repo)
+                labels = fetch_labels(issue, repo)
+                advanced, why = ticket_advanced(labels, step)
+            except Exception as exc:
+                return False, f"{why}; Commander could not apply the label: {exc}"
     if not advanced:
         return False, why
 

@@ -25,7 +25,7 @@ Commander is:
 
 - Python 3.12, FastAPI, Uvicorn
 - SQLite (`DB_PATH`, e.g. `dashboard.db`) for agent event history — tables `agents`, `events`, `token_usage`
-- Optional Neon/Postgres layer (`DATABASE_URL`, via `services/sprint_manager/sprint_repo.py`) that mirrors sprint metadata. It is **secondary** — the dashboard runs fully without it. Disable per-machine with `COMMANDER_DISABLE_NEON=1` (see below).
+- Optional Neon/Postgres export target (`DATABASE_URL`, `scripts/export_to_neon.py`); not written to by the dashboard. See "Neon/Postgres (export-only)" below.
 - Plain HTML + vanilla JS with an **esbuild bundling step** (ES modules → `static/dist/bundle.js`; no React/Vue/Svelte framework yet — see `docs/architecture/2_app-dashboard-architecture.md` §2.3)
 - Server-Sent Events for live updates
 - GitHub CLI (`gh`) for issue management
@@ -41,9 +41,14 @@ The dashboard has two deploy layers with different refresh rules:
 
 When sequencing work for a running instance you can't restart (e.g. a remote launchd dashboard), prefer HTML-only frontend tickets — they go live without a redeploy. Bundle changes need a build step in that clone.
 
-## Neon/Postgres kill switch
+## Neon/Postgres (export-only)
 
-The Neon layer is optional and currently **disabled on the local authoring machine** (its schema is unmigrated, so writes error). Setting `COMMANDER_DISABLE_NEON=1` (in `apps/dashboard/.env`, read at import time) makes the dashboard run purely off GitHub + SQLite + local JSON: no Neon reads/writes and no startup `projects` sync. Symptoms when it's *not* disabled but the schema is missing: a 500 on sprint create (`Neon write failed`) and a startup warning `relation "projects" does not exist`. Re-enable (and migrate the schema) when that work is picked up.
+Neon is **not** a live store. The dual-write was removed in #758 and
+`apps/dashboard/startup.py` has no Neon sync or per-flow write; SQLite + local
+JSON is the only live store. Neon is an optional export target reached solely
+through `scripts/export_to_neon.py`, so the dashboard runs fully without it and
+there is no startup `projects` sync to disable. Any `COMMANDER_DISABLE_NEON`
+flag only affects the remaining optional `sprint_repo.py` helpers.
 
 ## Sprint reconcile & GitHub quota
 
@@ -113,7 +118,7 @@ accepted.  Normalisation happens **centrally** in
 - Test files in `tests/` named `test_<feature>__<criterion>.py`
 - Helper scripts in `scripts/` are pure Python, args via argparse
 - Hook scripts in `hooks/` POST to localhost:8000, fail silently if server down
-- No new Python dependencies without adding to requirements.txt
+- No new Python dependencies without adding to requirements.txt (runtime) or requirements-dev.txt (tests/lint/browser), and pinning it in constraints.txt. `start_prd.sh` does not pip-install; run `scripts/sync_deps.sh` as a deploy step.
 - Frontend: ES modules under `apps/dashboard/static/src/`, bundled via esbuild (`npm run build`). No React/Vue/Svelte — keep vanilla JS. Node/npm is a required dev dependency in every clone.
 
 ### AC tests must exercise behavior, not source text (issue #1746)
@@ -246,7 +251,7 @@ per-ticket coder → tester loop inside Commander. Claude Code overnight should
 **only call HTTP** — never spawn `claude -p --dangerously-skip-permissions`
 itself.
 
-**Via the API** (preferred, issues #2314/#2315/#2353–#2357):
+**Via `cmdr`** (preferred; see "Operating Commander from Claude Code"). `cmdr` wraps the HTTP API below, which is the labelled fallback (issues #2314/#2315/#2353–#2357):
 
 ```
 POST /api/sprints/{label}/dispatch   {"all": true, "repo": "owner/repo"}
@@ -262,8 +267,16 @@ POST /api/sprints/{label}/complete-after-dispatch   merge sprint PR (#2357)
 `POST /api/sprints/run` is **deleted** — do not use it.
 
 Empty `tickets` / `"all": true` resolves open issues for the sprint label
-(#2353). Explicit ticket lists still preserve caller order. The runner stops
-on the first failed step. Rerun does **not** dispatch; resetting and running
+(#2353). Ticket order is caller order, **except** that the runner reorders so
+in-sprint `Depends on: #N` dependencies run first (a warning is logged and a
+`tickets_reordered` event emitted; it is never refused). `"order": "dag"` also
+adds `Depends on:` edges (from the local issue mirror) to the file-overlap
+graph; dependencies outside the sprint are ignored. Continue-on-failure is the
+default (#2912): a failed ticket does not stop later independent tickets, but a
+ticket whose dependency failed/was skipped is skipped with `dependency_failed`,
+and one whose dependencies could not be fetched with `dependency_unknown`; both
+stay in backlog. A pipelined run or `stop_on_failure` stops on the first failed
+step. Rerun does **not** dispatch; resetting and running
 are separate calls.
 
 **By hand**, one ticket at a time:
@@ -273,6 +286,17 @@ export CLAUDE_AGENT_ROLE=coder CLAUDE_AGENT_ISSUE=<N>
 claude -p "/coder <issue-url>" --dangerously-skip-permissions
 claude -p "/tester verify issue <N>" --dangerously-skip-permissions
 ```
+
+### Operating Commander from Claude Code
+
+Use the `cmdr` CLI (`docs/cmdr.md`) and the `commander-*` skills
+(`commander-autopilot`, `commander-status`, `commander-usage`,
+`commander-bulk-create`). Never call raw HTTP endpoints and never spawn agents
+(`claude -p ...`) yourself; Commander spawns its own coder and tester agents.
+Overnight work is started with `cmdr overnight start`, which runs on the server
+and keeps going if Claude Code closes; Claude Code only monitors and reports.
+Raw endpoints are a labelled fallback inside a skill, used only when `cmdr`
+lacks the command or the server lacks the capability (exit code 6).
 
 ### An assistant session cannot dispatch by hand
 
@@ -313,6 +337,15 @@ overrides this when set.
 **Child sprint labels** (`sprint-N.1/.2/.3`) are still banned — #2311 prohibition
 stands. A sprint *branch* is not a sprint *label*.
 
+### Who applies the UAT label
+
+`scripts/finish_feature.py` (`_apply_uat`) is the only place a ticket moves
+SIT -> UAT, for a manual `/tester` run and API dispatch alike. The tester agent
+never touches labels, and `dispatch_runner` only *verifies* the outcome
+(`ticket_verify.ticket_advanced`). `COMMANDER_SPRINT_RUNNING` is not set by
+dispatch; it remains only as an opt-in run lock in `state_machine` and
+`github_client`.
+
 ### There are no quality gates
 
 `gates.py` and `pipeline.py` were deleted with the orchestrator. The
@@ -329,7 +362,7 @@ What stands in their place:
    `--override-baseline` bypasses one refusal and records the bypass on the issue.
    The check runs against the **sprint branch** for per-ticket merges, and against
    **develop** for the final sprint → develop PR.
-2. CI on the PR — `build`, `smoke`, `Check stale docs`.
+2. CI on the PR — `build` and `smoke`. (`Check stale docs` was removed: its script was deleted in #2256 and the job checked nothing.)
 3. `scripts/check_no_live_http_in_tests.py`.
 
 Baselines are not green and are not meant to be. Commander's develop measured
@@ -357,6 +390,16 @@ from a worktree so both sides measure the same thing.
 
 Re-measure with `scripts/record_test_baseline.py` rather than trusting any
 number written here; it drifts.
+
+**Re-record command (one line, #2952).** The recorder writes to the same
+`.commander` dir the sprint-PR gate reads (`discover_commander_dir` from the
+clone) and prints the absolute path; it refuses if that differs from the gate's
+unless `--force-path`. Default timeout is 2400 s (`COMMANDER_BASELINE_TIMEOUT`).
+`GET /api/baseline/status?project=owner/repo` shows the active file, date and counts.
+
+```bash
+scripts/record_test_baseline.py --repo zealchaiwut/commander --ref origin/develop --worktree --pytest-args 'tests/ -q -m "not live_http"'
+```
 
 ## Running scripts on zeal-server
 
@@ -421,6 +464,17 @@ The Issue Estimator agent reads a ticket after it is created and produces struct
   secretless script attaches it to non-GET fetches. Headless callers (Hermes) send
   `Authorization: Bearer <token>` directly. No user accounts, sessions, OAuth, or
   per-role permissions.
+  **Optional read-token mode (issue #2403, OFF by default):** set
+  `COMMANDER_REQUIRE_READ_TOKEN=1` (plus `COMMANDER_READ_TOKEN`, or it falls back to
+  `COMMANDER_API_TOKEN`) to require `Authorization: Bearer <token>` on GET/HEAD for
+  `/api/*` and the SSE endpoint `GET /events`. Unset = every GET/SSE route stays open, as before. Enabled
+  with no token configured fails closed (503). Exempt: `GET /api/health` (lookout
+  monitoring), HTML pages and the static asset path (no data; a browser navigation cannot send a
+  header), and un-proxied 127.0.0.1/::1 callers. Browser `EventSource` cannot set
+  headers, so SSE routes (`GET /events`, `*/stream`, `*/console-stream`, `*/finish-stream`)
+  additionally accept `?token=<token>`; the injected script reads the token from
+  `localStorage` and adds it to same-origin `/api/` GETs and EventSource URLs. Query
+  tokens are not accepted on non-SSE routes (they leak into logs). See `routers/auth.py`.
 - DO NOT add caching layers beyond the existing 30s GitHub cache
 
 ## When in Doubt
@@ -436,21 +490,24 @@ There are two pricing surfaces. Always prefer the cheaper option.
 | Surface | Funded by | When used |
 |---|---|---|
 | **Claude Code CLI** (`claude` subprocess) | Claude.ai subscription (free up to limits) | Coder, tester, preflight, and sprint_estimator agents dispatched by sprint_manager.py |
+| **Agent CLI wrapper** (`COMMANDER_CLAUDE_BIN`, e.g. `claude-ica`) | Whatever backend the wrapper points at | Production: every agent spawn goes through `services/sprint_manager/agent_cli.py`, which runs this executable instead of `claude`. It must be a script on the service PATH, not a shell alias. `COMMANDER_AGENT_MODEL` forces one model for all agents when the backend serves only one |
 
 ### Default models per agent
 
+Defaults are model IDs the ICA gateway serves (`GET <ICA_BASE_URL>/v1/models`) and that are also valid on the Anthropic API. On production, `COMMANDER_AGENT_MODEL` overrides every one of them.
+
 | Agent | Default model | Rationale |
 |---|---|---|
-| BA | `claude-sonnet-4-6` | Ticket writing benefits from quality reasoning; Opus is overkill |
-| Coder | `claude-sonnet-4-6` (via Claude Code) | Solid coding quality; subscription-funded |
+| BA | `claude-sonnet-5-5` | Ticket writing benefits from quality reasoning; Opus is overkill |
+| Coder | `claude-sonnet-5-5` (via Claude Code) | Solid coding quality; subscription-funded |
 | Tester | `claude-haiku-4-5` (via Claude Code) | Mostly mechanical verification; cheapest capable model |
-| Estimator (per-issue) | `claude-haiku-4-5-20251001` (via Claude Code) | Structured JSON output; no Sonnet needed |
-| Sprint estimator | `claude-sonnet-4-6` (via Claude Code) | Scans codebase for all backlog tickets in one pass; subscription-funded |
+| Estimator (per-issue) | `claude-haiku-4-5` (via Claude Code) | Structured JSON output; no Sonnet needed |
+| Sprint estimator | `claude-sonnet-5-5` (via Claude Code) | Scans codebase for all backlog tickets in one pass; subscription-funded |
 | sprint_review.py | `claude-haiku-4-5` (via Claude Code) | Single agent call for all issues; subscription-funded |
 
 ### How to choose a model
 
-- Use Sonnet 4.6 as the default for BA and Coder work.
+- Use Sonnet 5.5 as the default for BA and Coder work.
 - Use Haiku 4.5 for mechanical/verification work (Tester, preflight).
 - Use Opus only when a task genuinely requires it (complex architecture decisions, ambiguous multi-constraint problems). Override per-invocation, not by changing the default.
 - Never use Opus as the default for any agent role — the cost is disproportionate.
@@ -486,7 +543,7 @@ when Python can't find its standard library at the original path.
 # In each clone (prd, uat, coder, tester):
 rm -rf venv
 ~/.local/bin/python3.12 -m venv venv
-./venv/bin/pip install -r requirements.txt
+./venv/bin/pip install -r requirements-dev.txt -c constraints.txt   # or scripts/sync_deps.sh [--dev]
 ```
 
 Or use the `.commander/setup.sh` helper if it includes venv setup.

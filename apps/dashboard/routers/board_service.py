@@ -677,6 +677,12 @@ def assemble_board(project: str) -> dict[str, Any]:
     for iss in all_issues:
         labels_from_issues.update(_issue_sprint_labels(iss))
     all_sprint_labels: set[str] = labels_from_issues | set(lifecycle_by_label.keys())
+    # A live run keeps its sprint on the board even with no tickets/DB row (#2852).
+    from services.sprint_manager import sprint_state as _live_resolver  # noqa: PLC0415
+    all_sprint_labels |= {
+        r["sprint_label"] for r in _live_resolver.running_sprints(project)
+        if re.match(r"^sprint-\d+(\.\d+)?$", r["sprint_label"])
+    }
 
     # 4. Rerun chain links from DB parent_label
     sprint_parents: dict[str, str] = {}
@@ -685,15 +691,32 @@ def assemble_board(project: str) -> dict[str, Any]:
         if parent:
             sprint_parents[label] = parent
 
-    # 5. Canonical lifecycle state for each label (DB-only — no gh calls)
+    # 5. Canonical lifecycle + running/on_board from the single resolver (#2852).
+    # Open tickets and live runs are read once and shared across labels.
+    from services.sprint_manager import sprint_state as _resolver  # noqa: PLC0415
+    live_runs = _resolver.running_sprints(project)
+    # Cache-only: the board never adds a gh call for merge state (#2853).
+    try:
+        merged_branches = github_client.peek_merged_sprint_branches(project)
+    except Exception:
+        merged_branches = set()
+    resolved: dict[str, dict] = {}
     sprint_lifecycle: dict[str, str] = {}
-    for label in all_sprint_labels:
-        try:
-            import sprint_state  # noqa: PLC0415
-            sprint_lifecycle[label] = sprint_state.current(label, project)
-        except Exception:
-            row = lifecycle_by_label.get(label) or {}
-            sprint_lifecycle[label] = db.canonical_lifecycle(row.get("state"))
+    for label in list(all_sprint_labels):
+        row = lifecycle_by_label.get(label) or {}
+        res = _resolver.resolve_sprint_state(
+            label, project, open_issues=all_issues, live=live_runs,
+            lifecycle=row.get("state"), merged_branches=merged_branches,
+            row=row or None)
+        resolved[label] = res
+        lc = db.canonical_lifecycle(row.get("state"))
+        if res["state"] == "completed":
+            lc = "completed"  # shown in History only (#2853)
+        sprint_lifecycle[label] = "running" if res["running"] else lc
+        if res["purge"]:
+            lifecycle_by_label.pop(label, None)
+            all_sprint_labels.discard(label)
+        _resolver.apply_sprint_state(res, project)
 
     # 6. Issues grouped by sprint label; unassigned = backlog
     issues_by_sprint: dict[str, list[dict]] = {}
@@ -777,7 +800,7 @@ def assemble_board(project: str) -> dict[str, Any]:
             # Skip empty, never-run sprints that have no DB row either
             sprint_issues = issues_by_sprint.get(label, [])
             has_db_row = label in lifecycle_by_label
-            if not sprint_issues and not has_db_row:
+            if not resolved[label]["on_board"] and not has_db_row:
                 continue
 
             card = _build_sprint_card(label, project, sprint_issues, est_dir, lc)

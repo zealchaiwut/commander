@@ -75,8 +75,7 @@ def client(tmp_path, monkeypatch) -> Generator:
         ],
     )
 
-    with TestClient(server.app, raise_server_exceptions=False) as c:
-        yield c
+    yield TestClient(server.app, raise_server_exceptions=False)
 
 
 # ---------------------------------------------------------------------------

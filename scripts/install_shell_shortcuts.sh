@@ -31,6 +31,7 @@ start-uat()    { bash "\$CMDR_SCRIPTS/start_uat.sh" "\$@"; }
 stop-prd()     { bash "\$CMDR_SCRIPTS/stop_all.sh" prd "\$@"; }
 stop-uat()     { bash "\$CMDR_SCRIPTS/stop_all.sh" uat "\$@"; }
 stop-all()     { bash "\$CMDR_SCRIPTS/stop_all.sh" "\$@"; }
+cmdr()         { python3 "\$CMDR_SCRIPTS/cmdr.py" "\$@"; }
 cmdr-status()  { bash "\$CMDR_SCRIPTS/status.sh" "\$@"; }
 restart-prd()  { stop-prd && sleep 1 && start-prd; }
 restart-uat()  { stop-uat && sleep 1 && start-uat; }
@@ -39,7 +40,13 @@ ZSHBLOCK
 )
 
 if [ -f "$TARGET" ] && grep -q "Commander shell shortcuts" "$TARGET"; then
-    echo "Commander shell shortcuts already present in $TARGET — skipping."
+    if grep -q '^cmdr()' "$TARGET"; then
+        echo "Commander shell shortcuts already present in $TARGET — skipping."
+    else
+        # Older install without the cmdr alias: add just that function, once.
+        echo "cmdr() { python3 \"$CMDR_SCRIPTS_EXPANDED/cmdr.py\" \"\$@\"; }" >> "$TARGET"
+        echo "Added cmdr alias to $TARGET."
+    fi
 else
     echo "$BLOCK" >> "$TARGET"
     echo "Appended Commander shell shortcuts to $TARGET."

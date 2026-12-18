@@ -12,17 +12,44 @@ Thin sub-resources return the matching slice of the same snapshot:
 """
 from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Optional
 
-from . import status_service
+from fastapi import Depends, APIRouter, Request
+from github_client import require_local_only as _require_local_only
+
+from .mirror_staleness import add_stale, all_project_repos
+from . import status_projects, status_service
 
 router = APIRouter(tags=["status"])
 
 
-@router.get("/api/status")
-def get_status() -> dict:
-    """Full domain-grouped status snapshot. Local sources only; never raises."""
-    return status_service.build_status()
+@router.get("/api/status", dependencies=[Depends(_require_local_only)])
+def get_status(request: Request, project: Optional[str] = None) -> dict:
+    """Full domain-grouped status snapshot. Local sources only.
+
+    Also carries per-project ``running`` / ``needs_attention`` under
+    ``projects`` (issue #2700); ``?project=`` narrows that list and 404s on an
+    unknown project. The existing deck keys are unchanged.
+    """
+    import snapshot_cache  # noqa: PLC0415
+
+    def _load() -> dict:
+        extra = status_projects.build_projects_status(request.app, project)
+        snap = {**status_service.build_status(), **extra}
+        snap["overnight_queue"] = _active_overnight_queue()
+        return add_stale(snap, all_project_repos())
+
+    return snapshot_cache.serve(("status", project), _load)
+
+
+def _active_overnight_queue() -> Optional[dict]:
+    """Active overnight queue {id, completed, total} or None; never raises (#2706)."""
+    try:
+        from services.sprint_manager.overnight_queue_service import active_queue_summary
+        from .sprints import _commander_repo_root
+        return active_queue_summary(_commander_repo_root())
+    except Exception:
+        return None
 
 
 @router.get("/api/status/sprints")

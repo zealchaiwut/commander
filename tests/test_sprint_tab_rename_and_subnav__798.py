@@ -51,10 +51,10 @@ def _subnav(html: str) -> str:
 
 # AC1 — Tab label reads exactly "Sprint" (was "Sprint Mgmt")
 def test_sprint_tab_rename_and_subnav__tab_label_is_sprint(html):
-    m = re.search(r'<button[^>]*id="stab-sprint-mgmt".*?</button>', html, re.S)
-    assert m, "stab-sprint-mgmt nav button must exist"
+    m = re.search(r'<button[^>]*id="stab-plan".*?</button>', html, re.S)
+    assert m, "stab-plan nav button must exist"
     label = re.sub(r"<[^>]+>", "", m.group(0)).strip()
-    assert label == "Sprint", f'Tab label must read exactly "Sprint", got {label!r}'
+    assert label == "Plan", f'Tab label must read exactly "Plan" (#2493), got {label!r}'
     assert "Sprint Mgmt" not in m.group(0), 'Nav label must not read "Sprint Mgmt"'
 
 
@@ -136,8 +136,8 @@ def test_sprint_tab_rename_and_subnav__actions_relocated_to_subnav(html):
     assert "subnav-actions" in nav, "Relocated controls must sit in the .subnav-actions slot"
     assert 'id="smgmt-new-sprint-btn"' in nav and "smgmtOpenNewSprint()" in nav, \
         "New Sprint button (with handler) must live in the sub-nav"
-    assert 'id="smgmt-cleanup-empty-btn"' in nav and "_smgmtCleanupEmpty()" in nav, \
-        "Clean up empty button (with handler) must live in the sub-nav"
+    assert 'id="smgmt-cleanup-empty-btn"' not in nav and "_smgmtCleanupEmpty()" not in nav, \
+        "Clean up empty button was removed (#2859)"
 
 
 # AC7 — Deep link ?tab=sprint resolves to the Sprint pane

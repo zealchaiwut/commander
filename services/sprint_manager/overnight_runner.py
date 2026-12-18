@@ -16,6 +16,7 @@ from typing import Callable, Optional
 
 from services.sprint_manager.dispatch_runner import (
     DispatchRun,
+    derive_stop_reason,
     ProjectDispatchConfig,
     load_run,
     runtime_dir,
@@ -49,6 +50,8 @@ class OvernightRun:
     started_at: str = ""
     finished_at: str = ""
     detail: str = ""
+    last_failed_step: Optional[str] = None
+    stop_reason: Optional[str] = None  # why the run ended (#2696)
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +69,8 @@ class OvernightRun:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "detail": self.detail,
+            "last_failed_step": self.last_failed_step,
+            "stop_reason": self.stop_reason,
         }
 
 
@@ -78,6 +83,10 @@ def stop_flag_path(overnight_id: str, repo_root: Path) -> Path:
 
 
 def save_overnight(run: OvernightRun, repo_root: Path) -> Path:
+    if run.stop_reason is None and run.status in ("done", "exhausted", "stopped", "interrupted"):
+        d = run.to_dict()
+        d["failed_step"] = run.last_failed_step
+        run.stop_reason = derive_stop_reason(d)
     path = overnight_path(run.overnight_id, repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
@@ -118,6 +127,7 @@ def execute_overnight(
     verify: Optional[Callable[..., tuple[bool, str]]] = None,
     start_dispatch: Optional[Callable[..., DispatchRun]] = None,
     reset_fn: Optional[Callable[..., object]] = None,
+    sprint_branch: Optional[str] = None,
 ) -> OvernightRun:
     """Run the babysitter loop synchronously (used by the background thread).
 
@@ -171,6 +181,10 @@ def execute_overnight(
             config=config,
             spawn=spawn,
         )
+        if sprint_branch:
+            # Without this the nested dispatch skips reviewer/documentor and
+            # never opens the sprint PR.
+            dispatch_kwargs["sprint_branch"] = sprint_branch
         # Only pass verify when the caller supplied one; otherwise let
         # start_run use its production default when start_dispatch is the real one.
         if verify is not None and start_dispatch is not None:
@@ -184,6 +198,21 @@ def execute_overnight(
         # Prefer on-disk status if the handle was backgrounded somehow.
         data = load_run(d_run.run_id, repo_root) or d_run.to_dict()
         status = data.get("status")
+
+        # Keep-going dispatch (#2912) ends "done" even when tickets failed;
+        # those need the same reset-and-retry as a halted run.
+        failed_list = list(data.get("failed_tickets") or [])
+        if status == "done" and (
+            failed_list or data.get("stop_reason") == "completed_with_failures"
+        ):
+            status = "failed"
+            if failed_list:
+                skipped = list(data.get("dependency_skipped") or [])
+                data = {
+                    **data,
+                    "failed_issue": failed_list[0],
+                    "remaining": failed_list + [t for t in skipped if t not in failed_list],
+                }
 
         if status == "done":
             run.status = "done"
@@ -204,9 +233,22 @@ def execute_overnight(
         # failed
         failed_issue = data.get("failed_issue")
         run.last_failed_issue = failed_issue
+        run.last_failed_step = data.get("failed_step")
         remaining = list(data.get("remaining") or [])
         if not remaining and failed_issue is not None:
             remaining = [failed_issue]
+        if failed_issue is None:
+            # Wrap-up (reviewer/documentor/PR) failure or runner crash: no
+            # ticket to retry. Surface it instead of reading as success.
+            run.status = "exhausted"
+            run.phase = "exhausted"
+            run.finished_at = _now()
+            run.detail = (
+                f"dispatch {status} at {data.get('failed_step') or 'wrap-up'}: "
+                f"{data.get('error') or data.get('sprint_pr_error') or 'no ticket to retry'}"
+            )
+            save_overnight(run, repo_root)
+            return run
 
         if run.attempt >= run.max_retries:
             run.status = "exhausted"
@@ -232,18 +274,20 @@ def execute_overnight(
         run.attempt += 1
         save_overnight(run, repo_root)
 
-        if failed_issue is not None and github_client is not None:
-            try:
-                reset_fn(
-                    int(failed_issue),
-                    github_client=github_client,
-                    repo=run.repo,
-                    repo_root=repo_root,
-                    dry_run=False,
-                )
-            except Exception as exc:
-                run.detail = f"reset failed for #{failed_issue}: {exc}"
-                # Still try to re-dispatch remaining; reset is best-effort.
+        to_reset = failed_list or ([failed_issue] if failed_issue is not None else [])
+        if github_client is not None:
+            for t in to_reset:
+                try:
+                    reset_fn(
+                        int(t),
+                        github_client=github_client,
+                        repo=run.repo,
+                        repo_root=repo_root,
+                        dry_run=False,
+                    )
+                except Exception as exc:
+                    run.detail = f"reset failed for #{t}: {exc}"
+                    # Best-effort: still re-dispatch remaining.
 
         tickets = remaining
         save_overnight(run, repo_root)
@@ -264,6 +308,7 @@ def start_overnight(
     start_dispatch: Optional[Callable[..., DispatchRun]] = None,
     reset_fn: Optional[Callable[..., object]] = None,
     background: bool = True,
+    sprint_branch: Optional[str] = None,
 ) -> OvernightRun:
     """Create an overnight run and start it (background by default)."""
     run = OvernightRun(
@@ -286,6 +331,7 @@ def start_overnight(
         verify=verify,
         start_dispatch=start_dispatch,
         reset_fn=reset_fn,
+        sprint_branch=sprint_branch,
     )
     if not background:
         return execute_overnight(**kwargs)

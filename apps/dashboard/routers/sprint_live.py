@@ -20,8 +20,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import logging
+import math
 import re
 import sys
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -44,6 +48,7 @@ from sizing import (  # noqa: E402
 )
 from .hermes_models import SprintLiveResponse  # noqa: E402
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["sprint_live"])
 
 
@@ -101,18 +106,6 @@ def _parse_log_lines_for_live(lines: list[str], limit: int = 50) -> list[dict]:
         entries.append({"timestamp": "—", "type": line_type, "message": stripped})
 
     return entries[-limit:]
-
-
-def _find_latest_sprint_log(log_dir: Path, sprint_label: str) -> Optional[Path]:
-    """Return the most recently modified sprint-run-<label>-*.log file, or None."""
-    if not log_dir.exists():
-        return None
-    candidates = sorted(
-        log_dir.glob(f"sprint-run-{sprint_label}-*.log"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    return candidates[0] if candidates else None
 
 
 def _live_issue_size_from_labels(labels: list[dict]) -> Optional[str]:
@@ -366,6 +359,87 @@ def post_logs_sync_github(project: Optional[str] = None):
     except Exception as exc:
         return {"synced": 0, "skipped": 0, "rate_limited": False, "error": str(exc)}
     return result
+
+
+# ── Manual mirror resync (issue #2881) ───────────────────────────────────────
+RESYNC_MIN_INTERVAL_S = 10.0
+_resync_last: dict[str, float] = {}
+_resync_lock = threading.Lock()
+
+
+def _mirror_snapshot(repo: str) -> dict[int, tuple]:
+    out: dict[int, tuple] = {}
+    for i in db.get_mirrored_issues(repo):
+        n = i.get("number")
+        if n is None:
+            continue
+        labels = sorted(
+            (lb.get("name", "") if isinstance(lb, dict) else str(lb))
+            for lb in (i.get("labels") or [])
+        )
+        out[n] = (i.get("state"), i.get("title"), tuple(labels))
+    return out
+
+
+@router.post("/api/mirror/resync")
+def post_mirror_resync(request: Request, project: str):
+    """Run one mirror sync now (issues, labels, milestones) for one project.
+
+    Reuses the background sync functions; rate limited to one run per project
+    every 10 s (429 + Retry-After).
+    """
+    if not (request.headers.get("x-commander-client") or "").strip():
+        raise HTTPException(400, detail="X-Commander-Client header required")
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    repo = resolve_project_repo(project)
+
+    now = time.monotonic()
+    with _resync_lock:
+        last = _resync_last.get(repo)
+        if last is not None and now - last < RESYNC_MIN_INTERVAL_S:
+            wait = max(1, math.ceil(RESYNC_MIN_INTERVAL_S - (now - last)))
+            raise HTTPException(
+                429, detail=f"Resync ran recently; retry in {wait}s",
+                headers={"Retry-After": str(wait)},
+            )
+        _resync_last[repo] = now
+
+    before = _mirror_snapshot(repo)
+    try:
+        result = github_events_sync.sync_issues_mirror(repo)
+        if result.get("error"):
+            raise RuntimeError(result["error"])
+        if result.get("status") == 304:
+            # Nothing changed on GitHub: still record that we checked just now.
+            etag = db.get_sync_etag(f"issues:{repo}")
+            if etag:
+                db.set_sync_etag(f"issues:{repo}", etag)
+        rec = github_events_sync.reconcile_closed_issues(repo)
+        if rec.get("error"):
+            raise RuntimeError(rec["error"])
+        import github_milestones  # noqa: PLC0415
+        ms = github_milestones.sync_milestones_mirror(repo)
+        if isinstance(ms, dict) and ms.get("error"):
+            raise RuntimeError(ms["error"])
+    except Exception as exc:
+        with _resync_lock:
+            _resync_last.pop(repo, None)  # a failed run must not lock out the retry
+        raise HTTPException(502, detail=f"GitHub sync failed: {exc}")
+
+    after = _mirror_snapshot(repo)
+    added = sum(1 for n in after if n not in before)
+    removed = sum(1 for n in before if n not in after)
+    changed = sum(1 for n, v in after.items() if n in before and before[n] != v)
+    try:
+        from routers.board_cache import invalidate_board  # noqa: PLC0415
+        invalidate_board(repo)
+    except Exception as exc:
+        logger.warning("board invalidation failed for %s: %s", repo, exc)
+    return {
+        "project": repo,
+        "last_synced_at": db.get_sync_updated_at(f"issues:{repo}"),
+        "added": added, "changed": changed, "removed": removed,
+    }
 
 
 @router.get("/api/sprints/{sprint_label}/state-full")
@@ -685,15 +759,9 @@ def get_sprint_live_snapshot(sprint_label: str, project: str):
 
     levels_out = _live_metrics.compute_levels(issues)
 
-    log_dir = commander / "logs"
+    # The orchestrator sprint-run-*.log no longer exists; kept as an empty list
+    # so the snapshot shape stays stable for the board.
     recent_log_lines: list[dict] = []
-    log_path = _find_latest_sprint_log(log_dir, sprint_label)
-    if log_path:
-        try:
-            raw_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            recent_log_lines = _parse_log_lines_for_live(raw_lines, limit=50)
-        except OSError:
-            pass
 
     payload = {
         "time_spent_sec": time_spent_sec,
@@ -712,7 +780,6 @@ def get_sprint_live_snapshot(sprint_label: str, project: str):
         "complete_count":       complete_count,
         "est_remaining_minutes": est_remaining_minutes,
         "issues":               issues_out,
-        "llm_provider":         status_data.get("llm_provider"),
         **_live_metrics.lane_capacity(status_data),
         "active_coder_slots":   active_coder_slots,
         "active_tester_slots":  active_tester_slots,
@@ -737,11 +804,14 @@ def get_sprint_live_snapshot(sprint_label: str, project: str):
             }
             step = d_runs[0].get("current_step")
             if step in ("coder", "tester") and not active_agents:
+                steps = [c for c in (d_runs[0].get("current_steps") or [])
+                         if c.get("step") in ("coder", "tester")] or [
+                    {"issue": d_runs[0]["current_issue"], "step": step}]
                 payload["active_agents"] = [{
-                    "name": step,
-                    "ticket": payload["current_ticket"],
+                    "name": c["step"],
+                    "ticket": {"number": c["issue"], "title": ""},
                     "pid": None,
-                }]
+                } for c in steps]
                 payload["active_agent"] = {
                     "name": step, "model": None, "pid": None,
                     "ticket": payload["current_ticket"],
@@ -804,8 +874,8 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
     - event: dispatch   data: <dispatch_live_fields> when dispatch-*.json changes
     - event: complete   data: {"reason": "stopped"}   (when sprint ends)
 
-    Data sources: tails ``sprint-run-<label>-*.log`` when present, plus
-    ``.commander/runtime/dispatch-*.json`` for API dispatch runs (#2355).
+    Data sources: ``.commander/runtime/dispatch-*.json`` for API dispatch runs (#2355)
+    plus per-issue ``sprint-issue-<N>.log`` files.
     Tick-level dispatch progress is also available via
     ``GET /api/sprints/dispatch/{run_id}`` (preferred poll contract).
     """
@@ -824,30 +894,12 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
             runtime_dir,
         )
 
-        log_path: Optional[Path] = None
-        for _ in range(20):
-            log_path = _find_latest_sprint_log(log_dir, sprint_label)
-            if log_path:
-                break
-            # API dispatch may have no orchestrator log — don't wait the full
-            # 2s if a dispatch JSON is already active (#2355).
-            if list_dispatch_runs(project_root, sprint_label=sprint_label, repo=project):
-                break
-            await asyncio.sleep(0.1)
-
         has_dispatch = bool(
             list_dispatch_runs(project_root, sprint_label=sprint_label, repo=project)
         )
-        if not log_path and not has_dispatch:
+        if not has_dispatch:
             yield f"event: complete\ndata: {json.dumps({'reason': 'no_log_file'})}\n\n"
             return
-
-        current_offset = 0
-        if log_path:
-            try:
-                current_offset = log_path.stat().st_size
-            except OSError:
-                current_offset = 0
 
         # Emit initial snapshot so the board can bootstrap without a separate REST call.
         snap = None
@@ -888,27 +940,6 @@ async def get_sprint_live_stream(sprint_label: str, project: str, request: Reque
                 project_root, sprint_label=sprint_label, repo=project,
             )
             dispatch_active = bool(d_runs)
-
-            # ── Tail orchestrator/dispatch log ────────────────────────────────
-            if log_path:
-                try:
-                    file_size = log_path.stat().st_size
-                except OSError:
-                    file_size = current_offset
-
-                if file_size > current_offset:
-                    try:
-                        with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
-                            fh.seek(current_offset)
-                            new_text = fh.read(file_size - current_offset)
-                        current_offset = file_size
-
-                        new_lines = new_text.splitlines()
-                        parsed = _parse_log_lines_for_live(new_lines, limit=len(new_lines))
-                        for entry in parsed:
-                            yield f"event: log_line\ndata: {json.dumps(entry)}\n\n"
-                    except OSError:
-                        pass
 
             # ── Emit dispatch JSON changes (#2355) ────────────────────────────
             if d_runs:

@@ -1,7 +1,7 @@
 """Tests for issue #885: Add pytest-timeout and fix hanging documentor tests.
 
 Verifies all 6 acceptance criteria:
-  AC-1  pytest-timeout added to requirements.txt
+  AC-1  pytest-timeout added to requirements-dev.txt
   AC-2  timeout = 60 configured in pytest.ini (or equivalent)
   AC-3  test_697__run_documentor_once_per_sprint completes without hanging
   AC-4  TestAC2DocumentorCalledOnceAfterLoop::test_three_passing_tickets_calls_documentor completes
@@ -19,16 +19,16 @@ REPO_ROOT = Path(__file__).parent.parent
 
 
 class TestAC1PytestTimeoutInRequirements:
-    """AC-1: pytest-timeout is added to requirements.txt"""
+    """AC-1: pytest-timeout is added to requirements-dev.txt"""
 
     def test_pytest_timeout_in_requirements(self):
-        """pytest-timeout must be listed in requirements.txt"""
-        req_file = REPO_ROOT / "requirements.txt"
-        assert req_file.exists(), "requirements.txt must exist"
+        """pytest-timeout must be listed in requirements-dev.txt"""
+        req_file = REPO_ROOT / "requirements-dev.txt"
+        assert req_file.exists(), "requirements-dev.txt must exist"
 
         content = req_file.read_text()
         assert "pytest-timeout" in content, (
-            "pytest-timeout must be listed in requirements.txt"
+            "pytest-timeout must be listed in requirements-dev.txt"
         )
 
         # Verify it's a real dependency line, not just a comment

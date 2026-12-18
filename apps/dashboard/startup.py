@@ -31,6 +31,7 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import tempfile  # noqa: E402
+import threading  # noqa: E402
 import time  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -85,7 +86,6 @@ load_dotenv(Path(__file__).parent / ".env")
 
 import db  # noqa: E402
 import github_client  # noqa: E402
-import sprint_state  # noqa: E402
 import github_events_sync  # noqa: E402
 import projects as projects_module  # noqa: E402
 
@@ -1002,7 +1002,7 @@ def _health_collect_disk() -> dict | None:
 
 def _health_collect_sprints() -> dict | None:
     try:
-        return {"running_count": len(_all_sprints_running())}
+        return {"running_count": len(_merge_dispatch_running(_all_sprints_running()))}
     except Exception:
         return None
 
@@ -1328,6 +1328,234 @@ def _enrich_deploy_readiness(config: dict) -> None:
         entry["start_ready"] = start_ready
         entry["stop_errors"] = stop_errors
         entry["start_errors"] = start_errors
+
+
+def _current_commit(working_dir: str) -> Optional[str]:
+    """Short HEAD sha actually checked out in *working_dir*, or None.
+
+    Cheap and local — no network. Best-effort: any failure returns None rather
+    than raising, since this backs a display-only Deploy-card field. Replaces
+    the previous behaviour of showing this dashboard process's own build sha
+    (``_GIT_SHA``) on every card regardless of which project/env it was for.
+    """
+    if not working_dir:
+        return None
+    try:
+        result = subprocess.run(
+            _deploy_actions.build_short_head_sha_command(),
+            capture_output=True, text=True, cwd=working_dir, timeout=10,
+        )
+    except (subprocess.TimeoutExpired, OSError, _deploy_actions.DeployActionError):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def _current_commit_msg(working_dir: str) -> Optional[str]:
+    """HEAD's commit subject line in *working_dir*, or None. Cheap, local, best-effort."""
+    if not working_dir:
+        return None
+    try:
+        result = subprocess.run(
+            _deploy_actions.build_head_commit_msg_command(),
+            capture_output=True, text=True, cwd=working_dir, timeout=10,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def _commits_behind(working_dir: str, branch: str) -> Optional[int]:
+    """How many commits HEAD is behind origin/<branch> in *working_dir*, or None.
+
+    Fetches first so the comparison reflects the real remote tip. Best-effort:
+    any failure (offline, missing dir, timeout) returns None — surfaced as
+    "unknown" on the card, not "0" (those mean different things to an operator
+    deciding whether to deploy).
+    """
+    if not working_dir or not branch:
+        return None
+    try:
+        fetch = subprocess.run(
+            _deploy_actions.build_fetch_quiet_command(branch),
+            capture_output=True, text=True, cwd=working_dir, timeout=30,
+        )
+        if fetch.returncode != 0:
+            return None
+        result = subprocess.run(
+            _deploy_actions.build_rev_list_count_command(branch),
+            capture_output=True, text=True, cwd=working_dir, timeout=30,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        return int(result.stdout.strip())
+    except ValueError:
+        return None
+
+
+def _enrich_deploy_git_facts(config: dict) -> None:
+    """Attach per-environment ``current_commit`` + ``commits_behind`` (cached).
+
+    A git fetch per card on every dashboard load is real network/CPU cost
+    across 5 projects x up to 3 envs, so ``commits_behind`` (which fetches) is
+    cached briefly via the same ``aggregate_cache`` namespace pattern used for
+    ``/api/home``. ``current_commit``/``current_commit_msg`` are pure-local
+    and cheap, so they're not cached — always fresh.
+
+    All of this project's local envs are enriched concurrently (thread pool —
+    every call here is a blocking subprocess, not CPU-bound, so the GIL isn't
+    a bottleneck). A cold cache on a project with N local envs previously took
+    the *sum* of each env's git-fetch time (each up to a 30s timeout); this
+    caps it at the *slowest single env* instead — found via an actual
+    browser click-through where the homepage's deploy-status pill took ~15s+
+    to populate on a cold cache, run sequentially across up to 13 envs
+    project-by-project.
+    """
+    import aggregate_cache  # noqa: PLC0415
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    local_envs = [
+        (env, entry) for env, entry in (config or {}).items()
+        if isinstance(entry, dict) and entry.get("host") == "local"
+    ]
+    if not local_envs:
+        return
+
+    def _one(env_entry: tuple[str, dict]) -> None:
+        _env, entry = env_entry
+        working_dir = entry.get("working_dir") or ""
+        branch = entry.get("branch") or ""
+        entry["current_commit"] = _current_commit(working_dir)
+        entry["current_commit_msg"] = _current_commit_msg(working_dir)
+
+        cache_key = f"{working_dir}:{branch}"
+        cached = aggregate_cache.get(cache_key, "deploy_commits_behind")
+        if cached is not None:
+            entry["commits_behind"] = cached[0].get("value")
+            return
+        behind = _commits_behind(working_dir, branch)
+        aggregate_cache.store(cache_key, "deploy_commits_behind", {"value": behind}, ttl_s=45)
+        entry["commits_behind"] = behind
+
+    with ThreadPoolExecutor(max_workers=max(len(local_envs), 1)) as pool:
+        list(pool.map(_one, local_envs))  # list() to propagate any worker exception
+
+
+_DRIFT_STALE_AFTER_S = 300.0   # older than this → response carries drift_stale=True
+_DRIFT_REFRESH_AFTER_S = 45.0  # older than this → schedule a background refresh
+_drift_cache: dict[str, dict] = {}  # "<working_dir>:<branch>" -> {"value", "at"}
+_drift_inflight: set[str] = set()
+_drift_lock = threading.Lock()
+
+
+def _drift_refresh_bg(key: str, working_dir: str, branch: str) -> None:
+    """Compute drift off the request path and store it with a timestamp."""
+    try:
+        value = _commits_behind(working_dir, branch)
+    except Exception:
+        value = None
+    with _drift_lock:
+        _drift_cache[key] = {"value": value, "at": time.time()}
+        _drift_inflight.discard(key)
+
+
+def _enrich_deploy_git_facts_cached(config: dict) -> None:
+    """Non-blocking variant for /api/deploy/overview.
+
+    Attaches ``commits_behind`` from the background-refreshed drift cache plus
+    ``drift_age_s`` (None when never computed) and ``drift_stale`` (older than
+    5 minutes or never computed). Never runs ``git fetch`` in the caller.
+    """
+    for _env, entry in (config or {}).items():
+        if not isinstance(entry, dict) or entry.get("host") != "local":
+            continue
+        working_dir = entry.get("working_dir") or ""
+        branch = entry.get("branch") or ""
+        entry["current_commit"] = _current_commit(working_dir)
+        entry["current_commit_msg"] = _current_commit_msg(working_dir)
+        key = f"{working_dir}:{branch}"
+        with _drift_lock:
+            hit = _drift_cache.get(key)
+            age = (time.time() - hit["at"]) if hit else None
+            start = (hit is None or age > _DRIFT_REFRESH_AFTER_S) and key not in _drift_inflight
+            if start:
+                _drift_inflight.add(key)
+        if start:
+            threading.Thread(
+                target=_drift_refresh_bg, args=(key, working_dir, branch), daemon=True
+            ).start()
+        entry["commits_behind"] = hit["value"] if hit else None
+        entry["drift_age_s"] = round(age, 1) if age is not None else None
+        entry["drift_stale"] = age is None or age > _DRIFT_STALE_AFTER_S
+
+
+def _enrich_deploy_prs(repo: str, config: dict) -> None:
+    """Attach the deploy-relevant open PR (if any) to each local env entry.
+
+    "Deploy-relevant" means the open PR (if any) whose base branch matches the
+    environment's configured branch — e.g. an open sprint->develop PR for a uat
+    entry, or a develop->main promotion PR for prd/local. Not a full open-PR
+    listing for the repo (github_client.find_open_pr_for_base already caches at
+    30s TTL, so this doesn't add extra request volume on repeat loads).
+    """
+    import github_client as _github_client  # noqa: PLC0415
+
+    for _env, entry in (config or {}).items():
+        if not isinstance(entry, dict) or entry.get("host") != "local":
+            continue
+        branch = entry.get("branch") or ""
+        if not branch:
+            entry["open_pr"] = None
+            continue
+        pr = _github_client.find_open_pr_for_base(branch, repo)
+        entry["open_pr"] = (
+            {"number": pr["number"], "title": pr["title"], "url": pr["url"]}
+            if pr else None
+        )
+
+
+_pr_cache: dict[str, dict] = {}  # "<repo>:<branch>" -> {"value", "at"}
+
+
+def _pr_refresh_bg(key: str, repo: str, branch: str) -> None:
+    import github_client as _github_client  # noqa: PLC0415
+    try:
+        pr = _github_client.find_open_pr_for_base(branch, repo)
+        value = {"number": pr["number"], "title": pr["title"], "url": pr["url"]} if pr else None
+    except Exception:
+        value = None
+    with _drift_lock:
+        _pr_cache[key] = {"value": value, "at": time.time()}
+        _drift_inflight.discard("pr:" + key)
+
+
+def _enrich_deploy_prs_cached(repo: str, config: dict) -> None:
+    """Non-blocking ``_enrich_deploy_prs`` for /api/deploy/overview: serves the
+    cached open PR and refreshes it in a background thread (the ``gh`` call costs
+    ~1s per project on a cold cache)."""
+    for _env, entry in (config or {}).items():
+        if not isinstance(entry, dict) or entry.get("host") != "local":
+            continue
+        branch = entry.get("branch") or ""
+        if not branch:
+            entry["open_pr"] = None
+            continue
+        key = f"{repo}:{branch}"
+        with _drift_lock:
+            hit = _pr_cache.get(key)
+            start = ((hit is None or time.time() - hit["at"] > _DRIFT_REFRESH_AFTER_S)
+                     and "pr:" + key not in _drift_inflight)
+            if start:
+                _drift_inflight.add("pr:" + key)
+        if start:
+            threading.Thread(target=_pr_refresh_bg, args=(key, repo, branch), daemon=True).start()
+        entry["open_pr"] = hit["value"] if hit else None
 
 
 from services.sprint_manager import render_actions as _render_actions  # noqa: E402
@@ -2260,15 +2488,15 @@ def _effective_agent_models(project_root: Path) -> dict:
         return str(agent_cfg.get(key) or default_model or hardcoded)
 
     # Tester is risk-routed (issue #790): agent_config.tester.by_risk.
-    by_risk = {"LOW": "claude-haiku-4-5", "MEDIUM": "claude-haiku-4-5", "HIGH": "claude-sonnet-4-6"}
+    by_risk = {"LOW": "claude-haiku-4-5", "MEDIUM": "claude-haiku-4-5", "HIGH": "claude-sonnet-5-5"}
     tester_sub = agent_cfg.get("tester")
     if isinstance(tester_sub, dict) and isinstance(tester_sub.get("by_risk"), dict):
         by_risk = {str(k).upper(): str(v) for k, v in tester_sub["by_risk"].items()}
 
     return {
-        "coder":         _resolve("coder_model", "claude-sonnet-4-6"),
-        "estimator":     _resolve("estimator_model", "claude-sonnet-4-6"),
-        "documentor":    _resolve("documentor_model", "claude-sonnet-4-6"),
+        "coder":         _resolve("coder_model", "claude-sonnet-5-5"),
+        "estimator":     _resolve("estimator_model", "claude-sonnet-5-5"),
+        "documentor":    _resolve("documentor_model", "claude-sonnet-5-5"),
         "tester_by_risk": by_risk,
         "default_model": default_model,
     }
@@ -3070,6 +3298,43 @@ def _all_sprints_running() -> list[dict]:
     return result
 
 
+def _active_dispatch_sprints() -> list[dict]:
+    """Sprints with an active API dispatch run (queued/running).
+
+    API dispatch (``POST /api/sprints/{label}/dispatch``) records runs only in
+    ``.commander/runtime/dispatch-*.json`` — it never writes the orchestrator's
+    ``plan.json state=running`` or PID files that ``_all_sprints_running`` reads.
+    Without this the Home page, ``/api/sprints/running-all`` and health showed
+    every dispatched sprint as idle.
+
+    Entries carry ``source: "dispatch"`` and ``started_at``. Deliberately kept
+    out of ``_all_sprints_running`` itself: ``running_service`` treats that
+    list as "orchestrator sprint" and would leave its working dispatch path.
+    """
+    from services.sprint_manager.sprint_state import running_sprints  # noqa: PLC0415
+
+    return running_sprints()
+
+
+def _merge_dispatch_running(running: list[dict]) -> list[dict]:
+    """``running`` (from ``_all_sprints_running``) plus active API dispatch runs.
+
+    Callers pass the orchestrator list in rather than this function calling
+    ``_all_sprints_running`` itself, so a caller's ``srv._all_sprints_running``
+    (and any test patch of it) stays the source for that half.
+    """
+    running = list(running)
+    keys = {(r.get("project"), r.get("sprint_label")) for r in running}
+    try:
+        dispatch = _active_dispatch_sprints()
+    except Exception:
+        dispatch = []
+    for r in dispatch:
+        if (r["project"], r["sprint_label"]) not in keys:
+            running.append(r)
+    return running
+
+
 def _any_sprint_running(project: str | None = None) -> Optional[dict]:
     """Scan for a running sprint. If project given, scoped to that project only."""
     running = _all_sprints_running()
@@ -3587,12 +3852,35 @@ def _count_rework_tickets(sprint_label: str, project: str) -> int:
 # ── Analytics metrics endpoint (issue #648 / ANL-3) ──────────────────────────
 
 # Per-token prices in USD (input, output). Update when model pricing changes.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing (base input/output, 2026-12).
 MODEL_PRICE_MAP: dict[str, tuple[float, float]] = {
-    "claude-haiku-4-5":              (0.80 / 1_000_000, 4.00 / 1_000_000),
-    "claude-haiku-4-5-20251001":     (0.80 / 1_000_000, 4.00 / 1_000_000),
+    "claude-haiku-4-5":              (1.00 / 1_000_000, 5.00 / 1_000_000),
+    "claude-haiku-4-5-20251001":     (1.00 / 1_000_000, 5.00 / 1_000_000),
     "claude-sonnet-4-6":             (3.00 / 1_000_000, 15.00 / 1_000_000),
-    "claude-opus-4-8":               (15.00 / 1_000_000, 75.00 / 1_000_000),
+    "claude-sonnet-5-5":             (2.00 / 1_000_000, 10.00 / 1_000_000),
+    "claude-opus-4-8":               (5.00 / 1_000_000, 25.00 / 1_000_000),
 }
+
+_UNPRICED_MODELS_LOGGED: set[str] = set()
+
+
+def lookup_model_price(model: str | None) -> tuple[float, float, bool]:
+    """Return (price_in, price_out, priced) for a model name.
+
+    Unknown models return (0.0, 0.0, False) and are logged once per process
+    so a missing MODEL_PRICE_MAP entry is visible instead of silently free.
+    """
+    key = (model or "").lower()
+    if key in MODEL_PRICE_MAP:
+        price_in, price_out = MODEL_PRICE_MAP[key]
+        return price_in, price_out, True
+    if key not in _UNPRICED_MODELS_LOGGED:
+        _UNPRICED_MODELS_LOGGED.add(key)
+        logger.warning(
+            "MODEL_PRICE_MAP has no entry for model %r; its cost is reported as unpriced ($0)",
+            model,
+        )
+    return 0.0, 0.0, False
 
 
 def _parse_iso_date(date_str: str, name: str, *, end_of_day: bool = False) -> datetime:
@@ -3848,7 +4136,7 @@ def _compute_analytics_metrics(project_root: Path,
             try:
                 role = (row.get("agent_role") or "unknown").lower()
                 model = (row.get("model_name") or "").lower()
-                price_in, price_out = MODEL_PRICE_MAP.get(model, (0.0, 0.0))
+                price_in, price_out, _priced = lookup_model_price(model)
                 in_tokens = int(row.get("total_input", 0) or 0)
                 out_tokens = int(row.get("total_output", 0) or 0)
                 tu_in += in_tokens
@@ -4338,158 +4626,8 @@ def _sprint_label_base(label: str) -> str:
     return m.group(1) if m else label
 
 
-def _sprint_label_sub_index(label: str) -> float:
-    m = re.match(r"^sprint-\d+\.(\d+)$", label)
-    return float(m.group(1)) if m else 0.0
-
-
-def _is_child_sprint_label(label: str) -> bool:
-    return bool(re.match(r"^sprint-\d+\.\d+", label))
-
-
 def _sprint_branch_name(label: str) -> str:
     return f"sprint/{label}"
-
-
-def children_of(parent_label: str, project_root: Path | None = None, project: str | None = None) -> list[str]:
-    """Return child sprint labels whose parent is parent_label, sorted by sub-index.
-
-    Primary: queries sprints DB WHERE parent_label matches.
-    When project is provided, scoped to that project (issue #1464).
-    Fallback (rows predating parent-linkage tracking): plan.json disk glob.
-    """
-    try:
-        with db.get_conn() as conn:
-            db._create_sprint_lifecycle_tables(conn)
-            if project:
-                rows = conn.execute(
-                    "SELECT label FROM sprints WHERE parent_label = ? AND project = ?",
-                    (parent_label, project),
-                ).fetchall()
-            else:
-                logger.warning(
-                    "children_of called without project for parent %r — label-only fallback",
-                    parent_label,
-                )
-                rows = conn.execute(
-                    "SELECT label FROM sprints WHERE parent_label = ?",
-                    (parent_label,),
-                ).fetchall()
-        if rows:
-            return sorted([r["label"] for r in rows], key=_sprint_label_sub_index)
-    except Exception:
-        pass
-    if project_root is None:
-        return []
-    # Fallback: disk glob for sprints predating DB parent-linkage tracking
-    sprints_dir = _commander_dir(project_root) / "sprints"
-    if not sprints_dir.is_dir():
-        return []
-    base_m = re.match(r"^sprint-(\d+)$", parent_label)
-    if base_m:
-        # Fast path: base sprint → glob sprint-N.* directly
-        n = base_m.group(1)
-        children: list[str] = []
-        for path in sprints_dir.glob(f"sprint-{n}.*-plan.json"):
-            lbl = path.name.replace("-plan.json", "")
-            if _is_child_sprint_label(lbl):
-                children.append(lbl)
-        return sorted(children, key=_sprint_label_sub_index)
-    # General path: child sprint as parent — scan all plan files for parent match
-    children = []
-    for plan_file in sprints_dir.glob("sprint-*-plan.json"):
-        lbl = plan_file.name[: -len("-plan.json")]
-        plan = _read_plan_json(project_root, lbl)
-        if plan and plan.get("parent") == parent_label and lbl not in children:
-            children.append(lbl)
-    return sorted(children, key=_sprint_label_sub_index)
-
-
-def _sprint_merge_parent_label(project_root: Path, label: str, *, project: str | None = None) -> str:
-    """Immediate parent for a sprint branch merge (issue #2048).
-
-    Resolution order (ADR-4: DB is authoritative):
-    1. DB ``sprints.immediate_parent`` column.
-    2. plan.json ``parent`` field (dual-write fallback).
-    3. Base sprint label — last resort; warns loudly (data defect).
-    """
-    if not _is_child_sprint_label(label):
-        return _sprint_label_base(label)
-
-    # 1. DB lookup.
-    row = db.get_sprint(label, project=project or None)
-    db_parent = (row.get("immediate_parent") or "").strip() if row else ""
-    if db_parent and _SPRINT_LABEL_RE.match(db_parent):
-        return db_parent
-
-    # 2. plan.json fallback.
-    plan = _read_plan_json(project_root, label)
-    parent = (plan.get("parent") or "").strip() if plan else ""
-    if parent and _SPRINT_LABEL_RE.match(parent):
-        return parent
-
-    # 3. Neither source has the immediate parent — warn loudly.
-    base = _sprint_label_base(label)
-    logging.warning(
-        "[lineage] immediate parent not found for %r in DB or plan.json — "
-        "falling back to base label %r (may bypass intermediate rerun branches). "
-        "Run _backfill_immediate_parent_labels() to repair (issue #2048).",
-        label, base,
-    )
-    return base
-
-
-_BULK_COMPLETE_CHILD_READY_STATES: frozenset[str] = frozenset({
-    "completed", "deleted", "ready_to_merge",
-})
-
-
-def _bulk_complete_child_state(project_root: Path, sprint_label: str, project: str | None = None) -> str:
-    """Lifecycle state for bulk-complete gating (canonical accessor only)."""
-    return sprint_state.current(sprint_label, project)
-
-
-def _bulk_complete_lineage_settled(project_root: Path, sprint_label: str, project: str | None = None) -> bool:
-    """True when this label or a rerun child under it finished its run."""
-    if _bulk_complete_child_state(project_root, sprint_label, project) in _BULK_COMPLETE_CHILD_READY_STATES:
-        return True
-    sprints_dir = _commander_dir(project_root) / "sprints"
-    if not sprints_dir.is_dir():
-        return False
-    for path in sprints_dir.glob("*-plan.json"):
-        lbl = path.name.replace("-plan.json", "")
-        if lbl == sprint_label:
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if (data.get("parent") or "") != sprint_label:
-            continue
-        if _bulk_complete_lineage_settled(project_root, lbl, project):
-            return True
-    return False
-
-
-def _bulk_complete_unsettled_children(project_root: Path, base_label: str, project: str | None = None) -> list[str]:
-    """Child sprint labels whose run (or rerun chain) is not yet settled."""
-    unsettled: list[str] = []
-    for child_label in children_of(base_label, project_root, project=project):
-        if not _bulk_complete_lineage_settled(project_root, child_label, project):
-            unsettled.append(child_label)
-    return unsettled
-
-
-def _bulk_complete_assert_children_completed(project_root: Path, base_label: str, project: str | None = None) -> None:
-    unsettled = _bulk_complete_unsettled_children(project_root, base_label, project=project)
-    if unsettled:
-        raise HTTPException(
-            409,
-            detail=(
-                "Bulk complete requires every child sprint run to finish — "
-                f"still open: {', '.join(unsettled)}"
-            ),
-        )
 
 
 def _gh_branch_exists(repo: str, branch: str) -> bool:
@@ -4981,23 +5119,9 @@ def _branch_has_unmerged_commits(repo: str, head: str, base: str) -> bool:
 
 
 def _merge_steps_for_sprint_chain(project_root: Path, repo: str, base_label: str) -> list[dict]:
-    """Ordered merge steps: each child → its parent (deepest first), then base → develop."""
+    """Ordered merge steps for a base sprint: sprint branch -> develop."""
     steps: list[dict] = []
     base_branch = _sprint_branch_name(base_label)
-    children = children_of(base_label, project_root, project=repo or None)
-    for child_label in sorted(children, key=_sprint_label_sub_index, reverse=True):
-        parent_label = _sprint_merge_parent_label(project_root, child_label, project=repo or None)
-        child_branch = _sprint_branch_name(child_label)
-        parent_branch = _sprint_branch_name(parent_label)
-        if _branch_has_unmerged_commits(repo, child_branch, parent_branch):
-            steps.append({
-                "kind": "merge",
-                "head": child_branch,
-                "base": parent_branch,
-                "label": f"{child_label} → {parent_label}",
-                "delete_branch": True,
-                "title": f"Merge Sprint: {child_label} → {parent_label}",
-            })
     if _branch_has_unmerged_commits(repo, base_branch, "develop"):
         steps.append({
             "kind": "merge",
@@ -5021,23 +5145,15 @@ def _bulk_complete_merge_pending(project_root: Path, repo: str, base_label: str)
 
 
 def _sprint_merge_chain_pending(project_root: Path, repo: str, base_label: str) -> list[str]:
-    """Branches that still need merging before base-sprint finish (full child → parent → develop chain)."""
-    pending: list[str] = []
+    """Branches that still need merging before base-sprint finish (sprint branch -> develop)."""
     base_branch = _sprint_branch_name(base_label)
-    children = children_of(base_label, project_root, project=repo or None)
-    for child_label in sorted(children, key=_sprint_label_sub_index, reverse=True):
-        parent_label = _sprint_merge_parent_label(project_root, child_label, project=repo or None)
-        child_branch = _sprint_branch_name(child_label)
-        parent_branch = _sprint_branch_name(parent_label)
-        if _branch_has_unmerged_commits(repo, child_branch, parent_branch):
-            pending.append(f"{child_branch} → {parent_branch}")
     if _branch_has_unmerged_commits(repo, base_branch, "develop"):
-        pending.append(f"{base_branch} → develop")
-    return pending
+        return [f"{base_branch} → develop"]
+    return []
 
 
 def _merge_sprint_branch_chain(repo: str, base_label: str) -> list[str]:
-    """Merge leftover child branches into base, then base → develop. Returns errors."""
+    """Merge the sprint branch → develop. Returns errors."""
     errors: list[str] = []
     project_root = _project_root_path(repo)
     for step in _merge_steps_for_sprint_chain(project_root, repo, base_label):
@@ -5052,40 +5168,8 @@ def _merge_sprint_branch_chain(repo: str, base_label: str) -> list[str]:
 
 
 def _finish_merge_steps(project_root: Path, repo: str, label: str) -> list[dict]:
-    """Merge steps for Merge Sprint on one label.
-
-    Base label → full child→parent→develop chain. A child label normally merges
-    just into its parent; but when the rest of the lineage is already settled (no
-    OTHER child still in flight), run the full base chain so the work continues up
-    to develop instead of stranding on the parent branch. The chain is idempotent
-    — `_branch_has_unmerged_commits` skips branches that already merged.
-    """
-    base_label = _sprint_label_base(label)
-    if _is_child_sprint_label(label):
-        parent_label = _sprint_merge_parent_label(project_root, label, project=repo or None)
-        others_unsettled = [
-            c for c in _bulk_complete_unsettled_children(project_root, base_label, project=repo)
-            if c != label
-        ]
-        if not others_unsettled and parent_label == base_label:
-            # Direct child of base, lineage otherwise settled — settle the full chain to develop.
-            return _merge_steps_for_sprint_chain(project_root, repo, base_label)
-        # Nested child (parent is not base) or other children in flight — only fold to plan parent.
-        steps: list[dict] = []
-        parent_label = _sprint_merge_parent_label(project_root, label, project=repo or None)
-        child_branch = _sprint_branch_name(label)
-        parent_branch = _sprint_branch_name(parent_label)
-        if _branch_has_unmerged_commits(repo, child_branch, parent_branch):
-            steps.append({
-                "kind": "merge",
-                "head": child_branch,
-                "base": parent_branch,
-                "label": f"{label} → {parent_label}",
-                "delete_branch": True,
-                "title": f"Merge Sprint: {label} → {parent_label}",
-            })
-        return steps
-    return _merge_steps_for_sprint_chain(project_root, repo, base_label)
+    """Merge steps for Merge Sprint on one (base) sprint label."""
+    return _merge_steps_for_sprint_chain(project_root, repo, _sprint_label_base(label))
 
 
 def _get_branch_tip_sha(repo: str, branch: str) -> str | None:
@@ -5245,10 +5329,7 @@ def _open_summary_issues_for_labels(repo: str, labels: list[str]) -> list[dict]:
 def _bulk_complete_collect_issues(repo: str, project_root: Path, base_label: str) -> tuple[list[str], list[dict]]:
     if not re.match(r"^sprint-\d+$", base_label):
         raise HTTPException(400, detail=f"Bulk complete requires a base sprint label, got {base_label!r}")
-    # A base sprint with zero DB children is a clean, single-attempt sprint
-    # (no rework ever needed) — not an error state (issue #1758).
-    child_labels = children_of(base_label, project_root, project=repo)
-    all_labels = [base_label, *child_labels]
+    all_labels = [base_label]
     sprint_issues: list[dict] = []
     seen_nums: set[int] = set()
     for lbl in all_labels:
@@ -5892,6 +5973,35 @@ def _parse_ba_draft(output: str) -> tuple[str, str, bool]:
 
     first_line = output.split("\n")[0].strip()[:80]
     return first_line or "Draft Ticket", output, False
+
+
+def _parse_ba_feasibility(output: str) -> tuple[bool, str, list[str]]:
+    """Extract (agent_feasible, human_reason, human_steps) from BA JSON output.
+
+    Missing or non-bool ``agent_feasible`` is treated as feasible (backward
+    compatible with older BA output) and logged as a warning (issue #2488).
+    """
+    clean = re.sub(r"^```(?:json)?\s*", "", output.strip(), flags=re.MULTILINE)
+    clean = re.sub(r"\s*```\s*$", "", clean.strip(), flags=re.MULTILINE).strip()
+    data = None
+    try:
+        data = json.loads(clean)
+    except json.JSONDecodeError:
+        start, end = clean.find("{"), clean.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                data = json.loads(clean[start : end + 1])
+            except json.JSONDecodeError:
+                data = None
+    if not isinstance(data, dict) or not isinstance(data.get("agent_feasible"), bool):
+        logger.warning("BA output missing/invalid agent_feasible; treating as feasible")
+        return True, "", []
+    if data["agent_feasible"]:
+        return True, "", []
+    reason = str(data.get("human_reason") or "").strip() or "requires human action"
+    raw_steps = data.get("human_steps")
+    steps = [str(x) for x in raw_steps] if isinstance(raw_steps, list) else []
+    return False, reason, steps
 
 
 def _extract_ba_labels(output: str, allowed: set[str]) -> list[str]:
@@ -6542,6 +6652,24 @@ async def _run_single_ba_ticket(
             "The body field must be GitHub-flavored markdown. No text outside the JSON."
         )
 
+    feasibility_spec = (
+        "\nAlso classify feasibility. Add three more JSON fields: "
+        '"agent_feasible" (bool), "human_reason" (string, empty when feasible), '
+        '"human_steps" (array of strings, empty when feasible). '
+        "Coder/tester agents run headless, so agent_feasible is true ONLY if ALL hold: "
+        "(1) the change lives in this repo (code, tests, config, docs, migrations); "
+        "(2) done-ness is checkable by pytest, HTTP calls or a browser against UAT; "
+        "(3) every needed input is in the repo or ticket; "
+        "(4) it needs no secret, account, licence or payment the agent lacks; "
+        "(5) no product/design decision is still open. "
+        "Set agent_feasible false if ANY of these appear: create/rotate credentials, "
+        "API keys, OAuth apps, DNS, certificates or billing; configuring a third-party "
+        "service via its web console; deploying/merging to production or touching prd "
+        "data; physical, legal, HR, purchasing or approval steps; manual data entry or "
+        "manual QA on a device; subjective taste with no concrete spec; an undecided "
+        'choice ("decide whether", "pick a vendor", "X vs Y"). When false, give the '
+        "reason in human_reason and the manual hand-off in human_steps.\n"
+    )
     prompt_text = (
         "You are a BA (Business Analyst) agent writing a GitHub issue.\n\n"
         f"User description: {prompt}\n\n"
@@ -6554,47 +6682,47 @@ async def _run_single_ba_ticket(
         "  - ## Out of Scope (brief list)\n"
         + labels_clause + "\n"
         + json_spec
+        + feasibility_spec
     )
 
-    sub_env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    from services.sprint_manager.model_routing import apply_provider_env
-    _ba_model = apply_provider_env(
-        sub_env, "claude-sonnet-4-6", repo=os.environ.get("COMMANDER_PROJECT"),
-        role="ba",
-    )
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    sub_env = agent_env()
+    _ba_model = agent_model("claude-sonnet-5-5")
     cmd = [
-        "claude",
+        claude_bin(),
         "--model", _ba_model,
         "--dangerously-skip-permissions",
         "-p", prompt_text,
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=tempfile.gettempdir(),
-            env=sub_env,
-        )
+    from services.sprint_manager import llm_slots
+    async with llm_slots.gate_async('bulk_ba'):
         try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=float(_BULK_BA_TIMEOUT)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=tempfile.gettempdir(),
+                env=sub_env,
             )
-        except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(), timeout=float(_BULK_BA_TIMEOUT)
+                )
+            except asyncio.TimeoutError:
+                proc.kill()
+                ticket["state"] = "failed"
+                ticket["error"] = f"BA polish timed out after {_BULK_BA_TIMEOUT}s"
+                ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
+                _persist_bulk_job(job)
+                await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
+                return
+        except FileNotFoundError:
             ticket["state"] = "failed"
-            ticket["error"] = f"BA polish timed out after {_BULK_BA_TIMEOUT}s"
+            ticket["error"] = "claude CLI not found on server"
             ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
             _persist_bulk_job(job)
             await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
             return
-    except FileNotFoundError:
-        ticket["state"] = "failed"
-        ticket["error"] = "claude CLI not found on server"
-        ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
-        _persist_bulk_job(job)
-        await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
-        return
 
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip()[:300]
@@ -6622,6 +6750,19 @@ async def _run_single_ba_ticket(
             "BA returned malformed JSON — could not parse ticket fields. "
             f"Raw output starts with: {output[:120]!r}"
         )
+        ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
+        _persist_bulk_job(job)
+        await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
+        return
+
+    feasible, human_reason, human_steps = _parse_ba_feasibility(output)
+    if not feasible:
+        ticket["title"] = title
+        ticket["body"] = body
+        ticket["human_reason"] = human_reason
+        ticket["human_steps"] = human_steps
+        ticket["state"] = "rejected_human"
+        ticket["error"] = f"Needs a human: {human_reason}"
         ticket["finished_at"] = datetime.now(timezone.utc).isoformat()
         _persist_bulk_job(job)
         await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
@@ -6684,7 +6825,7 @@ async def _bulk_flusher(job_id: str) -> None:
 
         ticket = job["tickets"][flush_idx]
 
-        if ticket["state"] in ("skipped", "failed"):
+        if ticket["state"] in ("skipped", "failed", "rejected_human"):
             flush_idx += 1
             continue
 
@@ -6727,7 +6868,7 @@ async def _bulk_flusher(job_id: str) -> None:
     job = _get_bulk_job(job_id)
     if job:
         all_drafted = all(
-            t["state"] in ("draft_ready", "failed", "skipped", "size_warning")
+            t["state"] in ("draft_ready", "failed", "skipped", "size_warning", "rejected_human")
             for t in job["tickets"]
         )
         if all_drafted and job.get("status") not in ("done", "stopped", "drafts_ready"):

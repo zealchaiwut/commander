@@ -21,6 +21,7 @@ for _p in (str(_DASHBOARD_ROOT), str(_SERVICES_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import calibration_cache_service as _ccs  # noqa: E402
 import projects as _projects_module  # noqa: E402
 import services.sprint_manager.settings_repo as _settings_repo  # noqa: E402
 from services.sprint_manager.settings_schema import (  # noqa: E402
@@ -173,38 +174,16 @@ def _calibration_issue_sample(
     issue: dict,
     estimates_dir: Path,
     configured_minutes: dict[str, int],
+    state_estimates: Optional[dict] = None,
 ) -> Optional[tuple]:
-    """Return (size, actual_minutes, point_dict) for one completed ticket."""
-    if issue.get("status") not in _CALIBRATION_DONE_STATUSES:
-        return None
-    issue_num = issue.get("number")
-    size = None
-    if issue_num is not None and estimates_dir.is_dir():
-        est_file = estimates_dir / f"issue-{issue_num}.json"
-        if est_file.is_file():
-            try:
-                est = json.loads(est_file.read_text(encoding="utf-8"))
-                size = est.get("size")
-            except (json.JSONDecodeError, OSError):
-                size = None
-    if size not in _CALIBRATION_SIZES:
-        return None
+    """Return (size, actual_minutes, point_dict) for one completed ticket.
 
-    coder_min = _analytics_elapsed_minutes(
-        issue.get("coder_started_at"), issue.get("coder_finished_at"))
-    tester_min = _analytics_elapsed_minutes(
-        issue.get("tester_started_at"), issue.get("tester_finished_at"))
-    if coder_min is None and tester_min is None:
-        return None
-
-    actual_minutes = (coder_min or 0.0) + (tester_min or 0.0)
-    point = {
-        "issue_number": issue_num,
-        "estimated_size": size,
-        "estimated_minutes": configured_minutes[size],
-        "actual_minutes": round(actual_minutes, 2),
-    }
-    return size, actual_minutes, point
+    Delegates to calibration_cache_service so size resolution keeps its
+    fallbacks (estimate JSON -> state.estimates -> size-* label), issue #1331.
+    """
+    return _ccs._calibration_issue_sample(
+        issue, estimates_dir, configured_minutes, state_estimates,
+    )
 
 
 def _calibration_state_key(state_file: Path, sprints_dir: Path, issue_num: int) -> str:
@@ -234,7 +213,10 @@ def _calibration_absorb_state_file(
         key = _calibration_state_key(state_file, sprints_dir, issue_num)
         if key in processed:
             continue
-        sample = _calibration_issue_sample(issue, estimates_dir, configured_minutes)
+        sample = _calibration_issue_sample(
+            issue, estimates_dir, configured_minutes,
+            state_data.get("estimates") or {},
+        )
         if sample is None:
             continue
         size, actual_minutes, point = sample
@@ -357,7 +339,10 @@ def _compute_calibration_from_files(
                 continue
 
         for issue in state_data.get("issues", []):
-            sample = _calibration_issue_sample(issue, estimates_dir, configured_minutes)
+            sample = _calibration_issue_sample(
+                issue, estimates_dir, configured_minutes,
+                state_data.get("estimates") or {},
+            )
             if sample is None:
                 continue
             size, actual_minutes, point = sample

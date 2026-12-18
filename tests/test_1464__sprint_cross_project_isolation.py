@@ -4,8 +4,6 @@ AC1 — get_sprint_children(parent, project='commander') returns only commander'
        never returns a child belonging to another project sharing the same parent_label.
 AC2 — _derive_outcome_lifecycle (board) scoped to one project never surfaces the other
        project's children in partial_finished resolution.
-AC3 — children_of(parent, project_root, project='commander') returns only commander's
-       children; bulk-complete/finish merge steps are thus fully project-scoped.
 AC4 — get_sprint_children logs a warning when called without project (label-only fallback).
 AC5 — reconcile service calls get_sprint_children with project when context is known.
 AC6 — Two projects sharing identical sprint numbers have fully independent boards,
@@ -16,7 +14,7 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -118,37 +116,6 @@ class TestGetSprintChildrenWarnsOnLabelOnlyFallback:
         ), "No fallback warning expected when project is supplied"
 
 
-# ── AC3: children_of project scoping ─────────────────────────────────────────
-
-class TestChildrenOfProjectScoping:
-    """AC3: startup.children_of with project kwarg is project-scoped."""
-
-    def setup_method(self):
-        _insert_sprint("sprint-66.1", _COMMANDER, parent_label=_BASE)
-        _insert_sprint("sprint-66.2", _PERF_COACH, parent_label=_BASE)
-
-    def test_children_of_scoped_to_commander(self, tmp_path):
-        import server as srv  # noqa: PLC0415
-        result = srv.children_of(_BASE, project_root=tmp_path, project=_COMMANDER)
-        assert result == ["sprint-66.1"], (
-            f"Expected only commander's child, got {result}"
-        )
-
-    def test_children_of_scoped_to_perf_coach(self, tmp_path):
-        import server as srv  # noqa: PLC0415
-        result = srv.children_of(_BASE, project_root=tmp_path, project=_PERF_COACH)
-        assert result == ["sprint-66.2"], (
-            f"Expected only perf-coach's child, got {result}"
-        )
-
-    def test_children_of_unscoped_returns_all(self, tmp_path):
-        import server as srv  # noqa: PLC0415
-        result = srv.children_of(_BASE, project_root=tmp_path)
-        assert set(result) == {"sprint-66.1", "sprint-66.2"}, (
-            f"Unscoped should return all children, got {result}"
-        )
-
-
 # ── AC2: board lifecycle (_derive_outcome_lifecycle) project scoping ──────────
 
 class TestDeriveOutcomeLifecycleProjectScoping:
@@ -247,11 +214,10 @@ class TestReconcileServicePassesProject:
         with (
             patch.object(svc, "_db", return_value=db),
         ):
-            # Stub _branch_has_unmerged_commits and _is_child_sprint_label
+            # Stub _branch_has_unmerged_commits
             import server as srv  # noqa: PLC0415
             with (
                 patch.object(srv, "_branch_has_unmerged_commits", return_value=False),
-                patch.object(srv, "_is_child_sprint_label", return_value=True),
                 patch.object(srv, "_sprint_branch_name", return_value="sprint/sprint-66.1"),
             ):
                 # commander: has_children via project-scoped lookup

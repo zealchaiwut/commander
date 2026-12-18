@@ -8,53 +8,36 @@ and use TestClient for AC2 to exercise the actual route.
 """
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import pytest
 
-HOME_HTML = Path("apps/dashboard/static/home.html").read_text()
-PROJECT_HTML = Path("apps/dashboard/static/project.html").read_text()
+from shell_sidebar_render import sidebar_links
 
-_NAV_RE = re.compile(r'href\s*=\s*["\']?/diagnostics["\']?', re.IGNORECASE)
-
-
-# ── AC1: nav link present in home.html ────────────────────────────────────────
-
-def test_ac1_home_html_has_diagnostics_nav_link():
-    """home.html must contain a nav link to /diagnostics."""
-    assert _NAV_RE.search(HOME_HTML), (
-        "home.html must have an href to /diagnostics in the nav"
-    )
+# Since #2492 the nav lives in the shared sidebar shell (static/shell-sidebar.js),
+# which home and project pages both load; the old top-nav markup is gone.
 
 
-def test_ac1_home_html_diagnostics_link_is_in_nav():
-    """The diagnostics link must appear inside the <nav> element in home.html."""
-    nav_match = re.search(r"<nav\b[^>]*>(.*?)</nav>", HOME_HTML, re.DOTALL)
-    assert nav_match, "home.html must have a <nav> element"
-    nav_content = nav_match.group(1)
-    assert _NAV_RE.search(nav_content), (
-        "The /diagnostics link must be inside the <nav> element in home.html"
-    )
+def _diag_link(path):
+    return next((l for l in sidebar_links(path=path) if l["href"] == "/diagnostics"), None)
 
 
-# ── AC1: nav link present in project.html ────────────────────────────────────
+# ── AC1: nav entry to /diagnostics on the home page ───────────────────────────
 
-def test_ac1_project_html_has_diagnostics_nav_link():
-    """project.html must contain a nav link to /diagnostics."""
-    assert _NAV_RE.search(PROJECT_HTML), (
-        "project.html must have an href to /diagnostics in the nav"
-    )
+def test_ac1_home_sidebar_has_diagnostics_link():
+    link = _diag_link("/")
+    assert link is not None, "the sidebar on / must link to /diagnostics"
+    assert link["ref"] == "shell.sidebar.diagnostics"
 
 
-def test_ac1_project_html_diagnostics_link_is_in_nav():
-    """The diagnostics link must appear inside the top-nav element in project.html."""
-    nav_match = re.search(r'<nav\b[^>]*class="[^"]*top-nav[^"]*"[^>]*>(.*?)</nav>', PROJECT_HTML, re.DOTALL)
-    assert nav_match, "project.html must have a top-nav <nav> element"
-    nav_content = nav_match.group(1)
-    assert _NAV_RE.search(nav_content), (
-        "The /diagnostics link must be inside the top-nav in project.html"
-    )
+# ── AC1: nav entry to /diagnostics on a project page ─────────────────────────
+
+def test_ac1_project_sidebar_has_diagnostics_link():
+    link = _diag_link("/project/commander/sprint-mgmt")
+    assert link is not None, "the sidebar on a project page must link to /diagnostics"
+    assert link["active"] is False
+
+
+def test_ac1_diagnostics_link_active_on_diagnostics_page():
+    assert _diag_link("/diagnostics")["active"] is True
 
 
 # ── AC2: /diagnostics route returns 200 with check content ───────────────────

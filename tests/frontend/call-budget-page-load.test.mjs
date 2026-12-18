@@ -224,7 +224,8 @@ test('history budget: _histLoadLedger makes exactly 1 /api/sprints/history fetch
 
   await _histLoadLedger('owner/hist-test', {});
 
-  assertFetchBudget(spy, '/api/sprints/history', 1);
+  assertFetchBudget(spy, '/api/sprints/history?', 1);
+  assertFetchBudget(spy, '/api/sprints/history/counts', 1);
 });
 
 test('history budget: _histLoadLedger makes at most 1 /api/projects settings fetch', async () => {
@@ -242,7 +243,7 @@ test('history budget: _histLoadLedger makes at most 1 /api/projects settings fet
   assertFetchBudgetMax(spy, '/api/projects/', 1);
 });
 
-test('history budget: _histLoadLedger total fetch count ≤ 2 (1 history + 1 settings)', async () => {
+test('history budget: _histLoadLedger total fetch count ≤ 3 (1 history + 1 counts + 1 settings)', async () => {
   globalThis._slug = 'hist-test-3';
 
   _histResetLedgerCache();
@@ -256,8 +257,8 @@ test('history budget: _histLoadLedger total fetch count ≤ 2 (1 history + 1 set
 
   const total = spy.calls.length;
   assert.ok(
-    total <= 2,
-    `History load budget: expected ≤ 2 total fetches, got ${total}: ${JSON.stringify(spy.calls)}`,
+    total <= 3,
+    `History load budget: expected ≤ 3 total fetches, got ${total}: ${JSON.stringify(spy.calls)}`,
   );
 });
 
@@ -272,7 +273,7 @@ test('history budget: cached second call makes 0 fetches (served from module cac
     '/api/projects/': {},
   });
   await _histLoadLedger('owner/hist-cache-test', {});
-  assertFetchBudget(spy1, '/api/sprints/history', 1);
+  assertFetchBudget(spy1, '/api/sprints/history?', 1);
 
   // Second load within TTL must serve from cache (0 new fetches)
   const spy2 = installFetchSpy({

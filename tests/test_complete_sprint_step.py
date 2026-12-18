@@ -44,7 +44,6 @@ def _run(label, merge_ok=True, is_base_merge_calls=None, parent="sprint-94.3"):
         *_dual("_branch_has_unmerged_commits", return_value=True),
         *_dual("_gh_merge_branch_via_pr", side_effect=fake_merge),
         *_dual("_open_summary_issues_for_labels", return_value=[{"number": 999}]),
-        *_dual("_sprint_merge_parent_label", return_value=parent),
         *_dual("_bulk_complete_collect_issues", return_value=(["sprint-94"], [{"number": 1460}, {"number": 1464}])),
         *_dual("_plan_json_set_state", return_value=None),
         *_dual("_sprint_db_set_state", return_value=None),
@@ -62,17 +61,6 @@ def _run(label, merge_ok=True, is_base_merge_calls=None, parent="sprint-94.3"):
     finally:
         for p in patches:
             p.stop()
-
-
-def test_child_step_merges_to_immediate_parent():
-    calls: list = []
-    resp = _run("sprint-94.4", is_base_merge_calls=calls, parent="sprint-94.3")
-    assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert data["merged_into"] == "sprint-94.3"
-    assert ("sprint/sprint-94.4", "sprint/sprint-94.3") in calls
-    assert data["closed_summary"] == [999]
-    assert data["closed_tickets"] == []  # child step does not close work tickets
 
 
 def test_base_step_ships_to_develop_and_closes_tickets():

@@ -33,7 +33,6 @@ _MODULE_ENTRIES: list[tuple[str, str]] = [
     ("tests", "Pytest test suite (unit and integration)"),
     ("hooks", "Event webhook handlers that POST to the dashboard"),
     ("docs", "Project documentation"),
-    ("alembic", "Database migration scripts"),
 ]
 
 

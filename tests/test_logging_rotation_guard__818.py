@@ -12,39 +12,30 @@ Acceptance Criteria:
 
 Runs against UAT. Skipped automatically when no server is reachable.
 """
-import os
+from pathlib import Path
+import sys
 import pytest
-import httpx
 
 
-BASE_URL = os.environ.get("UAT_BASE_URL") or (
-    "http://localhost:" + os.environ.get("UAT_PORT", "") if os.environ.get("UAT_PORT") else ""
-)
 
 
-def _server_reachable() -> bool:
-    if not BASE_URL:
-        return False
-    try:
-        httpx.get(f"{BASE_URL}/api/health", timeout=2.0)
-        return True
-    except Exception:
-        return False
 
 
-_SKIP_REASON = "UAT server not reachable — set UAT_BASE_URL or UAT_PORT"
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _require_uat():
-    if not _server_reachable():
-        pytest.skip(_SKIP_REASON)
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # --- AC1 + AC3: Lock is acquired, held during rotate+write, and released ---

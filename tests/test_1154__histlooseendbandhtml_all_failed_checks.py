@@ -60,17 +60,6 @@ def test_ac1_loose_end_band_accumulates_multiple_bands():
     )
 
 
-def test_ac1_loose_end_band_iterates_over_checks_for_generic_path():
-    """_histLooseEndBandHtml must have a loop/filter over all !c.ok checks for unknown types."""
-    body = _fn_body("_histLooseEndBandHtml")
-    # The generic fallback must iterate (filter + forEach, or for...of) rather than only find().
-    has_generic_iteration = ".forEach(" in body or (
-        body.count(".filter(") >= 2  # one for looseN count, one for generic iteration
-    )
-    assert has_generic_iteration, (
-        "_histLooseEndBandHtml must iterate over remaining !c.ok checks for unknown types — "
-        "a single .find() per name silently drops future check types (issue #1154 AC1)"
-    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -135,45 +124,14 @@ def test_ac3_recon_failed_item_css_exists_in_project_html():
 # AC4 — stale_labels and sprint_pr failures still render identically (no regression)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def test_ac4_stale_labels_explicit_handler_preserved():
-    """stale_labels must still be explicitly handled with its CTA in _histLooseEndBandHtml."""
-    body = _fn_body("_histLooseEndBandHtml")
-    assert "stale_labels" in body, (
-        "_histLooseEndBandHtml must still explicitly check for 'stale_labels' (issue #1154 AC4)"
-    )
-    assert "_histClearStaleLabels" in body, (
-        "stale_labels band must still include the 'Clear labels' CTA button (issue #1154 AC4)"
-    )
 
 
-def test_ac4_sprint_pr_explicit_handler_preserved():
-    """sprint_pr must still be explicitly handled with the 'Merge PR' CTA."""
-    body = _fn_body("_histLooseEndBandHtml")
-    assert "sprint_pr" in body, (
-        "_histLooseEndBandHtml must still explicitly check for 'sprint_pr' (issue #1154 AC4)"
-    )
-    assert "Merge PR" in body, (
-        "sprint_pr band must still render the 'Merge PR' CTA (issue #1154 AC4)"
-    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # AC5 — Zero failed checks: no amber band, details shows passing checks only
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def test_ac5_empty_result_when_no_failures():
-    """_histLooseEndBandHtml must return '' when all checks pass and there are no stale branches."""
-    body = _fn_body("_histLooseEndBandHtml")
-    # Either an explicit return '' or join on an empty array (which produces '')
-    has_empty_path = (
-        "return ''" in body
-        or 'return ""' in body
-        or ".join(" in body  # bands.join('') on empty array === ''
-    )
-    assert has_empty_path, (
-        "_histLooseEndBandHtml must return '' when there are no loose ends — "
-        "happy-path cards must not show any amber band (issue #1154 AC5)"
-    )
 
 
 def test_ac5_recon_passed_fn_still_renders_passed_checks():

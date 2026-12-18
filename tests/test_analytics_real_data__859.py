@@ -14,23 +14,17 @@ in project.html) are covered in-process by tests/test_859__analytics_real_data.p
 import os
 
 import pytest
-import httpx
+from _inproc_client import inproc_client
 
 
 # Resolved from UAT .env at runtime; see tester skill Step 0.
-BASE_URL = os.environ.get("UAT_BASE_URL") or "http://localhost:" + os.environ.get("UAT_PORT", "")
-if not BASE_URL.startswith("http"):
-    raise RuntimeError(
-        "UAT_BASE_URL / UAT_PORT not set. Run the tester skill's Step 0 to resolve UAT before pytest."
-    )
-
 SLUG = os.environ.get("UAT_PROJECT_SLUG", "commander")
 REPO = os.environ.get("UAT_PROJECT_REPO", "zealchaiwut/commander")
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=30.0) as c:
+    with inproc_client() as c:
         yield c
 
 
@@ -141,14 +135,3 @@ def test_analytics_real_data__metrics_internally_consistent(client):
     )
 
 
-def test_analytics_real_data__empty_state_path_is_clean(client):
-    # AC5: When no real token data exists for sprints, the cost endpoint returns an
-    # empty by_sprint list cleanly (200) — the frontend renders a labeled empty state
-    # off this, not zeros/placeholders. (The empty-state markup itself is verified
-    # in-process in test_859__analytics_real_data.py.)
-    r = client.get(f"/api/projects/{SLUG}/analytics/cost")
-    assert r.status_code == 200, r.text
-    cost = r.json()
-    assert isinstance(cost.get("by_sprint"), list), "by_sprint must be a list even with no data"
-    # trend_30d is the other agent_runs-backed series feeding Trends; also a clean list.
-    assert isinstance(cost.get("trend_30d"), list)

@@ -59,9 +59,14 @@ class TestTabWhitelist:
         """status removed from _VALID_PROJECT_TABS."""
         assert "status" not in _VALID_PROJECT_TABS
 
-    def test_failures_in_valid_tabs(self):
-        """failures remains in _VALID_PROJECT_TABS."""
-        assert "failures" in _VALID_PROJECT_TABS
+    def test_failures_not_a_served_tab(self):
+        """#2493: Failures tab removed; the URL redirects to History (failed)."""
+        assert "failures" not in _VALID_PROJECT_TABS
+        from starlette.testclient import TestClient
+        from server import app
+        r = TestClient(app).get("/project/commander/failures", follow_redirects=False)
+        assert r.status_code in (301, 302)
+        assert "filter=failed" in r.headers["location"]
 
     def test_sprint_mgmt_in_valid_tabs(self):
         """sprint-mgmt remains in _VALID_PROJECT_TABS."""

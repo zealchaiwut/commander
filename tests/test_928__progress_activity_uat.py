@@ -3,17 +3,25 @@
 Tests the ProgressActivity component API and integration with the running-sprint board.
 Component visual rendering is verified via browser-based UAT steps (issue #710).
 """
-import os
-import httpx
+from pathlib import Path
+import sys
 import pytest
 
-BASE_URL = os.environ.get("UAT_BASE_URL", "http://localhost:8001")
+_REPO_ROOT = Path(__file__).parent.parent
+_DASHBOARD_DIR = _REPO_ROOT / "apps" / "dashboard"
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
-        yield c
+    """In-process TestClient (no live server; no `with` block - lifespan hangs)."""
+    from fastapi.testclient import TestClient
+
+    for p in (str(_REPO_ROOT), str(_DASHBOARD_DIR)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import server as srv
+
+    return TestClient(srv.app)
 
 
 # AC1: Bar mode renders with fraction, label, counts, est-remaining
@@ -22,7 +30,8 @@ def test_ac1_bar_mode_renders(client):
     # Verify dashboard is accessible (component will render bar mode on running sprint)
     r = client.get("/?view=board")
     assert r.status_code == 200
-    assert "board" in r.text.lower() or "sprint" in r.text.lower()
+    # "/" is the Overview landing page since #2494.
+    assert 'data-ref="overview.needs-attention"' in r.text
 
 
 # AC2: Stepper mode renders step states (pending/running/done/failed)

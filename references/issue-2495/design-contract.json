@@ -1,0 +1,17 @@
+{
+  "mock": "docs/design/commander-ui-revamp/Main.html",
+  "canvas": "https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-Main",
+  "selectors": [
+    "[data-ref=\"overview.projects-table\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.row\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.status\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.sprint\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.progress\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.now-on\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.started-by\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.last-run\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.backlog\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.first-pass\"]",
+    "[data-ref=\"overview.projects-table\"] [data-ref=\"overview.projects-table.rework\"]"
+  ]
+}

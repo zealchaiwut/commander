@@ -1,0 +1,8 @@
+{
+  "mock": "docs/design/commander-ui-revamp/Run.html",
+  "canvas": "https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-Run",
+  "objects": ["run.header"],
+  "selectors": [
+    "[data-ref=\"run.header\"]"
+  ]
+}

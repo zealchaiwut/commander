@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Commander — Home</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.30.0/dist/tabler-icons.min.css">
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <style>
     /* ── Variables ── */
     :root {
@@ -112,7 +112,7 @@
     [data-tooltip]::after {
       content: attr(data-tooltip);
       position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
-      background: #1a1a1a; color: #f0f0f0; font-size: 11px; font-weight: 400;
+      background: #1a1a1a; color: #f0f0f0; font-size: 12px; font-weight: 400;
       padding: 5px 9px; border-radius: 5px; white-space: nowrap;
       pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 100;
     }
@@ -213,7 +213,7 @@
     }
 
     .stat-card-label {
-      font-size: 10px; font-weight: 700;
+      font-size: 12px; font-weight: 700;
       text-transform: uppercase; letter-spacing: .1em;
       color: var(--text-muted);
       display: flex; align-items: center; gap: 6px;
@@ -342,7 +342,7 @@
     .status-pill {
       display: inline-flex; align-items: center; gap: 5px;
       padding: 3px 8px; border-radius: 6px;
-      font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
+      font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
       flex-shrink: 0; white-space: nowrap;
     }
     .pill-running { background: var(--green-bg); color: var(--green); }
@@ -382,12 +382,12 @@
     /* ── Meta row ── */
     .proj-meta-row {
       display: flex; align-items: center; gap: 6px;
-      font-family: var(--mono); font-size: 11px; color: var(--text-muted);
+      font-family: var(--mono); font-size: 12px; color: var(--text-muted);
       flex-wrap: wrap;
     }
     .proj-meta-sep { color: var(--text-sub); }
     .proj-card-timestamp {
-      font-family: var(--mono); font-size: 11px; color: var(--text-sub);
+      font-family: var(--mono); font-size: 12px; color: var(--text-sub);
       margin-left: auto; flex-shrink: 0;
     }
 
@@ -413,10 +413,10 @@
       display: inline-flex; align-items: center; justify-content: center;
       min-width: 20px; height: 20px; border-radius: 10px;
       background: var(--surface); border: 1px solid var(--border);
-      font-size: 11px; font-weight: 700; font-family: var(--mono);
+      font-size: 12px; font-weight: 700; font-family: var(--mono);
       color: var(--text-muted); padding: 0 5px;
     }
-    .idle-toggle-hint { font-size: 11px; color: var(--text-sub); font-weight: 400; }
+    .idle-toggle-hint { font-size: 12px; color: var(--text-sub); font-weight: 400; }
 
     /* ── Idle deck container ── */
     .idle-deck-container { position: relative; }
@@ -639,7 +639,7 @@
     .apm-field { margin-bottom: 14px; }
     .apm-field:last-child { margin-bottom: 0; }
     .apm-label { display: block; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 5px; }
-    .apm-hint { font-weight: 400; font-size: 11px; color: var(--text-muted); }
+    .apm-hint { font-weight: 400; font-size: 12px; color: var(--text-muted); }
     .apm-req { color: var(--red); }
     .apm-input { width: 100%; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 13px; font-family: inherit; outline: none; transition: border-color .15s; box-sizing: border-box; }
     .apm-input:focus { border-color: var(--blue); background: var(--surface); }
@@ -650,7 +650,7 @@
     .apm-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer; }
     .apm-log-wrap { margin-bottom: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); max-height: 180px; overflow: hidden; }
     .apm-log-wrap.hidden { display: none; }
-    .apm-log { margin: 0; padding: 10px; font-size: 11px; font-family: var(--mono, monospace); color: var(--text); white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow-y: auto; overflow-x: hidden; }
+    .apm-log { margin: 0; padding: 10px; font-size: 12px; font-family: var(--mono, monospace); color: var(--text); white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow-y: auto; overflow-x: hidden; }
     .apm-footer { display: flex; gap: 8px; justify-content: flex-end; padding: 0 18px 16px; }
     .apm-btn-ghost { padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
     .apm-btn-ghost:hover { background: var(--surface-hover); }
@@ -676,7 +676,7 @@
       <i class="ti ti-list-plus"></i>
     </button>
     <button class="btn-icon" id="health-icon-btn" title="Diagnostics" aria-label="Diagnostics"
-            onclick="window.location.href='/diagnostics'">
+            onclick="window.location.href='/settings/diagnostics'">
       <i class="ti ti-heartbeat" id="health-icon" style="transition:color .3s;"></i>
     </button>
     <button class="btn-icon" title="Settings" aria-label="Settings" onclick="window.location.href='/'">

@@ -20,8 +20,6 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 _REPO_ROOT = Path(__file__).parent.parent
 _DASHBOARD_ROOT = _REPO_ROOT / "apps" / "dashboard"
 
@@ -108,7 +106,7 @@ def _call(project_root: Path, slug: str = "repo", **params):
 
     with (
         patch("server._resolve_project_slug", return_value="test/repo"),
-        patch("server._project_root_path", return_value=project_root),
+        patch("routers.metrics._project_root_path", return_value=project_root),
         patch("server.db.get_token_usage_by_agent_model", return_value=[]),
     ):
         client = TestClient(srv.app)
@@ -390,8 +388,8 @@ class TestModelPriceMap:
                 f"{model}: prices must be floats"
 
     def test_update_comment_in_source(self):
-        """AC8: server.py source contains an inline comment about updating MODEL_PRICE_MAP."""
-        server_src = (_DASHBOARD_ROOT / "server.py").read_text(encoding="utf-8")
+        """AC8: startup.py (MODEL_PRICE_MAP lives there since #1267) contains an inline comment about updating MODEL_PRICE_MAP."""
+        server_src = (_DASHBOARD_ROOT / "startup.py").read_text(encoding="utf-8")
         # AC requires a comment near MODEL_PRICE_MAP indicating the map may need updating
         assert "MODEL_PRICE_MAP" in server_src
         # Find the block around MODEL_PRICE_MAP and check for an update-reminder comment

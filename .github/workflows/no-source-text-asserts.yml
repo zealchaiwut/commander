@@ -1,0 +1,33 @@
+name: no-source-text-asserts-in-tests
+
+# Block NEW source-text assertions in tests (CLAUDE.md #1746). Legacy files are
+# grandfathered in tests/.source-text-allowlist; #2181 exceptions are sanctioned.
+
+on:
+  pull_request:
+    paths:
+      - 'tests/**'
+      - 'scripts/check_no_source_text_asserts_in_tests.py'
+      - '.github/workflows/no-source-text-asserts.yml'
+  push:
+    branches:
+      - develop
+      - master
+
+jobs:
+  check:
+    name: No source-text asserts in tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run check
+        run: python3 scripts/check_no_source_text_asserts_in_tests.py tests/

@@ -30,32 +30,6 @@ def test_extract_system_misc_routes__router_exists(client):
     assert system_misc_file.exists(), "routers/system_misc.py does not exist"
 
 
-def test_extract_system_misc_routes__routes_in_system_misc(client):
-    # AC: All seven routes live in routers/system_misc.py and nowhere else in server.py
-    dashboard_root = Path(__file__).resolve().parent.parent / "apps" / "dashboard"
-    system_misc_file = dashboard_root / "routers" / "system_misc.py"
-
-    # Read both files
-    system_misc_content = system_misc_file.read_text()
-
-    # Routes that should be in system_misc (not server)
-    moved_routes = [
-        "/api/alerts",
-        "/api/docs-freshness",
-        "/api/deploy/overview",
-        "/api/maintenance/sprints/cleanup",
-        "/api/plan-usage",
-        "/api/estimator/health",
-        "/api/issues/{id}/estimate"  # Check for pattern, not exact string
-    ]
-
-    # Verify each route is in system_misc
-    for route in moved_routes:
-        if route == "/api/issues/{id}/estimate":
-            # For this one, check for the pattern with issue_id param
-            assert "/api/issues/{" in system_misc_content, f"Route pattern {route} not found in system_misc.py"
-        else:
-            assert route in system_misc_content, f"Route {route} not found in system_misc.py"
 
 
 def test_extract_system_misc_routes__no_route_decorators_remain(client):

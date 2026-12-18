@@ -137,14 +137,7 @@ const DATA_WITH_SPRINTS = {
   throughput: { avg_sprint_length_minutes: 90 },
 };
 
-test('AC4: health-strip HTML contains the "See more" link with switchTab call', () => {
-  const html = _sHealthBuildHtml(DATA_WITH_SPRINTS);
-  assert.ok(html !== null, 'strip must render when sprints exist');
-  assert.ok(html.includes('See more'), 'link text must be present');
-  assert.ok(html.includes('switchTab'), 'link must call switchTab');
-});
-
-test('AC4: switchTab("metrics") — the link\'s call — routes to "failures" tab', () => {
+test('AC4: switchTab("metrics") — the link\'s call — routes to History (failed) in the sprint pane', () => {
   globalThis._activeTab = 'sprint-mgmt';
   const warns = [];
   const origWarn = console.warn;
@@ -156,8 +149,8 @@ test('AC4: switchTab("metrics") — the link\'s call — routes to "failures" ta
   }
   assert.equal(
     globalThis._activeTab,
-    'failures',
-    'switchTab("metrics") must set _activeTab to "failures" after coercion'
+    'sprint-mgmt',
+    'switchTab("metrics") must land on the sprint pane (History, failed) after coercion'
   );
   assert.ok(warns.length > 0, 'coercion must emit console.warn (AC3 guard)');
 });

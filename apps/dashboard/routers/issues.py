@@ -122,6 +122,19 @@ def close_issue_endpoint(request: Request, issue_id: int, repo: Optional[str] = 
         raise _gh_error(e)
 
 
+@router.post("/api/issues/{issue_id}/reopen")
+def reopen_issue_endpoint(request: Request, issue_id: int, repo: Optional[str] = None):
+    """Undo for the Issues-page row-menu Close (UX-B7, #2847)."""
+    _slog.event("route.entry", project="dashboard", request_id=request.state.request_id, route="/api/issues/{issue_id}/reopen", method="POST", issue_id=issue_id)
+    try:
+        github_client.reopen_issue(issue_id, repo_name=repo)
+        invalidate_board(github_client.get_repo_for_operation(repo))
+        return {"ok": True}
+    except subprocess.CalledProcessError as e:
+        _slog.event("route.error", project="dashboard", request_id=request.state.request_id, route="/api/issues/{issue_id}/reopen", level="error", issue_id=issue_id, error=str(e))
+        raise _gh_error(e)
+
+
 @router.get("/api/issues/{issue_id}/test-report")
 def get_test_report(issue_id: int, repo: Optional[str] = None):
     try:
@@ -200,4 +213,29 @@ async def add_sprint_label(issue_id: int, body: SprintLabelBody):
             action_id=action_id,
         )
     invalidate_board(github_client.get_repo_for_operation(body.project))
+    return {"ok": True}
+
+
+class IssueBodyUpdate(BaseModel):
+    body: str
+    project: Optional[str] = None
+
+
+@router.get("/api/issues/{issue_id}/body")
+def get_issue_body(issue_id: int, project: Optional[str] = None):
+    """Return an issue's spec (body) for the History failure drawer editor (#2505)."""
+    try:
+        iss = github_client.get_issue(issue_id, repo_name=project or None)
+    except subprocess.CalledProcessError as e:
+        raise _gh_error(e)
+    return {"number": issue_id, "title": iss.get("title", ""), "body": iss.get("body") or ""}
+
+
+@router.put("/api/issues/{issue_id}/body")
+def put_issue_body(issue_id: int, payload: IssueBodyUpdate):
+    """Replace an issue's spec (body) — used by "Edit spec & retry" (#2505)."""
+    try:
+        github_client.update_issue_body(issue_id, payload.body, repo_name=payload.project or None)
+    except subprocess.CalledProcessError as e:
+        raise _gh_error(e)
     return {"ok": True}

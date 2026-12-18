@@ -222,10 +222,10 @@ def test_ac9_stab_deploy_not_removed():
         "stab-deploy button must exist in project.html; "
         "it must remain reachable at 390px via the Manage▾ dropdown"
     )
-    # stab-deploy must be inside stab-group-manage
-    manage_idx = src.find('id="stab-group-manage"')
+    # stab-deploy must be inside stab-group-more
+    manage_idx = src.find('id="stab-group-more"')
     deploy_idx = src.find('id="stab-deploy"')
     assert manage_idx >= 0 and deploy_idx > manage_idx, (
-        "stab-deploy must appear after stab-group-manage in the DOM "
+        "stab-deploy must appear after stab-group-more in the DOM "
         "(inside the Manage dropdown)"
     )

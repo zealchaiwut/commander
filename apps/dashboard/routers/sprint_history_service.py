@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import sys as _sys
 from pathlib import Path
 
@@ -439,6 +440,7 @@ def _build_post_sprint(state: dict) -> dict | None:
             "blockers": int(findings.get("blockers") or 0),
             "suggestions": int(findings.get("suggestions") or 0),
             "nits": int(findings.get("nits") or 0),
+            "design_gaps": int(findings.get("design_gaps") or 0),
             "follow_up_tickets": follow_ups,
         }
 
@@ -1022,6 +1024,104 @@ def _finalize_issues(
                 pass
 
 
+def _issue_is_done(i: dict) -> bool:
+    return (
+        (i.get("state") or "").lower() == "merged"
+        or (i.get("agent_status") or "").lower() in ("completed", "done", "uat")
+    )
+
+
+def _ticket_key(v) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+_DISPLAY_PASSTHROUGH = {
+    "running": "running",
+    "deleted": "deleted",
+    "ready_to_merge": "ready_to_merge",
+    "waiting_uat": "needs_signoff",
+    "uat": "needs_signoff",
+    "needs_signoff": "needs_signoff",
+    "completed": "completed",
+    "finished": "completed",
+    "needs_rework": "failed",
+    "failed": "failed",
+    "cancelled": "failed",
+    "partial_finished": "partial",
+}
+
+
+def _apply_display_state(
+    window: list[dict],
+    all_records: list[dict],
+    ran_by_label: dict[str, set[int]],
+) -> None:
+    """Derive ONE honest display_state per sprint (in-place, issue #2836).
+
+    One of running | needs_signoff | ready_to_merge | failed | partial |
+    completed | deleted. The UI reads only this field. Failed tickets that were
+    re-run in a later sibling (child) sprint are *moved*: they are removed from
+    the parent's failed_tickets and counted in ``counts.moved``. Not-yet-run
+    states (draft/planned/queued) are reported as ``running`` (in flight).
+    """
+    by_label = {r.get("label"): r for r in all_records}
+    for rec in window:
+        label = rec.get("label") or ""
+        base, sub = _label_base(label), _label_sub_index(label)
+        later = sorted(
+            (l for l in ran_by_label if l != label and _label_base(l) == base
+             and _label_sub_index(l) > sub),
+            key=_label_sub_index,
+        )
+
+        def _resolved(tid) -> bool:
+            k = _ticket_key(tid)
+            ran = [l for l in later if k in ran_by_label.get(l, set())]
+            if not ran:
+                return False
+            last = by_label.get(ran[-1]) or {}
+            return all(
+                _ticket_key(f.get("ticket_id")) != k
+                for f in last.get("failed_tickets") or []
+            )
+
+        failed_all = list(rec.get("failed_tickets") or [])
+        unresolved = [f for f in failed_all if not _resolved(f.get("ticket_id"))]
+        resolved_n = len(failed_all) - len(unresolved)
+        rec["failed_tickets"] = unresolved
+
+        ran_here = set(ran_by_label.get(label, set()))
+        ran_here |= {_ticket_key(f.get("ticket_id")) for f in failed_all}
+        ran_later_all: set[int] = set()
+        for l in later:
+            ran_later_all |= ran_by_label.get(l, set())
+        moved = len({k for k in ran_here if k is not None and k in ran_later_all})
+
+        issues = rec.get("issues") or []
+        done = sum(1 for i in issues if _issue_is_done(i))
+        rec["counts"] = {"done": done, "total": len(issues), "moved": moved}
+
+        st = (rec.get("lifecycle_state") or "").lower()
+        mapped = _DISPLAY_PASSTHROUGH.get(st, "running")
+        note = None
+        if st in ("running", "deleted"):
+            disp = mapped
+        elif unresolved:
+            disp = "failed" if st in ("needs_rework", "failed", "cancelled") or done == 0 else "partial"
+        elif mapped == "partial":
+            disp = "partial"
+        elif resolved_n:
+            disp = "completed"
+            note = f"{resolved_n} failed ticket{'s' if resolved_n != 1 else ''} resolved in a child sprint"
+        else:
+            disp = mapped
+        rec["display_state"] = disp
+        rec["display_note"] = note
+
+
 def _finalize_records(records: list[dict], sprints_dirs: Path | list[Path],
                       title_map: dict | None = None) -> None:
     """Back-compat full finalize: lineage rollup + per-record issue enrichment on
@@ -1235,10 +1335,28 @@ def _links_from_events(project: str, label: str) -> dict:
     return out
 
 
+_SUMMARY_CACHE_TTL_S = 60.0
+_summary_cache: dict[str, tuple[float, dict[str, dict]]] = {}
+
+
 def _github_summary_by_label(project: str) -> dict[str, dict]:
-    """Map sprint label → {number, url} from cached GitHub sprint-summary issues."""
+    """Map sprint label → {number, url} from GitHub sprint-summary issues.
+
+    Memoised per project for ``_SUMMARY_CACHE_TTL_S`` — including failures —
+    so a History load never pays a ``gh`` round-trip (~0.5 s) on every request.
+    """
     if not project:
         return {}
+    hit = _summary_cache.get(project)
+    now = time.monotonic()
+    if hit and now - hit[0] < _SUMMARY_CACHE_TTL_S:
+        return hit[1]
+    result = _github_summary_by_label_uncached(project)
+    _summary_cache[project] = (now, result)
+    return result
+
+
+def _github_summary_by_label_uncached(project: str) -> dict[str, dict]:
     try:
         import github_client  # noqa: PLC0415
         issues = github_client.list_summary_issues(repo_name=project)
@@ -1373,20 +1491,46 @@ def _resolve_sprint_project(
 
 # ── public API ────────────────────────────────────────────────────────────────
 
-def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
-                       project: str | None = None, active_only: bool = False) -> dict:
-    """Return paginated, enriched sprint-history rows. No GitHub calls (AC5).
+def _label_nums(label: str) -> tuple[int, ...]:
+    m = re.search(r"(\d+(?:\.\d+)*)\s*$", label or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else (-1,)
 
-    ``project`` (owner/repo) scopes the ledger to one project — without it the
-    board showed every project's sprints plus project-less junk rows.
 
-    ``active_only`` returns the action inbox: ready_to_merge / needs_rework /
-    failed / partial_finished lineage groups (plus optional recent completed
-    tail when keep_completed > 0). Running, draft, and planned are excluded.
+def _label_group_key(rec: dict) -> int:
+    return _label_nums(rec.get("label") or "")[0]
+
+
+def _label_rest_key(rec: dict) -> tuple[int, ...]:
+    return _label_nums(rec.get("label") or "")[1:]
+
+
+def _apply_live_running(records: list[dict], project: str | None) -> None:
+    """Mark records with a live run as ``running`` via the shared resolver."""
+    try:
+        from services.sprint_manager.sprint_state import (  # noqa: PLC0415
+            resolve_sprint_state, running_sprints)
+        live = running_sprints(project)
+    except Exception:
+        return
+    if not live:
+        return
+    for rec in records:
+        proj = (rec.get("project") or project or "").strip()
+        if not proj or not rec.get("label"):
+            continue
+        res = resolve_sprint_state(rec["label"], proj, open_issues=[], live=live,
+                                   lifecycle=rec.get("lifecycle_state"))
+        if res["running"]:
+            rec["lifecycle_state"] = "running"
+
+
+def _collect_records(sprints_dir, project, active_only, include_deleted):
+    """Shared feed assembly: sorted records (newest group first) + context.
+
+    Used by both the paged history feed and the counts endpoint so the two can
+    never disagree about which sprints exist or how they are ordered.
     """
     search_dirs = _as_sprints_dirs(sprints_dir, project)
-    offset = max(0, int(offset))
-    limit = max(0, int(limit))
     db = _db()
 
     records: list[dict] = []
@@ -1450,12 +1594,67 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
     # sprint-97.4).
     ran_by_label = _build_ran_by_label(records)
 
+    # A live dispatch/overnight/queue run is running, whatever a stale DB row
+    # says — same resolver as board/status/sidebar (#2852).
+    _apply_live_running(records, project)
+
     if active_only:
         records = _filter_active_records(records)
 
-    records.sort(key=lambda r: r.get("_sort_key") or "", reverse=True)
+    if not include_deleted:
+        records = [r for r in records
+                   if (r.get("lifecycle_state") or "").lower() != "deleted"]
+
+    # Numeric order, newest group first; a child (1024.1) follows its parent
+    # (1024) with children ascending. Timestamps are unreliable (file-only
+    # sprints have none and sank below the page, hiding the newest sprints).
+    records.sort(key=_label_rest_key)
+    records.sort(key=_label_group_key, reverse=True)
+    return records, ran_by_label, search_dirs, db
+
+
+def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | None = None,
+                       project: str | None = None, active_only: bool = False,
+                       include_deleted: bool = False, cursor: str | None = None) -> dict:
+    """Return paginated, enriched sprint-history rows. No GitHub calls (AC5).
+
+    ``project`` (owner/repo) scopes the ledger to one project — without it the
+    board showed every project's sprints plus project-less junk rows.
+
+    ``active_only`` returns the action inbox: ready_to_merge / needs_rework /
+    failed / partial_finished lineage groups (plus optional recent completed
+    tail when keep_completed > 0). Running, draft, and planned are excluded.
+    """
+    offset = max(0, int(offset))
+    limit = max(0, int(limit))
+    records, ran_by_label, search_dirs, db = _collect_records(
+        sprints_dir, project, active_only, include_deleted)
     total = len(records)
-    window = records[offset:offset + limit] if limit else records[offset:]
+    next_cursor = None
+    if cursor is not None or (offset == 0 and limit):
+        # Cursor paging: whole lineage groups (parent + rerun children share a
+        # group number) so a family never straddles a page boundary. The cursor
+        # is the group number of the last group returned; the next page holds
+        # strictly lower group numbers, so pages never overlap or skip.
+        try:
+            bound = int(cursor) if cursor is not None else None
+        except (TypeError, ValueError):
+            bound = None
+        pool = [r for r in records if bound is None or _label_group_key(r) < bound]
+        window, last_key = [], None
+        for r in pool:
+            k = _label_group_key(r)
+            if limit and len(window) >= limit and k != last_key:
+                break
+            window.append(r)
+            last_key = k
+        if len(window) < len(pool):
+            next_cursor = str(last_key)
+        offset = total - len(pool)
+    else:
+        window = records[offset:offset + limit] if limit else records[offset:]
+        if limit and offset + limit < total:
+            next_cursor = str(_label_group_key(window[-1])) if window else None
 
     # Titles for synthesized (agent_runs) issue rows come from the local issues
     # mirror — one query, no GitHub call — so completed sprints still show text.
@@ -1470,6 +1669,7 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
             pass
 
     _finalize_issues(window, search_dirs, title_map=title_map, ran_by_label=ran_by_label)
+    _apply_display_state(window, records, ran_by_label)
 
     # Inline run-stats into every history row — single in-process pass, no
     # HTTP self-calls (issue #1639 AC1–AC4). Calls the run_stats compute unit
@@ -1488,7 +1688,37 @@ def get_sprint_history(offset: int = 0, limit: int = 20, sprints_dir: Path | Non
         r.pop("_source", None)
         r.pop("ended_at", None)
 
-    return {"sprints": window, "offset": offset, "limit": limit, "total": total}
+    return {"sprints": window, "offset": offset, "limit": limit, "total": total,
+            "next_cursor": next_cursor}
+
+
+def get_history_counts(project: str | None = None, sprints_dir: Path | None = None,
+                       include_deleted: bool = False) -> dict:
+    """Counts for the History tab badge, All chip and per-filter chips.
+
+    Derived from the same record set and ``display_state`` rule as the paged
+    feed, so the counts always equal the sum over all pages. No run-stats and no
+    GitHub calls; skips the per-row run-stats pass that dominates page cost.
+    """
+    records, ran_by_label, search_dirs, _db_mod = _collect_records(
+        sprints_dir, project, False, include_deleted)
+    _finalize_issues(records, search_dirs, ran_by_label=ran_by_label)
+    _apply_display_state(records, records, ran_by_label)
+    by_state: dict[str, int] = {}
+    for r in records:
+        ds = r.get("display_state") or "running"
+        by_state[ds] = by_state.get(ds, 0) + 1
+    return {
+        "all": len(records),
+        "failed": by_state.get("failed", 0),
+        "partial": by_state.get("partial", 0),
+        "ready": by_state.get("ready_to_merge", 0),
+        "uat": by_state.get("needs_signoff", 0),
+        "signoff": by_state.get("needs_signoff", 0),
+        "done": by_state.get("completed", 0),
+        "running": by_state.get("running", 0),
+        "by_state": by_state,
+    }
 
 
 def record_deleted_sprint(

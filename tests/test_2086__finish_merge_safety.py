@@ -41,8 +41,6 @@ def _make_mock_srv(merge_errors: list[str] | None = None):
     srv._FINISH_SPRINT_STATUS_LABELS = {"sit", "in-progress", "backlog"}
     srv._is_sprint_running.return_value = False
     srv._sprint_label_base.side_effect = lambda lbl: lbl.split(".")[0] if "." in lbl else lbl
-    srv._is_child_sprint_label.side_effect = lambda lbl: "." in lbl
-    srv.children_of.return_value = []
     srv._project_root_path.return_value = Path("/fake/project")
     srv._merge_sprint_branches_for_label.return_value = (merge_errors or [], None)
     srv.github_client.close_issue = MagicMock()
@@ -156,16 +154,13 @@ def _make_bulk_preview_mock_srv(*, branch_exists: bool, has_merged_pr: bool):
     srv = MagicMock()
     srv._SPRINT_LABEL_RE = re.compile(r"^sprint-\d+(\.\d+)?$")
     srv._sprint_label_base.side_effect = lambda lbl: lbl.split(".")[0] if "." in lbl else lbl
-    srv._is_child_sprint_label.side_effect = lambda lbl: "." in lbl
     srv._project_root_path.return_value = Path("/fake/project")
     # all_labels includes both base + child; sprint_issues empty for simplicity
-    srv._bulk_complete_collect_issues.return_value = (["sprint-42", "sprint-42.1"], [])
-    srv._bulk_complete_unsettled_children.return_value = []
+    srv._bulk_complete_collect_issues.return_value = (["sprint-42"], [])
     # merge_steps is empty because _branch_has_unmerged_commits returned False for absent branch
     srv._bulk_complete_merge_steps.return_value = []
     srv._sprint_label_sub_index.side_effect = lambda lbl: int(lbl.split(".")[-1]) if "." in lbl else 0
     srv._sprint_branch_name.side_effect = lambda lbl: f"sprint/{lbl}"
-    srv._sprint_merge_parent_label.return_value = "sprint-42"
     srv._bulk_complete_ticket_rows.return_value = []
     srv.db.get_sprint.return_value = {"state": "needs_rework"}
     srv.db.canonical_lifecycle.return_value = "needs_rework"
@@ -189,10 +184,10 @@ def test_ac3_absent_no_pr_reports_merged_false():
     assert r.status_code == 200, f"Got {r.status_code}: {r.text}"
     body = r.json()
     members = body.get("members", [])
-    child = next((m for m in members if m["label"] == "sprint-42.1"), None)
-    assert child is not None, f"sprint-42.1 not found in members: {members}"
-    assert child["merged"] is False, (
-        f"Expected merged=False for absent branch with no merged PR, got: {child}"
+    member = next((m for m in members if m["label"] == "sprint-42"), None)
+    assert member is not None, f"sprint-42 not found in members: {members}"
+    assert member["merged"] is False, (
+        f"Expected merged=False for absent branch with no merged PR, got: {member}"
     )
 
 
@@ -209,10 +204,10 @@ def test_ac3_absent_with_merged_pr_reports_merged_true():
     assert r.status_code == 200, f"Got {r.status_code}: {r.text}"
     body = r.json()
     members = body.get("members", [])
-    child = next((m for m in members if m["label"] == "sprint-42.1"), None)
-    assert child is not None, f"sprint-42.1 not found in members: {members}"
-    assert child["merged"] is True, (
-        f"Expected merged=True for absent branch with merged PR, got: {child}"
+    member = next((m for m in members if m["label"] == "sprint-42"), None)
+    assert member is not None, f"sprint-42 not found in members: {members}"
+    assert member["merged"] is True, (
+        f"Expected merged=True for absent branch with merged PR, got: {member}"
     )
 
 
@@ -229,10 +224,10 @@ def test_ac3_present_branch_still_reports_correctly():
     assert r.status_code == 200, f"Got {r.status_code}: {r.text}"
     body = r.json()
     members = body.get("members", [])
-    child = next((m for m in members if m["label"] == "sprint-42.1"), None)
-    assert child is not None, f"sprint-42.1 not found in members: {members}"
-    assert child["merged"] is True, (
-        f"Expected merged=True when branch exists with no pending commits, got: {child}"
+    member = next((m for m in members if m["label"] == "sprint-42"), None)
+    assert member is not None, f"sprint-42 not found in members: {members}"
+    assert member["merged"] is True, (
+        f"Expected merged=True when branch exists with no pending commits, got: {member}"
     )
 
 

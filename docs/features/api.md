@@ -69,7 +69,7 @@ in `apps/dashboard/project_resolver.resolve_project_path`, never per-endpoint.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/health` | Health check; includes `auth` (`ok`/`open`/`misconfigured`, #2953) and `backup.offbox` (#2948); cached 15s (#2916) |
+| `GET` | `/api/health` | Health check; includes `auth` (`ok`/`open`/`misconfigured`, #2953) and `backup.offbox` (#2948) |
 | `GET` | `/api/baseline/status` | Active test-baseline file, date and counts for `?project=owner/repo` (#2952) |
 | `GET` | `/api/status` | Domain-grouped local-only status snapshot, zero GitHub calls; served from the 5s background snapshot (`snapshot_cache.py`, #2923) |
 | `GET` | `/api/status/sprints` | Just the sprints slice of `/api/status` |
@@ -77,7 +77,7 @@ in `apps/dashboard/project_resolver.resolve_project_path`, never per-endpoint.
 | `GET` | `/api/status/queue` | Just the queue slice of `/api/status` |
 | `GET` | `/api/environment` | Current environment (`prd`/`uat`) and version |
 | `GET` | `/api/version` | App version string |
-| `GET` | `/api/doctor` | Host doctor checks, pass/fail results; cached 10 min, `?fresh=1` re-probes (#2916) |
+| `GET` | `/api/doctor` | Run install-time host doctor checks, return pass/fail results |
 | `GET` | `/api/backup/status` | Backup subsystem status |
 | `GET` | `/api/gh-auth-status` | GitHub CLI auth status |
 | `POST` | `/api/gh-auth/login/start` | Start an interactive `gh auth login` flow |

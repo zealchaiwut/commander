@@ -129,14 +129,14 @@ def test_ac2_failed_run_body_has_reason_branch_pr_error_and_reviewer(gh, tmp_pat
     run.outcomes = [dr.StepOutcome(issue=1, step="coder", ok=False, detail="tests exploded")]
     run.sprint_branch = "sprint/sprint-77"
     run.sprint_pr_error = "no commits ahead"
-    run.reviewer_findings = {"high": 2}
+    run.reviewer_findings = {"blockers": 2}
     ds.update_summary_issue(run, tmp_path)
     body = gh.issues[run.summary_issue_number]["body"]
     assert "tests exploded" in body
     assert "failed" in body
     assert "sprint/sprint-77" in body
     assert "sprint_pr_error: no commits ahead" in body
-    assert "high=2" in body
+    assert "2 blockers" in body  # #2959 findings format
 
 
 def test_ac2_pr_number_shown(gh, tmp_path):

@@ -22,6 +22,16 @@ for _p in (str(REPO_ROOT), str(REPO_ROOT / "apps" / "dashboard"), str(REPO_ROOT 
 from services.sprint_manager import dispatch_runner as dr  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reviewer_soft_fail(monkeypatch):
+    """#2959: a reviewer without a 'Reviewer complete:' line fails the step.
+
+    These fakes predate that contract and are not about reviewer findings, so
+    run them with the documented soft-fail switch.
+    """
+    monkeypatch.setenv("COMMANDER_REVIEW_SOFT_FAIL", "1")
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     db_path = tmp_path / "t2695.db"

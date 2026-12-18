@@ -230,6 +230,26 @@ def _assert_db_not_in_repo() -> None:
     yield
 
 
+# ── Test DB schema ───────────────────────────────────────────────────────────
+
+@pytest.fixture(scope="session", autouse=True)
+def _init_test_db_schema() -> None:
+    """Create the dashboard schema in the test DB once per session.
+
+    TestClient without ``with`` skips the server lifespan, so ``db.init_db()``
+    never runs there. In the full suite some earlier test happened to create the
+    tables; in a per-ticket subset run (finish_feature.py) on a fresh DB nothing
+    did, so /api/agents, the brief API, etc. failed with "no such table" and the
+    per-ticket gate refused unrelated tickets (sprint-1049, #2958).
+    """
+    try:
+        import db  # noqa: PLC0415
+
+        db.init_db()
+    except Exception as exc:  # never block the run; tests that need it will say why
+        sys.stderr.write(f"conftest: test DB init skipped: {exc}\n")
+
+
 # ── Sprint JSON write guard (issue #2166) ─────────────────────────────────────
 
 # Matches sprint-NNN.json and sprint-NNN-plan.json (but not other files).

@@ -76,6 +76,23 @@ def _inject_pwa_head(html: str) -> str:
     return re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + _PWA_HEAD, html, count=1, flags=re.I)
 
 
+_DRY_RUN_BADGE = (
+    '<div id="dry-run-badge" role="status" style="position:fixed;top:0;right:0;z-index:2147483647;'
+    'background:#b45309;color:#fff;font:700 12px/1 system-ui,sans-serif;letter-spacing:.08em;'
+    'padding:6px 10px;border-bottom-left-radius:6px">DRY-RUN</div>'
+)
+
+
+def _inject_dry_run_badge(html: str) -> str:
+    """Show a visible DRY-RUN badge when COMMANDER_TICKET_SINK=dry-run (#2961)."""
+    import ticket_sink  # noqa: PLC0415
+    if not ticket_sink.is_dry_run() or "dry-run-badge" in html:
+        return html
+    if re.search(r"</body>", html, flags=re.I):
+        return re.sub(r"</body>", lambda m: _DRY_RUN_BADGE + m.group(0), html, count=1, flags=re.I)
+    return html + _DRY_RUN_BADGE
+
+
 def _serve_html(path: Path) -> HTMLResponse:
     """Read an HTML file, inject cache-busting version stamps, and serve with no-cache headers."""
     try:
@@ -86,6 +103,7 @@ def _serve_html(path: Path) -> HTMLResponse:
     content = _inject_pwa_head(content)
     from routers.auth import inject_auth_script  # noqa: PLC0415
     content = inject_auth_script(content)
+    content = _inject_dry_run_badge(content)
     return HTMLResponse(content=content, headers=_HTML_NO_CACHE_HEADERS)
 
 

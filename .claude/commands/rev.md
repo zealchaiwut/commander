@@ -24,14 +24,14 @@ Parse `$ARGUMENTS` as:
 
        gh issue list --repo <REPO> --label <SPRINT_LABEL> --search "Executive Summary in:title" --state all --json number --jq '.[0].number'
 
-   If empty/null, tell the user "Could not find sprint summary issue for <SPRINT_LABEL>. Pass it as third arg." and stop.
+   If empty/null, tell the user "Could not find sprint summary issue for <SPRINT_LABEL>. Pass it as third arg." and stop. (Interactive only — the dispatch-spawned reviewer is given the number and never asks.)
 
 4. Determine SHA range:
 
        git fetch origin
        SPRINT_BRANCH=sprint/<SPRINT_LABEL>
-       BASE_SHA=$(git merge-base origin/develop $SPRINT_BRANCH)
-       HEAD_SHA=$(git rev-parse $SPRINT_BRANCH)
+       BASE_SHA=$(git merge-base origin/develop origin/$SPRINT_BRANCH)
+       HEAD_SHA=origin/$SPRINT_BRANCH
 
 5. If `BASE_SHA == HEAD_SHA`, no commits to review — tell the user "Sprint <LABEL> has no merged work to review" and stop.
 

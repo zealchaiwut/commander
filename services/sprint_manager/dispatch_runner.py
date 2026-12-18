@@ -138,6 +138,9 @@ class DispatchRun:
     summary_issue_number: Optional[int] = None
     summary_issue_url: Optional[str] = None
     summary_issue_error: Optional[str] = None
+    # Reviewer wrap-up outputs (#2959): follow-up ticket numbers and a soft-fail warning.
+    reviewer_follow_ups: list[int] = field(default_factory=list)
+    reviewer_warning: Optional[str] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -180,6 +183,8 @@ class DispatchRun:
             "summary_issue_number": self.summary_issue_number,
             "summary_issue_url": self.summary_issue_url,
             "summary_issue_error": self.summary_issue_error,
+            "reviewer_follow_ups": list(self.reviewer_follow_ups),
+            "reviewer_warning": self.reviewer_warning,
         }
 
     def remaining(self) -> list[int]:
@@ -433,6 +438,9 @@ def dispatch_live_fields(run: dict) -> dict:
         "summary_issue_number": run.get("summary_issue_number"),
         "summary_issue_url": run.get("summary_issue_url"),
         "summary_issue_error": run.get("summary_issue_error"),
+        "reviewer_findings": run.get("reviewer_findings"),
+        "reviewer_follow_ups": run.get("reviewer_follow_ups") or [],
+        "reviewer_warning": run.get("reviewer_warning"),
     }
 
 
@@ -952,6 +960,61 @@ def parse_reviewer_line(text: str) -> Optional[dict]:
         "blockers": int(b), "suggestions": int(sg), "nits": int(n),
         "follow_ups": int(f), "design_gaps": int(g or 0),
     }
+
+
+_FOLLOW_UPS_RE = re.compile(r"Follow-up tickets?:\s*([^\n]*)", re.IGNORECASE)
+
+
+def parse_follow_up_tickets(text: str) -> list[int]:
+    """Issue numbers from the reviewer's optional ``Follow-up tickets: #1, #2`` line (#2959)."""
+    m = None
+    for m in _FOLLOW_UPS_RE.finditer(text or ""):
+        pass
+    if m is None:
+        return []
+    return [int(n) for n in re.findall(r"#(\d+)", m.group(1))]
+
+
+NO_FINDINGS_DETAIL = "reviewer produced no findings line"
+
+
+def _review_soft_fail() -> bool:
+    """``COMMANDER_REVIEW_SOFT_FAIL=1`` downgrades a missing findings line to a warning.
+
+    Default (unset): a missing ``Reviewer complete:`` line FAILS the step and
+    blocks the sprint PR.
+    """
+    return _env_flag_truthy("COMMANDER_REVIEW_SOFT_FAIL")
+
+
+def reviewer_refs(run: "DispatchRun", cwd: Optional[Path] = None) -> dict:
+    """Inputs the reviewer agent requires (#2959 AC1).
+
+    ``BASE_REF`` is ``git merge-base origin/develop origin/<sprint branch>``;
+    ``HEAD_REF`` is ``origin/<sprint branch>``. Both are remote refs so the
+    reviewer never reads a shared working tree. ``BASE_REF`` is empty when git
+    cannot resolve it (the reviewer then reports the reason).
+    """
+    refs = {
+        "REPO": run.repo or "",
+        "SPRINT_LABEL": run.sprint_label,
+        "SPRINT_SUMMARY_ISSUE": str(run.summary_issue_number or ""),
+        "SPRINT_BRANCH": run.sprint_branch or "",
+        "BASE_REF": "",
+        "HEAD_REF": f"origin/{run.sprint_branch}" if run.sprint_branch else "",
+    }
+    if run.sprint_branch:
+        try:
+            subprocess.run(["git", "fetch", "-q", "origin"], cwd=cwd,
+                           capture_output=True, text=True, timeout=120)
+            res = subprocess.run(
+                ["git", "merge-base", "origin/develop", refs["HEAD_REF"]],
+                cwd=cwd, capture_output=True, text=True, timeout=30)
+            if res.returncode == 0:
+                refs["BASE_REF"] = res.stdout.strip()
+        except Exception:  # noqa: BLE001
+            pass
+    return refs
 
 
 def reviewer_env(repo: Optional[str]) -> dict:
@@ -1674,19 +1737,28 @@ def _wrapup_skipped(step: str) -> bool:
     return False
 
 
-def build_wrapup_prompt(step: str, run: DispatchRun) -> str:
+def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None) -> str:
     """Prompt for a once-per-sprint wrap-up agent (reviewer / documentor)."""
     branch = run.sprint_branch or "(no sprint branch)"
     tickets = ", ".join(f"#{n}" for n in run.tickets) or "(none)"
     if step == "reviewer":
+        refs = refs if refs is not None else reviewer_refs(run)
+        inputs = "".join(
+            f"{k}={refs.get(k) or '(unavailable)'}\n"
+            for k in ("REPO", "SPRINT_LABEL", "SPRINT_SUMMARY_ISSUE",
+                      "SPRINT_BRANCH", "BASE_REF", "HEAD_REF"))
         return (
             f"You are the sprint reviewer for {run.repo} / {run.sprint_label}.\n"
             f"Sprint branch: {branch}\n"
             f"Tickets in this dispatch (order preserved): {tickets}\n\n"
-            "Run the equivalent of `/rev` against the sprint branch: review the "
-            "merged ticket diffs vs their specs, post a structured review comment "
-            "on the sprint summary (or open follow-up tickets for non-blockers), "
-            "then exit. Do not open the sprint→develop PR — dispatch owns that.\n"
+            f"Inputs (also in your environment):\n{inputs}\n"
+            "Run the `reviewer` agent workflow against `BASE_REF..HEAD_REF` using "
+            "remote refs only (never the working tree): review the merged ticket "
+            "diffs vs their specs, post one structured review comment on "
+            "SPRINT_SUMMARY_ISSUE, open follow-up tickets for non-blockers, then "
+            "exit. Never ask for input — if an input is missing, still review and "
+            "print the `Reviewer complete:` line with the reason. "
+            "Do not open the sprint→develop PR — dispatch owns that.\n"
             "UAT_BASE_URL, UAT_DEPLOYED_SHA and AGENT_BROWSER are set in your "
             "environment for the visual gap review (Step 2.5); when AGENT_BROWSER "
             "is 0 or UAT is behind the sprint, record SKIP with the reason.\n"
@@ -2420,7 +2492,8 @@ def _execute_run_inner(
             step_cwd = config.worktree_for(step) if config else cwd
             spawn_kwargs = {}
             if step == "reviewer":
-                spawn_kwargs["extra_env"] = reviewer_env(run.repo)
+                refs = reviewer_refs(run, step_cwd)
+                spawn_kwargs["extra_env"] = {**reviewer_env(run.repo), **refs}
             _CURRENT.last_usage = None
             _CURRENT.stop_reason = None
             _spawn_started = _now()
@@ -2429,7 +2502,8 @@ def _execute_run_inner(
                 step, 0, run.repo,
                 cwd=step_cwd,
                 baseline_note=baseline_note,
-                prompt=build_wrapup_prompt(step, run),
+                prompt=build_wrapup_prompt(
+                    step, run, spawn_kwargs.get("extra_env") if step == "reviewer" else None),
                 model=_wrapup_model(step, config),
                 **spawn_kwargs,
             )
@@ -2439,6 +2513,15 @@ def _execute_run_inner(
             _emit(run, "step_finished", step=step, ok=ok)
             if ok and step == "reviewer":
                 run.reviewer_findings = parse_reviewer_line(detail)
+                run.reviewer_follow_ups = parse_follow_up_tickets(detail)
+                if run.reviewer_findings is None:
+                    if _review_soft_fail():
+                        run.reviewer_warning = NO_FINDINGS_DETAIL
+                        run.outcomes[-1].detail = f"warning: {NO_FINDINGS_DETAIL}"
+                    else:
+                        ok = False
+                        run.outcomes[-1].ok = False
+                        run.outcomes[-1].detail = NO_FINDINGS_DETAIL
 
             if not ok and stop_requested(run.run_id, repo_root):
                 return _stopped(run, repo_root, None, step)
@@ -2648,4 +2731,7 @@ def _run_summary(kind: str, rid: str, data: dict, root: Path) -> dict:
         "summary_issue_number": data.get("summary_issue_number"),
         "summary_issue_url": data.get("summary_issue_url"),
         "summary_issue_error": data.get("summary_issue_error"),
+        "reviewer_findings": data.get("reviewer_findings"),
+        "reviewer_follow_ups": data.get("reviewer_follow_ups") or [],
+        "reviewer_warning": data.get("reviewer_warning"),
     }

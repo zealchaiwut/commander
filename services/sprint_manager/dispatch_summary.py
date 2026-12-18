@@ -74,7 +74,14 @@ def build_dispatch_section(run, *, final: bool) -> str:
         out.append(f"- Sprint PR: none (sprint_pr_error: {run.sprint_pr_error or 'not opened'})")
     rf = run.reviewer_findings
     if rf:
-        out.append("- Reviewer: " + ", ".join(f"{k}={v}" for k, v in rf.items()))
+        out.append(
+            f"- Reviewer: {rf.get('blockers', 0)} blockers, {rf.get('suggestions', 0)} "
+            f"suggestions, {rf.get('nits', 0)} nits, {rf.get('follow_ups', 0)} follow-ups")
+    fu = getattr(run, "reviewer_follow_ups", None) or []
+    if fu:
+        out.append("- Reviewer follow-up tickets: " + ", ".join(f"#{n}" for n in fu))
+    if getattr(run, "reviewer_warning", None):
+        out.append(f"- Reviewer warning: {run.reviewer_warning}")
     if run.error:
         out.append(f"- Run error: {run.error}")
     return "\n".join(out)

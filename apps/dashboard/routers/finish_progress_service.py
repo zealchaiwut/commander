@@ -16,6 +16,7 @@ A snapshot has the ProgressActivity shape (AC1, AC2, AC3, AC4):
 from __future__ import annotations
 
 import asyncio
+import logging
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -273,6 +274,23 @@ async def run_finish_sprint(
         except Exception:
             pass
 
+        # AC3 (#2958): update the sprint's existing summary issue with the final
+        # shipped state. Never creates a second one; failure is surfaced, not swallowed.
+        summary_error: str | None = None
+        try:
+            from services.sprint_manager.dispatch_summary import update_summary_for_finish  # noqa: PLC0415
+            _note = (
+                f"Sprint finished: {closed} issue(s) closed, sprint branch merged"
+                + (f" (PR #{merge_pr_number})" if merge_pr_number else "") + "."
+            )
+            _sres = await asyncio.to_thread(update_summary_for_finish, repo, base_label, _note)
+            summary_error = _sres.get("summary_error")
+        except Exception as exc:
+            summary_error = f"{type(exc).__name__}: {exc}"
+        if summary_error:
+            _log(f"Summary update failed: {summary_error}")
+            logging.getLogger(__name__).warning("summary update failed for %s: %s", label, summary_error)
+
         _log("Done.")
         parts: list[str] = [f"{closed} issue{'s' if closed != 1 else ''} closed", "sprint merged"]
         result = ", ".join(parts)
@@ -290,6 +308,7 @@ async def run_finish_sprint(
             "log_tail": list(log_tail),
             "closed": closed,
             "errors": errors,
+            "summary_error": summary_error,
         }
         await _emit(key, done_snap)
 

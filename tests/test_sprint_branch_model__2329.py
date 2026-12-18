@@ -73,6 +73,16 @@ from services.sprint_manager.dispatch_runner import (  # noqa: E402
 dispatch_runner = sys.modules[execute_run.__module__]
 
 
+@pytest.fixture(autouse=True)
+def _reviewer_soft_fail(monkeypatch):
+    """#2959: a reviewer without a 'Reviewer complete:' line fails the step.
+
+    These fakes predate that contract and are not about reviewer findings, so
+    run them with the documented soft-fail switch.
+    """
+    monkeypatch.setenv("COMMANDER_REVIEW_SOFT_FAIL", "1")
+
+
 def _load(name: str, relpath: str):
     spec = importlib.util.spec_from_file_location(name, REPO_ROOT / relpath)
     mod = importlib.util.module_from_spec(spec)
@@ -348,7 +358,13 @@ def test_sprint_pr_opened_after_all_tickets_succeed(tmp_path, monkeypatch):
 
     gh_calls = []
 
-    def fake_run(cmd, capture_output=None, text=None, cwd=None, timeout=None):
+    def fake_run(cmd, capture_output=None, text=None, cwd=None, timeout=None, **kw):
+        if cmd[:1] == ["git"]:  # #2959 reviewer_refs: git fetch / merge-base
+            class _G:
+                returncode = 0
+                stdout = "abc123\n"
+                stderr = ""
+            return _G()
         gh_calls.append(cmd)
         if cmd[:3] == ["gh", "pr", "list"]:  # existing-PR lookup: none open
             class _L:
@@ -375,7 +391,7 @@ def test_sprint_pr_opened_after_all_tickets_succeed(tmp_path, monkeypatch):
     assert run.status == "done"
     assert run.sprint_pr_number == 555
     assert [c[:3] for c in gh_calls].count(["gh", "pr", "create"]) == 1
-    pr_cmd = gh_calls[0]
+    pr_cmd = next(c for c in gh_calls if c[:3] == ["gh", "pr", "create"])
     assert "--head" in pr_cmd and "sprint/sprint-1029" in pr_cmd
     assert "--base" in pr_cmd and "develop" in pr_cmd
 

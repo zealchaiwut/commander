@@ -42,7 +42,8 @@ DELETED_MODULES = [
     "concurrent_scheduler.py",
     "serialization.py",
     "timekeeping.py",
-    "state.py",
+    # state.py restored by #2958: summary.py and routers/sprint_finish.py import
+    # SprintState/IssueState, and its absence silently broke sprint summaries.
     "config.py",
 ]
 

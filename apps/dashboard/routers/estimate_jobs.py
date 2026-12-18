@@ -158,6 +158,14 @@ def _server():
 def run_issue_estimate(job_id: str, issue_id: int, repo: str) -> None:
     """Background task: run the estimator for one issue, update job state."""
     import subprocess  # noqa: PLC0415
+    import ticket_sink  # noqa: PLC0415
+
+    if ticket_sink.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        _job = _estimate_jobs.get(job_id)
+        if _job is not None:
+            _job["status"] = "skipped"
+            _persist_job(_job)
+        return
 
     job = _estimate_jobs.get(job_id)
     if job is None:

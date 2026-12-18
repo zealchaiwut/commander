@@ -36,6 +36,7 @@ from .hermes_models import TicketDraftResponse, TicketCreateResponse
 from starlette.responses import StreamingResponse
 
 from .board_cache import invalidate_board  # noqa: E402
+import ticket_sink as _ticket_sink  # noqa: E402
 
 router = APIRouter(tags=["bulk_tickets"])
 
@@ -405,6 +406,8 @@ async def create_ticket_from_draft(
         raise HTTPException(502, detail=f"gh CLI failed: {str(e)[:300]}")
 
     valid_files = [f for f in files if f.filename]
+    if _ticket_sink.is_dry_run():
+        valid_files = []  # no attachments-branch git pushes in dry-run (#2961)
     if valid_files:
         repo_name = srv.github_client.get_repo_for_operation(project or None)
 
@@ -489,7 +492,7 @@ async def create_ticket_from_draft(
         est_repo = None
     if est_repo:
         invalidate_board(est_repo)
-        if srv._ESTIMATE_ISSUE_SCRIPT.exists():
+        if srv._ESTIMATE_ISSUE_SCRIPT.exists() and not _ticket_sink.is_dry_run():
             background_tasks.add_task(srv._run_estimator_for_issue, number, est_repo)
 
     return {"number": number, "url": url}
@@ -976,7 +979,9 @@ async def bulk_post_selected(job_id: str, body: BulkPostSelectedBody):
                 except Exception:
                     resolved_repo = None
                 if resolved_repo:
-                    if pre_estimate:
+                    if _ticket_sink.is_dry_run():
+                        pass  # estimator skipped in dry-run (#2961)
+                    elif pre_estimate:
                         est_task = asyncio.create_task(
                             srv._materialise_bulk_estimate(job_id, idx, created_issue_number, resolved_repo, pre_estimate)
                         )

@@ -336,6 +336,11 @@ def estimate_issue_on_demand(
     The force param is accepted for API compatibility; the endpoint always runs fresh.
     """
     if async_:
+        import ticket_sink as _ts  # noqa: PLC0415
+        if _ts.is_dry_run():
+            if response is not None:
+                response.status_code = 202
+            return {"job_id": "dry-run", "skipped": "dry-run"}
         job_id = _ej.create_estimate_job(issue_id, repo)
         if background_tasks is not None:
             background_tasks.add_task(_ej.run_issue_estimate, job_id, issue_id, repo)
@@ -345,6 +350,9 @@ def estimate_issue_on_demand(
 
     import json  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
+    import ticket_sink  # noqa: PLC0415
+    if ticket_sink.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return {"ok": True, "skipped": "dry-run"}
     srv = _server()
     srv._slog.event("route.entry", project="dashboard", request_id=request.state.request_id,
                     route="/api/issues/{issue_id}/estimate", method="POST", issue_id=issue_id)

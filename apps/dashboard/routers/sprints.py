@@ -675,6 +675,31 @@ class CompleteAfterDispatchBody(BaseModel):
     dry_run: bool = False
 
 
+def _finish_summary_error(finish_result) -> str | None:
+    """``summary_error`` from a finish result (dict or JSONResponse), if any."""
+    import json as _json
+    if isinstance(finish_result, dict):
+        return finish_result.get("summary_error")
+    try:
+        return _json.loads(finish_result.body).get("summary_error")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _update_summary_after_merge(repo: str, sprint_label: str, pr_url: str) -> str | None:
+    """AC3 (#2958): record the merged state on the existing summary issue.
+
+    Returns an error string (logged and surfaced as ``summary_error``), or None.
+    """
+    import logging as _logging
+    from services.sprint_manager.dispatch_summary import update_summary_for_finish
+    res = update_summary_for_finish(repo, sprint_label, f"Sprint PR merged into develop: {pr_url}")
+    err = res.get("summary_error")
+    if err:
+        _logging.getLogger(__name__).warning("summary update failed for %s: %s", sprint_label, err)
+    return err
+
+
 @router.post("/api/sprints/{sprint_label}/complete-after-dispatch")
 async def complete_after_dispatch_endpoint(
     sprint_label: str,
@@ -778,9 +803,14 @@ async def complete_after_dispatch_endpoint(
             "uat_tickets": lookup.get("uat_tickets") or [],
             "finish_result": finish_result,
             "errors": [],
+            # finish already updated the summary issue; just surface its result.
+            "summary_error": _finish_summary_error(finish_result),
         }
 
     ok, detail = _merge_pr(pr_url, body.project)
+    summary_error = None
+    if ok:
+        summary_error = _update_summary_after_merge(body.project, sprint_label, pr_url)
     return {
         "preview": False,
         "ok": ok,
@@ -790,6 +820,7 @@ async def complete_after_dispatch_endpoint(
         "uat_tickets": lookup.get("uat_tickets") or [],
         "detail": detail,
         "errors": [] if ok else [detail],
+        "summary_error": summary_error,
     }
 
 

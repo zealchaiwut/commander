@@ -127,7 +127,9 @@ def _generate_finish_summary(
             repo_name=repo,
         )
         return state.summary_issue_url
-    except Exception:
+    except Exception as exc:
+        import logging  # noqa: PLC0415
+        logging.getLogger(__name__).warning("finish summary generation failed for %s: %s", sprint_label, exc)
         return None
 
 
@@ -514,12 +516,29 @@ async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSpri
 
     # 4. Generate sprint summary artifact
     summary_issue_url: Optional[str] = None
+    summary_error: Optional[str] = None
     try:
         summary_issue_url = _generate_finish_summary(
             srv, project_root, base_label, repo, sprint_issues
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        summary_error = f"{type(exc).__name__}: {exc}"
+    if summary_error is None:
+        # AC3 (#2958): final shipped state goes on the existing summary issue.
+        try:
+            from services.sprint_manager.dispatch_summary import update_summary_for_finish  # noqa: PLC0415
+            _res = update_summary_for_finish(
+                repo, base_label,
+                f"Sprint finished: {closed} issue(s) closed, {moved} moved"
+                + (f" (PR #{merge_pr_number})" if merge_pr_number else "") + ".",
+            )
+            summary_error = _res.get("summary_error")
+            summary_issue_url = summary_issue_url or _res.get("summary_issue_url")
+        except Exception as exc:
+            summary_error = f"{type(exc).__name__}: {exc}"
+    if summary_error:
+        import logging  # noqa: PLC0415
+        logging.getLogger(__name__).warning("summary update failed for %s: %s", base_label, summary_error)
 
     # Invalidate caches so board refreshes
     srv.github_client.invalidate("open_issues_body:")
@@ -553,6 +572,7 @@ async def finish_sprint(owner: str, repo_name: str, label: str, body: FinishSpri
         "errors": errors,
         "next_sprint_label": f"sprint-{srv._next_sprint_number(base_label)}",
         "base_label": base_label,
+        "summary_error": summary_error,
     }
     status_code = 207 if errors else 200
     return JSONResponse(content=result, status_code=status_code)

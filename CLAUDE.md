@@ -179,7 +179,7 @@ Three MCP servers are installed at user scope — prefer them over shell fallbac
 ## Standard Docs Structure
 
 Every Commander project (including Commander itself) shares the same docs
-layout so the documentor and agents always know where things live:
+layout so lookout and agents always know where things live:
 
 ```
 README.md            hub linking to everything below
@@ -188,7 +188,7 @@ docs/
   quickstart.md      install + first run
   tutorial.md        full walkthrough
   workflow.md        Bulk Create -> Run Sprint -> Finish/Rerun
-  architecture.md    system map (documentor-owned AUTO region)
+  architecture.md    system map (AUTO region, no longer auto-updated)
   todo.md            sprint history (documentor-owned AUTO region) + hand TODO
   milestones/        active milestone tracking (one .md per initiative)
   features/          one .md per subsystem
@@ -196,8 +196,9 @@ docs/
 ```
 
 `architecture.md` and `todo.md` (formerly `milestones.md`) each contain an
-`<!-- AUTO:... -->` region owned by the documentor — do not hand-edit inside
-the markers. `docs/milestones/` holds hand-maintained milestone tracking files
+`<!-- AUTO:... -->` region formerly owned by the documentor. Documentation is now owned by
+lookout, not by a Commander agent (#2960); these regions are no longer
+auto-updated and are left as they are — do not hand-edit inside the markers. `docs/milestones/` holds hand-maintained milestone tracking files
 (e.g. `sprint-lifecycle-redesign.md`, whose design contract is
 `docs/architecture/sprint-lifecycle.md`).
 

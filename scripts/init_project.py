@@ -402,7 +402,7 @@ def step4_clones(
     Nested layout: ~/dev/<project>/coder/ , tester/ , agents/
 
     The ``agents`` clone is the dedicated home for non-coding sprint agents
-    (documentor, reviewer, follow-up BA/estimator) so they never check out
+    (reviewer, follow-up BA/estimator) so they never check out
     feature branches in the coder/tester worktrees (mid-sprint) or the serving
     uat clone.
 

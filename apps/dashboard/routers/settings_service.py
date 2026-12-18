@@ -72,7 +72,7 @@ _SYNC_STATUS_FILE = (
 
 _AGENT_MODEL_KEYS = (
     "default_model", "coder_model", "tester_model",
-    "estimator_model", "documentor_model",
+    "estimator_model",
 )
 _VALID_CODER_BACKENDS = frozenset({"cline", "claude-code"})
 

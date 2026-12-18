@@ -17,7 +17,6 @@ metadata. This is the brain of the Commander orchestration layer.
 - `sprint_repo.py` — Neon/Postgres mirror for sprint metadata (optional, may be disabled)
 - `settings_repo.py` / `settings_schema.py` — per-project settings storage
 - `dag_builder.py` — dependency graph builder for ticket ordering
-- `document_issue.py` — invokes the Documentor agent after a ticket ships
 
 ## Conventions
 

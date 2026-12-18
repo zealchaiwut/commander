@@ -1305,7 +1305,6 @@ export function _histLegendHtml() {
     <span class="hist-legend-label">Agents</span>
     <span class="hist-legend-item"><span class="hist-swatch hist-swatch--coder"></span> coder</span>
     <span class="hist-legend-item"><span class="hist-swatch hist-swatch--tester"></span> tester</span>
-    <span class="hist-legend-item"><span class="hist-swatch hist-swatch--documenter"></span> documenter</span>
     <span class="hist-legend-item"><span class="hist-swatch hist-swatch--reviewer"></span> reviewer</span>
     <span class="hist-legend-item"><span class="hist-swatch hist-swatch--fix"></span> fix round</span>
   </div>`;

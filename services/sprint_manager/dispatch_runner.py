@@ -43,12 +43,11 @@ RUNTIME_DIRNAME = "runtime"
 STEPS = ("coder", "tester")
 # Once-per-sprint wrap-up after every ticket's tester step succeeds, before the
 # sprint→develop PR opens (issue #2343). Not part of the per-ticket loop.
-WRAPUP_STEPS = ("reviewer", "documentor")
+WRAPUP_STEPS = ("reviewer",)
 
 DEFAULT_MODEL = os.environ.get("COMMANDER_DISPATCH_MODEL", "claude-sonnet-5-5")
 DEFAULT_AGENT_TIMEOUT = int(os.environ.get("COMMANDER_DISPATCH_AGENT_TIMEOUT", "3600"))
 DEFAULT_REVIEWER_MODEL = "claude-haiku-4-5"
-DEFAULT_DOCUMENTOR_MODEL = "claude-sonnet-5-5"
 
 # Appended to every agent prompt. With the gate pipeline deleted, the
 # instructions given to an agent are most of the quality bar that remains, so
@@ -772,7 +771,6 @@ class ProjectDispatchConfig:
     tester_worktree: Path
     coder_model: Optional[str] = None
     reviewer_model: Optional[str] = None
-    documentor_model: Optional[str] = None
     # Interpreter for the project's own test suite (sprint.yaml ``tests.python``).
     # The sprint-PR gate must not run a target project's tests with commander's
     # venv — the project's dependencies are not installed there.
@@ -785,9 +783,9 @@ class ProjectDispatchConfig:
         return template.replace("{issue_url}", issue_url)
 
     def worktree_for(self, step: str) -> Path:
-        # Wrap-up steps (reviewer/documentor) run against the coder worktree —
+        # The reviewer wrap-up step runs against the coder worktree —
         # that is where the sprint branch tip lives for the sprint→develop PR.
-        if step in ("reviewer", "documentor"):
+        if step == "reviewer":
             return self.coder_worktree
         return self.coder_worktree if step == "coder" else self.tester_worktree
 
@@ -796,8 +794,6 @@ class ProjectDispatchConfig:
             return self.coder_model
         if step == "reviewer":
             return self.reviewer_model
-        if step == "documentor":
-            return self.documentor_model
         return None
 
 
@@ -852,7 +848,6 @@ def load_project_config(project_root: Path) -> ProjectDispatchConfig:
         tester_worktree=Path(worktrees["tester"]),
         coder_model=agent_config.get("coder_model"),
         reviewer_model=agent_config.get("reviewer_model"),
-        documentor_model=agent_config.get("documentor_model"),
         test_python=((data.get("tests") or {}).get("python") or None),
         pipeline=bool((data.get("dispatch") or {}).get("pipeline")),
     )
@@ -1087,7 +1082,6 @@ _FAILURE_MARKERS = (
 # Every spawned step is recorded in agent_runs with real seconds and the input /
 # output tokens the agent reported, keyed by run_id + sprint + project.
 
-_STEP_AGENT = {"documentor": "documenter"}  # run-stats names the agent "documenter"
 
 
 def report_usage(input_tokens: int = 0, output_tokens: int = 0,
@@ -1147,7 +1141,7 @@ def _record_step_telemetry(run: "DispatchRun", step: str, issue: int,
         secs = max(1, int(math.ceil(secs)))
         in_tok = int(usage.get("input_tokens") or 0)
         out_tok = int(usage.get("output_tokens") or 0)
-        agent = _STEP_AGENT.get(step, step)
+        agent = step
         rid = _db.record_agent_start(
             issue, run.sprint_label, agent,
             started_at=started_iso, project=run.repo,
@@ -1789,13 +1783,11 @@ def _wrapup_skipped(step: str) -> bool:
     """Escape hatches from issue #2343 AC5."""
     if step == "reviewer":
         return _env_flag_truthy("COMMANDER_SKIP_REVIEW")
-    if step == "documentor":
-        return _env_flag_truthy("COMMANDER_SKIP_DOCS")
     return False
 
 
 def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None) -> str:
-    """Prompt for a once-per-sprint wrap-up agent (reviewer / documentor)."""
+    """Prompt for a once-per-sprint wrap-up agent (reviewer)."""
     branch = run.sprint_branch or "(no sprint branch)"
     tickets = ", ".join(f"#{n}" for n in run.tickets) or "(none)"
     if step == "reviewer":
@@ -1820,16 +1812,6 @@ def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None
             "environment for the visual gap review (Step 2.5); when AGENT_BROWSER "
             "is 0 or UAT is behind the sprint, record SKIP with the reason.\n"
         )
-    if step == "documentor":
-        return (
-            f"You are the sprint documentor for {run.repo} / {run.sprint_label}.\n"
-            f"Sprint branch: {branch}\n"
-            f"Tickets in this dispatch (order preserved): {tickets}\n\n"
-            "Run the documenter agent against the sprint branch: update README / "
-            "CHANGELOG / architecture docs for what shipped, commit on the sprint "
-            "branch so the docs ride in the same sprint→develop PR. Do not open "
-            "that PR — dispatch owns that.\n"
-        )
     raise ValueError(f"unknown wrap-up step: {step!r}")
 
 
@@ -1840,8 +1822,6 @@ def _wrapup_model(step: str, config: Optional[ProjectDispatchConfig]) -> str:
             return configured
     if step == "reviewer":
         return DEFAULT_REVIEWER_MODEL
-    if step == "documentor":
-        return DEFAULT_DOCUMENTOR_MODEL
     return DEFAULT_MODEL
 
 
@@ -2373,7 +2353,7 @@ def _execute_run_inner(
     ends the run.
 
     When a sprint branch is active (``run.sprint_branch`` is set), runs the
-    once-per-sprint reviewer then documentor steps (issue #2343) and opens a PR
+    once-per-sprint reviewer step (issue #2343) and opens a PR
     from ``sprint/sprint-N`` into ``develop`` after they succeed (#2329).
     """
     spawn = spawn or default_spawn
@@ -2538,7 +2518,7 @@ def _execute_run_inner(
             return run
 
     # Once-per-sprint wrap-up before the sprint→develop PR (issue #2343).
-    # Skipped when there is no sprint branch — there is nothing to review/doc
+    # Skipped when there is no sprint branch — there is nothing to review
     # against, and no PR to gate.
     if run.sprint_branch:
         for step in WRAPUP_STEPS:
@@ -2614,7 +2594,7 @@ def _execute_run_inner(
 
     # Sprint-branch model: all tickets merged into sprint/sprint-N.  Open
     # the one PR that brings the sprint into develop (#2329). Only reached
-    # after reviewer + documentor succeed (or are skipped) — #2343.
+    # after the reviewer succeeds (or are skipped) — #2343.
     if run.sprint_branch:
         step_cwd = config.worktree_for("coder") if config else cwd
         bad = _unmerged_ticket_commits(run, step_cwd)

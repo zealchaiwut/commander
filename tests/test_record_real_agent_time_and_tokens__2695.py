@@ -142,12 +142,11 @@ def test_hook_token_rows_carry_run_id(env, monkeypatch, tmp_path):
     assert all(r["run_id"] == "run2695" for r in rows)
 
 
-def test_reviewer_and_documentor_report_nonzero_seconds(env, monkeypatch, tmp_path):
+def test_reviewer_reports_nonzero_seconds(env, monkeypatch, tmp_path):
     c = _client()
     _dispatch(env, monkeypatch, c, tmp_path, wrapup=True)
     j = c.get("/api/sprints/sprint-77/run-stats", params={"project": "owner/a"}).json()
     assert j["agent_seconds"]["reviewer"] > 0
-    assert j["agent_seconds"]["documenter"] > 0
     assert j["agent_seconds"]["tester"] > 0
 
 

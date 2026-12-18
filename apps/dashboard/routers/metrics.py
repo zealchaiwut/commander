@@ -268,7 +268,8 @@ def get_sprint_metrics(request: Request):
                     "coder": coder_count,
                     "tester": tester_count,
                     "reviewer": reviewer_count,
-                    "documenter": documenter_count,
+                    # Legacy runs only; new runs have no documenter step.
+                    **({"documenter": documenter_count} if documenter_count else {}),
                 },
                 "total_token_estimate": token_estimate,
             })

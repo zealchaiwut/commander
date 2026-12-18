@@ -151,6 +151,8 @@ intentionally **not fixed yet** — think about A + B before touching them.
 
 <!-- Anything above this line is hand-maintained. -->
 
+> Note: the AUTO region below is no longer auto-updated (documentor removed in #2960; documentation is owned by lookout).
+
 <!-- AUTO:milestones START -->
 <!-- The documentor manages everything between these markers. Do not edit by hand. -->
 

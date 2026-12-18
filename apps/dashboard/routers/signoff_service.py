@@ -87,6 +87,28 @@ def approve_sprint(project: str, sprint_label: str) -> dict:
     }
 
 
+def _split_unmerged(project_root, project: str, sprint_label: str, issues: list) -> tuple[list, list]:
+    """Split UAT issues into (mergeable, unmerged) by checking git (#2963 AC4).
+
+    Unmerged = no merge on origin/sprint/<label> nor origin/develop. When git
+    cannot answer (no clone / fetch failure) the ticket is kept, not blocked.
+    """
+    from services.sprint_manager.ticket_verify import issue_merged_on_any  # noqa: PLC0415
+
+    branches = [f"sprint/{sprint_label}", "develop"]
+    ok, bad = [], []
+    for iss in issues:
+        title = iss.get("title", "") or ""
+        if title.startswith("Sprint ") and title.endswith("Executive Summary"):
+            ok.append(iss)
+            continue
+        if issue_merged_on_any(iss["number"], branches, project_root) is False:
+            bad.append(iss)
+        else:
+            ok.append(iss)
+    return ok, bad
+
+
 def uat_signoff_preview(project: str, sprint_label: str) -> dict:
     """Return what would be closed by a per-sprint UAT sign-off (dry run).
 
@@ -97,10 +119,14 @@ def uat_signoff_preview(project: str, sprint_label: str) -> dict:
     project_root = srv._project_root_path(project)  # noqa: F841 (validates project exists)
     import github_client as _gc  # noqa: PLC0415
     issues = _gc.list_open_uat_issues_by_sprint_label(sprint_label, repo_name=project)
+    issues, unmerged = _split_unmerged(project_root, project, sprint_label, issues)
     return {
         "sprint_label": sprint_label,
         "count": len(issues),
         "issues": [{"number": i["number"], "title": i["title"], "url": i["url"]} for i in issues],
+        "skipped_unmerged": [
+            {"number": i["number"], "title": i["title"], "url": i["url"]} for i in unmerged
+        ],
         "child_labels_included": True,
     }
 
@@ -116,6 +142,7 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
     project_root = srv._project_root_path(project)  # noqa: F841 (validates project exists)
     import github_client as _gc  # noqa: PLC0415
     issues = _gc.list_open_uat_issues_by_sprint_label(sprint_label, repo_name=project)
+    issues, unmerged = _split_unmerged(project_root, project, sprint_label, issues)
     approved = []
     errors = []
     for iss in issues:
@@ -133,6 +160,7 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
             "sprint_label": sprint_label,
             "approved": approved,
             "errors": errors,
+            "skipped_unmerged": [i["number"] for i in unmerged],
         },
         action_id=str(uuid.uuid4()),
     )
@@ -142,6 +170,9 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
         "approved": approved,
         "errors": errors,
         "count": len(approved),
+        "skipped_unmerged": [
+            {"number": i["number"], "title": i["title"], "url": i["url"]} for i in unmerged
+        ],
         "child_labels_included": True,
     }
 

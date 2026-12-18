@@ -51,6 +51,8 @@ def client():
     """Shared TestClient against the real server.app (no mocking)."""
     from fastapi.testclient import TestClient
     import server  # noqa: PLC0415
+    # Another test can leave a stubbed /api/health body in the module cache.
+    server._health_cache = None
     return TestClient(server.app)
 
 

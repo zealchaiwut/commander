@@ -112,7 +112,13 @@ def test_ac2_hook_endpoint_accepts_post():
         "input_tokens":  300,
         "output_tokens": 100,
     }
-    resp = httpx.post(f"{BASE_URL}/api/token-usage", json=payload, timeout=5)
+    # In-process (#1746): the old live POST hit the PRD dashboard on :8000 and
+    # timed out whenever it was busy, failing the sprint-PR gate.
+    sys.path.insert(0, str(Path(REPO_ROOT) / "apps" / "dashboard"))
+    from fastapi.testclient import TestClient
+    import server as srv
+
+    resp = TestClient(srv.app).post("/api/token-usage", json=payload)
     assert resp.status_code == 200, f"Unexpected status: {resp.status_code} {resp.text}"
     assert resp.json().get("ok") is True
 

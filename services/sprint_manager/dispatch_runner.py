@@ -1367,6 +1367,57 @@ def _spawn_agent(
     return judge_agent_result(proc_returncode, proc_stdout, proc_stderr)
 
 
+def _default_merge_check(run: "DispatchRun", issue: int, cwd) -> Optional[bool]:
+    from services.sprint_manager.ticket_verify import issue_merged_on_branch
+
+    return issue_merged_on_branch(issue, run.sprint_branch, cwd)
+
+
+def _demote_unmerged(run: "DispatchRun", issue: int) -> None:
+    """Move a ticket off UAT back to SIT and say why (#2963)."""
+    from services.sprint_manager.ticket_verify import UNMERGED_DETAIL
+
+    try:
+        from services.sprint_manager.state_machine import TicketState, transition
+
+        transition(issue, TicketState.SIT, actor="dispatch_runner", repo=run.repo)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("could not move #%s to SIT: %s", issue, exc)
+    try:
+        import github_client
+
+        github_client.add_comment(
+            issue,
+            f"⚠️ {UNMERGED_DETAIL} `{run.sprint_branch}`. The merge was refused or "
+            f"never pushed, so the label was moved back to SIT.",
+            repo_name=run.repo,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("could not comment on #%s: %s", issue, exc)
+
+
+def _check_tester_merge(run: "DispatchRun", issue: int, cwd, merge_check=None) -> tuple[bool, str]:
+    """After a passing tester step, confirm the merge is on the sprint branch."""
+    from services.sprint_manager.ticket_verify import UNMERGED_DETAIL
+
+    if not run.sprint_branch:
+        return True, ""
+    merged = (merge_check or _default_merge_check)(run, issue, cwd)
+    if merged is False:
+        _demote_unmerged(run, issue)
+        return False, UNMERGED_DETAIL
+    return True, ""
+
+
+def _unmerged_ticket_commits(run: "DispatchRun", cwd) -> list[int]:
+    """Failed/skipped tickets whose code is on the sprint branch (#2963 AC3)."""
+    from services.sprint_manager.ticket_verify import failed_ticket_commits
+
+    passed = {o.issue for o in run.outcomes if o.step == "tester" and o.ok}
+    failed = [t for t in run.tickets if t not in passed]
+    return failed_ticket_commits(run.sprint_branch, run.started_at, failed, cwd)
+
+
 def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, str]:
     """Real ticket verification against GitHub (issue #2328).
 
@@ -1405,6 +1456,12 @@ def _default_verify(*, step: str, issue: int, repo, report: str) -> tuple[bool, 
         from services.sprint_manager.state_machine import TicketState, transition
 
         target = TicketState.SIT if step_name == "coder" else TicketState.UAT
+        if target is TicketState.UAT:
+            # Never force UAT for a merge finish_feature refused (#2963 AC2).
+            run = getattr(_CURRENT, "run", None)
+            if run is not None and run.sprint_branch and \
+                    _default_merge_check(run, issue_num, getattr(_CURRENT, "repo_root", None) or ".") is False:
+                raise RuntimeError("merge not on sprint branch; label stays SIT")
         transition(issue_num, target, actor="dispatch_runner", repo=repo_name)
 
     return verify_step(
@@ -2011,7 +2068,7 @@ _PIPELINE_TESTER_NOTE = (
 
 def _run_pipelined(
     run: "DispatchRun", *, repo_root: Path, cwd: Path, baseline_note: str,
-    spawn, config, verify, deps_fn,
+    spawn, config, verify, deps_fn, merge_check=None,
 ) -> Optional["DispatchRun"]:
     """Per-ticket loop with one coder and one tester in flight (#2510).
 
@@ -2074,6 +2131,10 @@ def _run_pipelined(
                 if not advanced:
                     ok = False
                     detail = f"agent completed but ticket did not advance: {why}\n\n{detail}"
+            if ok and verify is not None and step == "tester":
+                ok, why = _check_tester_merge(run, issue, step_cwd, merge_check)
+                if not ok:
+                    detail = f"{why}\n\n{detail}"
         finally:
             with cond:
                 run.inflight[:] = [e for e in run.inflight if e is not entry]
@@ -2226,6 +2287,7 @@ def _execute_run_inner(
     config: Optional[ProjectDispatchConfig] = None,
     verify: Optional[Callable[..., tuple[bool, str]]] = _default_verify,
     deps_fn: Optional[Callable[[int], list[int]]] = None,
+    merge_check: Optional[Callable[..., Optional[bool]]] = None,
 ) -> DispatchRun:
     """Run every ticket through coder then tester, in the order given.
 
@@ -2253,7 +2315,8 @@ def _execute_run_inner(
     if run.pipeline:
         early = _run_pipelined(
             run, repo_root=repo_root, cwd=cwd, baseline_note=baseline_note,
-            spawn=spawn, config=config, verify=verify, deps_fn=deps_fn)
+            spawn=spawn, config=config, verify=verify, deps_fn=deps_fn,
+            merge_check=merge_check)
         if early is not None:
             return early
 
@@ -2336,6 +2399,10 @@ def _execute_run_inner(
                 if not advanced:
                     ok = False
                     detail = f"agent completed but ticket did not advance: {why}\n\n{detail}"
+            if ok and verify is not None and step == "tester":
+                ok, why = _check_tester_merge(run, issue, step_cwd, merge_check)
+                if not ok:
+                    detail = f"{why}\n\n{detail}"
 
             if skip_requested(run.run_id, repo_root) and not stop_requested(run.run_id, repo_root):
                 _clear_flag(skip_flag_path(run.run_id, repo_root))
@@ -2467,6 +2534,16 @@ def _execute_run_inner(
     # after reviewer + documentor succeed (or are skipped) — #2343.
     if run.sprint_branch:
         step_cwd = config.worktree_for("coder") if config else cwd
+        bad = _unmerged_ticket_commits(run, step_cwd)
+        if bad:
+            run.status = "failed"
+            run.failed_step = "sprint_guard"
+            run.error = "unmerged/failed ticket code on sprint branch: " + ", ".join(
+                f"#{n}" for n in bad)
+            run.sprint_pr_error = run.error
+            save_run(run, repo_root)
+            _emit(run, "run_finished", status=run.status)
+            return run
         test_python = resolve_test_python(config)
         pr_kwargs = {"python": test_python} if test_python else {}
         pr_num = _open_sprint_pr(run, cwd=step_cwd, **pr_kwargs)

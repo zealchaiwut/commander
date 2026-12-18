@@ -176,3 +176,77 @@ def verify_step(
             )
 
     return True, ""
+
+
+# ---------------------------------------------------------------------------
+# Merge-on-branch verification (issue #2963)
+#
+# A UAT label is only a claim. sprint-1049 ended with three UAT tickets whose
+# merges finish_feature.py had refused, so none of their code was on the sprint
+# branch. These helpers check git itself.
+# ---------------------------------------------------------------------------
+import subprocess as _subprocess
+
+UNMERGED_DETAIL = "tester reported pass but merge not on sprint branch"
+
+
+def _git(args: list[str], cwd, run=None) -> tuple[int, str]:
+    run = run or _subprocess.run
+    try:
+        out = run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=120)
+    except Exception as exc:  # noqa: BLE001
+        return 1, str(exc)
+    return out.returncode, out.stdout or ""
+
+
+def issue_merged_on_branch(issue: int, branch: str, cwd, run=None) -> Optional[bool]:
+    """True/False whether ``issue``'s code is on ``origin/<branch>``; None if unknown.
+
+    Merged means: a merge commit on the branch names ``#<issue>``, or the
+    feature branch head is an ancestor of the branch. ``None`` (git could not
+    answer, e.g. no fetch access) lets callers fail open rather than demote
+    good tickets on an infrastructure error.
+    """
+    rc, _ = _git(["fetch", "origin", branch], cwd, run)
+    if rc != 0:
+        return None
+    rc, out = _git(["log", f"origin/{branch}", "--merges", "--format=%s%n%b"], cwd, run)
+    if rc != 0:
+        return None
+    if re.search(rf"#{issue}(?!\d)", out):
+        return True
+    rc, refs = _git(["branch", "-r", "--list", f"origin/feature/{issue}-*"], cwd, run)
+    if rc == 0:
+        for ref in refs.split():
+            rc, _ = _git(["merge-base", "--is-ancestor", ref, f"origin/{branch}"], cwd, run)
+            if rc == 0:
+                return True
+    return False
+
+
+def issue_merged_on_any(issue: int, branches: list[str], cwd, run=None) -> Optional[bool]:
+    """Merged on any of ``branches``; None only when no branch said True and one was unknown."""
+    results = [issue_merged_on_branch(issue, b, cwd, run) for b in branches]
+    if any(r is True for r in results):
+        return True
+    if any(r is None for r in results):
+        return None
+    return False
+
+
+def failed_ticket_commits(
+    branch: str, since: str, failed: list[int], cwd, run=None
+) -> list[int]:
+    """Tickets in ``failed`` referenced by commits on ``origin/<branch>`` since ``since``."""
+    if not failed:
+        return []
+    rc, _ = _git(["fetch", "origin", branch], cwd, run)
+    if rc != 0:
+        return []
+    args = ["log", f"origin/{branch}", "--format=%B%x00"]
+    if since:
+        args.insert(2, f"--since={since}")
+    rc, out = _git(args, cwd, run)
+    if rc != 0:
+        return []
+    return sorted(n for n in set(failed) if re.search(rf"#{n}(?!\d)", out))

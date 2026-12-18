@@ -309,7 +309,6 @@ def get_timeline(sprint_label: str, project: str) -> dict:
           }
         ],
         wrap_up_estimate: {
-          documenter: float,                # minutes
           reviewer: float,                  # minutes (only when reviewer_enabled)
           total: float
         },
@@ -378,14 +377,13 @@ def get_timeline(sprint_label: str, project: str) -> dict:
 
         issue_list.append(entry)
 
-    # Wrap-up estimate (sprint level) — ~4 min doc + ~3 min review per issue
+    # Wrap-up estimate (sprint level) — ~3 min review per issue
     n_issues = len(issue_list)
-    doc_min = 4.0 * n_issues
     rev_min = 3.0 * n_issues if reviewer_enabled else 0.0
-    wrap_up: dict = {"documenter": doc_min}
+    wrap_up: dict = {}
     if reviewer_enabled:
         wrap_up["reviewer"] = rev_min
-    wrap_up["total"] = doc_min + rev_min
+    wrap_up["total"] = rev_min
 
     # Projected finish
     remaining_running = running_remaining

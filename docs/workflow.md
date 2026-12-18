@@ -8,7 +8,7 @@ modes](#operating-modes) section maps them; the stages below describe the core
 pipeline in detail.
 
 > This document describes current behavior. When a sprint changes the pipeline,
-> the documentor updates this file.
+> keep this file current by hand (documentation is owned by lookout).
 
 ---
 
@@ -77,8 +77,6 @@ validates it. Driven by `services/sprint_manager/sprint_manager.py`.
     monolith, and merge-preview run after the tester (cheap/deterministic
     first). All must pass to merge. See
     [features/sprint-manager.md](features/sprint-manager.md#quality-gates).
-  - **Documentor** updates `CHANGELOG.md` (and README where relevant) for the
-    ticket. *Agent: Documentor.*
   - **Merge** — `finish_feature.py` merges the feature branch into the sprint
     branch and the issue moves to `UAT`.
 - **Reviewer** runs once after the sprint PR is created. It reviews the full diff,
@@ -135,7 +133,6 @@ carry `needs-rework` from a prior sprint.
 | Run Sprint | Sprint Estimator | Effort scan for the whole sprint |
 | Run Sprint | Coder | Implement on a feature branch |
 | Run Sprint | Tester | Write/run tests, post report |
-| Run Sprint | Documentor | Update changelog and docs |
 | Run Sprint | Reviewer | Review diff, open follow-up tickets |
 | Daily (out-of-band) | Advisor | Suggest what to build next on the morning brief *(new, partial — #881/#1015)* |
 

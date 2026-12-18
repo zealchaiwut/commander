@@ -2,7 +2,7 @@
 """Generate docs/architecture/code-state.md — deterministic code-state snapshot.
 
 Called by the sprint finish pipeline (generate_code_state_snapshot in
-services/sprint_manager/code_state.py) after the documenter step.
+services/sprint_manager/code_state.py) after the sprint wrap-up.
 
 Sections produced:
   1. Module Map     — top-level + key nested dirs with one-line purpose

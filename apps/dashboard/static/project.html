@@ -16656,7 +16656,6 @@ function _smgmtRpTimelineHtml(data, live) {
   }
 
   const CODER_FRAC = 0.6;
-  const DOC_PER_ISSUE = 4;
   const REV_PER_ISSUE = 3;
 
   function parseIsoMs(iso) {
@@ -16691,9 +16690,8 @@ function _smgmtRpTimelineHtml(data, live) {
   function resolveWrapUp() {
     const n = data.issues.length;
     const raw = data.wrap_up_estimate || {};
-    const documenter = raw.documenter > 0 ? raw.documenter : DOC_PER_ISSUE * n;
     const reviewer = raw.reviewer ? (raw.reviewer > 0 ? raw.reviewer : REV_PER_ISSUE * n) : 0;
-    return { documenter: documenter, reviewer: reviewer };
+    return { reviewer: reviewer };
   }
 
   function fmtMin(ms) {
@@ -16795,7 +16793,7 @@ function _smgmtRpTimelineHtml(data, live) {
   }
 
   const wu = resolveWrapUp();
-  const wrapUpMs = (wu.documenter + (wu.reviewer || 0)) * 60000;
+  const wrapUpMs = (wu.reviewer || 0) * 60000;
   const schedule = _smgmtRpTimelineSchedule(
     data.issues, nowMs, liveSnap, issueEstMin,
     function(iss, estMs) { return issueRemMs(iss, estMs); },
@@ -16851,12 +16849,10 @@ function _smgmtRpTimelineHtml(data, live) {
       if (a === 'tester') testerMs += dur;
     }
   }
-  const docEstMs = wu.documenter * 60000;
   const revEstMs = wu.reviewer * 60000;
-  const agentTotalMs  = coderMs + testerMs + docEstMs + revEstMs || 1;
+  const agentTotalMs  = coderMs + testerMs + revEstMs || 1;
   const coderPct      = Math.round(coderMs  / agentTotalMs * 100);
   const testerPct     = Math.round(testerMs / agentTotalMs * 100);
-  const docPct        = Math.round(docEstMs / agentTotalMs * 100);
   const revPct        = wu.reviewer ? Math.round(revEstMs / agentTotalMs * 100) : 0;
 
   let splitSegs = '';
@@ -16865,9 +16861,6 @@ function _smgmtRpTimelineHtml(data, live) {
   }
   if (testerPct > 0) {
     splitSegs += '<div class="rp-tl-split-seg rp-tl-split-seg--tester" style="width:' + testerPct + '%"></div>';
-  }
-  if (docPct > 0) {
-    splitSegs += '<div class="rp-tl-split-seg rp-tl-split-seg--documenter rp-tl-split-seg--pending" style="width:' + docPct + '%"></div>';
   }
   if (revPct > 0) {
     splitSegs += '<div class="rp-tl-split-seg rp-tl-split-seg--reviewer rp-tl-split-seg--pending" style="width:' + revPct + '%"></div>';
@@ -16881,8 +16874,6 @@ function _smgmtRpTimelineHtml(data, live) {
       + escHtml(coderMs > 0 ? fmtMin(coderMs) : 'pending') + '</span>',
     '<span class="rp-tl-split-legend-item"><span class="rp-tl-split-swatch" style="background:var(--amber)"></span>tester '
       + escHtml(testerMs > 0 ? fmtMin(testerMs) : 'pending') + '</span>',
-    '<span class="rp-tl-split-legend-item"><span class="rp-tl-split-swatch" style="background:var(--teal)"></span>documenter'
-      + ' · est ' + escHtml(fmtMin(docEstMs)) + '</span>',
   ];
   if (wu.reviewer) {
     splitLegendItems.push(
@@ -17072,22 +17063,13 @@ function _smgmtRpTimelineHtml(data, live) {
   }
 
   let wrapUpHtml = '';
-  if (wu.documenter) {
-    const docMs   = wu.documenter * 60000;
+  if (wu.reviewer) {
     const wrapStartMs = workEndMs;
-    const docL    = pct(wrapStartMs);
-    const docW = Math.max(pct(wrapStartMs + docMs) - docL, 2);
     let wrapSegsHtml = '';
-    if (docW > 0) {
-      wrapSegsHtml += '<div class="rp-tl-seg rp-tl-seg--documenter rp-tl-seg--ghost" style="'
-        + barStyle(docL, docW) + '"></div>';
-    }
-    let revEndMs = wrapStartMs + docMs;
-    if (wu.reviewer) {
+    {
       const revMs  = wu.reviewer * 60000;
-      const revL   = pct(revEndMs);
-      const revW = Math.max(pct(revEndMs + revMs) - revL, 2);
-      revEndMs += revMs;
+      const revL   = pct(wrapStartMs);
+      const revW = Math.max(pct(wrapStartMs + revMs) - revL, 2);
       if (revW > 0) {
         wrapSegsHtml += '<div class="rp-tl-seg rp-tl-seg--reviewer rp-tl-seg--ghost" style="'
           + barStyle(revL, revW) + '"></div>';
@@ -17100,14 +17082,13 @@ function _smgmtRpTimelineHtml(data, live) {
       + '<div class="rp-tl-track"><div class="rp-tl-track-inner">' + wrapSegsHtml + '</div></div>'
       + '<div class="rp-tl-row-label">'
       + '<div class="rp-tl-metric">' + escHtml(fmtMin(wrapEstMs)) + '</div>'
-      + '<div class="rp-tl-sub">doc + review (sprint)</div>'
+      + '<div class="rp-tl-sub">review (sprint)</div>'
       + '</div></div>';
   }
 
   const footerHtml = '<div class="rp-tl-card-footer">'
     + '<span class="rp-tl-footer-item"><span class="rp-tl-split-swatch" style="background:var(--purple)"></span>coder</span>'
     + '<span class="rp-tl-footer-item"><span class="rp-tl-split-swatch" style="background:var(--amber)"></span>tester</span>'
-    + '<span class="rp-tl-footer-item"><span class="rp-tl-split-swatch" style="background:var(--teal)"></span>documenter (end)</span>'
     + '<span class="rp-tl-footer-item"><span class="rp-tl-split-swatch" style="background:var(--indigo,#6366f1)"></span>reviewer (end, if enabled)</span>'
     + '<span class="rp-tl-footer-item"><span class="rp-tl-split-swatch" style="background:repeating-linear-gradient(45deg,var(--border),var(--border) 2px,transparent 2px,transparent 4px)"></span>planned / upcoming</span>'
     + '<span class="rp-tl-footer-item"><span class="rp-tl-split-swatch" style="background:color-mix(in srgb,#94a3b8 35%,var(--surface-2));border:1px solid var(--border)"></span>estimate envelope</span>'

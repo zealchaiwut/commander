@@ -2496,7 +2496,6 @@ def _effective_agent_models(project_root: Path) -> dict:
     return {
         "coder":         _resolve("coder_model", "claude-sonnet-5-5"),
         "estimator":     _resolve("estimator_model", "claude-sonnet-5-5"),
-        "documentor":    _resolve("documentor_model", "claude-sonnet-5-5"),
         "tester_by_risk": by_risk,
         "default_model": default_model,
     }

@@ -182,7 +182,7 @@ def execute_overnight(
             spawn=spawn,
         )
         if sprint_branch:
-            # Without this the nested dispatch skips reviewer/documentor and
+            # Without this the nested dispatch skips the reviewer and
             # never opens the sprint PR.
             dispatch_kwargs["sprint_branch"] = sprint_branch
         # Only pass verify when the caller supplied one; otherwise let
@@ -238,7 +238,7 @@ def execute_overnight(
         if not remaining and failed_issue is not None:
             remaining = [failed_issue]
         if failed_issue is None:
-            # Wrap-up (reviewer/documentor/PR) failure or runner crash: no
+            # Wrap-up (reviewer/PR) failure or runner crash: no
             # ticket to retry. Surface it instead of reading as success.
             run.status = "exhausted"
             run.phase = "exhausted"

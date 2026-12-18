@@ -151,3 +151,10 @@ unset, and `"offbox": true` when set. **Note:** `backup.py` currently only
 *detects* the setting; it does not push anything. Set `COMMANDER_BACKUP_REPO` only
 together with an external copy job (e.g. rsync/restic of `.commander/db-backups/`)
 until a push implementation is ticketed.
+
+## Documentation ownership
+
+Documentation is owned by lookout, not by a Commander agent. The documentor
+wrap-up step was removed (#2960): a dispatch runs only the reviewer wrap-up before
+the sprint PR, and `COMMANDER_SKIP_DOCS` is ignored. The `<!-- AUTO:... -->`
+regions in `docs/architecture.md` and `docs/todo.md` are no longer auto-updated.

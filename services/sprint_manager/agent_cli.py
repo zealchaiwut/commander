@@ -1,6 +1,6 @@
 """How Commander launches the Claude Code CLI for its agents.
 
-Every agent subprocess (dispatch coder/tester/reviewer/documentor, BA,
+Every agent subprocess (dispatch coder/tester/reviewer, BA,
 estimator, triage, split-XL, sprint review, doctor) goes through these three
 helpers, so the CLI, the model and the auth environment are decided in one
 place.

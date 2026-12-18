@@ -20,7 +20,6 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     "tester_model": {"secret": False, "default": "claude-haiku-4-5"},
     "reviewer_model": {"secret": False, "default": "claude-haiku-4-5"},
     "estimator_model": {"secret": False, "default": "claude-haiku-4-5"},
-    "documentor_model": {"secret": False, "default": "claude-sonnet-5-5"},
     # History tab fold size (issue #807) — number of most-recent sprints shown
     # expanded; older sprints collapse into aggregate folds of this same size.
     "history_fold_size": {"secret": False, "default": 10},

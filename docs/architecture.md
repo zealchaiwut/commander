@@ -1,8 +1,8 @@
 # Architecture
 
 System map for commander: the major components, how they talk to each other,
-and where data lives. The documentor maintains the auto-managed region below;
-discuss changes with it via the documentor command.
+and where data lives. The auto-managed region below is no longer auto-updated: the documentor
+was removed (#2960) and documentation is owned by lookout.
 
 ### Hot-endpoint snapshot and shared poller (sprint 1044)
 

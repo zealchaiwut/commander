@@ -13,8 +13,8 @@ the standard docs layout.
       quickstart.md        install + first run
       tutorial.md          full walkthrough
       workflow.md          Bulk Create -> Run Sprint -> Finish/Rerun
-      architecture.md      system map (documentor-owned region)
-      milestones.md        sprint history (documentor-owned region)
+      architecture.md      system map (AUTO region)
+      milestones.md        sprint history (AUTO region)
       features/            one .md per subsystem
       bulk-create/         saved bulk-create prompts and outputs
       changelog/           dated per-sprint entries
@@ -43,7 +43,7 @@ from pathlib import Path
 # ── skeleton content ─────────────────────────────────────────────────────────
 # {project} is substituted with the project name (the repo directory name).
 # These are project-agnostic skeletons; each project fills in the detail over
-# time, and the documentor maintains the AUTO regions.
+# time, and the AUTO regions are no longer auto-updated.
 
 _QUICKSTART = """\
 # Quick Start
@@ -116,7 +116,7 @@ Commander. Three stages: **Bulk Create**, **Run Sprint**, and **Finish / Rerun
 Sprint**. Each stage names the agents it uses.
 
 > This document describes current behavior. When a sprint changes the pipeline,
-> the documentor updates this file.
+> this file is maintained by hand.
 
 ## Stage 1 — Bulk Create
 
@@ -136,7 +136,7 @@ For each ticket in a `sprint-N` label:
 - **Fix loop** re-dispatches the coder on failure, up to 3 attempts, then tags
   `needs-rework`.
 - **Quality gates** (typecheck, lint, design, pytest, merge-preview) must pass.
-- **Documentor** updates the changelog and docs.
+- **lookout** owns documentation.
 - On pass, the feature branch merges into the sprint branch and the issue → `UAT`.
 - **Reviewer** runs once after the sprint PR, posts findings, and opens
   follow-up tickets.
@@ -156,7 +156,6 @@ For each ticket in a `sprint-N` label:
 | Bulk Create | Estimator | Size each draft |
 | Run Sprint | Coder | Implement on a feature branch |
 | Run Sprint | Tester | Write/run tests, post report |
-| Run Sprint | Documentor | Update changelog and docs |
 | Run Sprint | Reviewer | Review diff, open follow-up tickets |
 """
 
@@ -164,16 +163,14 @@ _ARCHITECTURE = """\
 # Architecture
 
 System map for {project}: the major components, how they talk to each other,
-and where data lives. The documentor maintains the auto-managed region below;
-discuss changes with it via the documentor command.
+and where data lives. The auto-managed region below is no longer auto-updated.
 
 <!-- Anything above this line is hand-maintained. -->
 
 <!-- AUTO:architecture START -->
-<!-- The documentor manages everything between these markers. Do not edit by hand. -->
+<!-- Everything between these markers is no longer auto-updated. Do not edit by hand. -->
 
-_No architecture recorded yet. The documentor populates this after the next
-sprint that touches structure._
+_No architecture recorded yet. Nothing populates this automatically; add content by hand._
 
 <!-- AUTO:architecture END -->
 """
@@ -182,13 +179,13 @@ _MILESTONES = """\
 # Milestones
 
 A running history of what each sprint shipped for {project} — derived from
-sprint summaries, not a forward roadmap. The documentor appends one entry per
+sprint summaries, not a forward roadmap. Entries were once appended per
 finished sprint inside the auto-managed region below.
 
 <!-- Anything above this line is hand-maintained. -->
 
 <!-- AUTO:milestones START -->
-<!-- The documentor manages everything between these markers. Do not edit by hand. -->
+<!-- Everything between these markers is no longer auto-updated. Do not edit by hand. -->
 
 _No milestones recorded yet. The first entry appears after the next sprint finishes._
 
@@ -234,7 +231,7 @@ One file per batch.
 _CHANGELOG = """\
 # Changelog
 
-Per-sprint changelog for {project}. Entries are written by the documentor when a
+Per-sprint changelog for {project}. Entries are written by hand when a
 sprint finishes. Dated per-sprint files live under [docs/changelog/](docs/changelog/).
 """
 
@@ -242,7 +239,7 @@ _FEATURES_README = """\
 # Features
 
 One document per subsystem of {project}. Add a file here when a new subsystem
-lands; the documentor keeps existing files current.
+lands; keep existing files current by hand.
 """
 
 _PRODUCT_MD = """\
@@ -305,7 +302,7 @@ _Body plus optional display/mono families; hierarchy via scale + weight contrast
 
 # ── standard structure definition ────────────────────────────────────────────
 # Standard files: created from template when missing, and NEVER overwritten.
-# Existing project content (narrative docs) and the documentor's AUTO-region
+# Existing project content (narrative docs) and the AUTO-region
 # history (architecture.md, milestones.md) are always preserved. Re-running is
 # therefore always safe.
 _STANDARD_FILES: dict[str, str] = {
@@ -404,7 +401,7 @@ def scaffold(root: Path, project: str, *, check: bool) -> int:
                 created.append(d + "/")
 
     # Standard files — created if missing, NEVER overwritten. Existing project
-    # content and the documentor's AUTO regions are always preserved.
+    # content and the AUTO regions are always preserved.
     for rel, template in _STANDARD_FILES.items():
         p = root / rel
         if not p.exists():

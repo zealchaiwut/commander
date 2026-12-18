@@ -1,6 +1,6 @@
 """Code-state snapshot integration (issue #1862).
 
-generate_code_state_snapshot() is called after the documenter step at sprint
+generate_code_state_snapshot() is called at sprint
 finish.  It runs scripts/generate_code_state.py deterministically, commits the
 resulting docs/architecture/code-state.md to the sprint branch, and pushes.
 

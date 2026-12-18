@@ -191,8 +191,12 @@ dashboard:
 | Tester | `claude-haiku-4-5` | Via Claude Code CLI (subscription-funded) |
 | Reviewer | `claude-haiku-4-5` | Via Claude Code CLI (subscription-funded) |
 | Estimator | `claude-sonnet-4-6` | Via Claude Code CLI (subscription-funded) |
-| Documentor | `claude-sonnet-4-6` | Via Claude Code CLI (subscription-funded) |
 | Sprint preflight | `claude-haiku-4-5-20251001` | Raw API (charged per token) |
+
+Documentation is owned by lookout, not by a Commander agent. The documentor
+wrap-up step and `documentor_model` were removed (#2960); `COMMANDER_SKIP_DOCS`
+is ignored if still set. The only wrap-up step is the reviewer. Old runs that
+contain a `documentor`/`documenter` step still render read-only in history.
 
 Override per-agent in `sprint.yaml` under `agent_config`:
 
@@ -203,7 +207,6 @@ agent_config:
   tester_model: claude-haiku-4-5
   reviewer_model: claude-haiku-4-5
   estimator_model: claude-sonnet-4-6
-  documentor_model: claude-sonnet-4-6
 ```
 
 `default_model` applies to any agent that doesn't have its own key set. Per-agent keys take precedence over `default_model`.

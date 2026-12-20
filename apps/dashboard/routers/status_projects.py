@@ -131,8 +131,11 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
         elif "uat" in names:
             waiting_uat.append(entry)
     stalled = _stalled_runs(repo, project_root)
+    import github_client  # noqa: PLC0415
+    # Only sprints whose branch PR is open, unmerged and ahead of develop (#2969).
     ready = [{"label": s.get("label")}
-             for s in bs._sprints_in_state(db, {"ready_to_merge"}, repo, slug)]
+             for s in bs._sprints_in_state(db, {"ready_to_merge"}, repo, slug)
+             if github_client.sprint_ready_to_merge(s.get("label"), repo)]
     drafts = [{"label": s.get("label"), "state": s.get("state")}
               for s in bs._sprints_in_state(db, {"draft", "planning"}, repo, slug)
               if not bs._sprint_goal(repo, slug, s.get("label")).strip()]

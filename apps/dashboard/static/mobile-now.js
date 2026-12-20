@@ -164,13 +164,14 @@
       if (!act) { err.textContent = "Action no longer available."; err.hidden = false; return; }
       if (!act.url) { window.location.href = act.href; return; } // Finish / Fix: existing page handlers
       btn.disabled = true; err.hidden = true;
-      fetch(act.url, { method: act.method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(act.body || {}) })
+      var tk = window.commanderMobileToken;
+      (tk ? tk.write : fetch)(act.url, { method: act.method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(act.body || {}) })
         .then(function (r) {
           if (!r.ok) return r.text().then(function (t) { throw new Error(t || "HTTP " + r.status); });
           state.attention = { rows: (state.attention.rows || []).filter(function (x) { return x.id !== n.row.id; }) };
           paint(); loadAttention();
         }).catch(function (e) {
-          err.textContent = n.label + " failed: " + (e && e.message ? e.message : e);
+          err.textContent = e && e.tokenError ? e.message : n.label + " failed: " + (e && e.message ? e.message : e);
           err.hidden = false; btn.disabled = false;
         });
     });

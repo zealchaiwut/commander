@@ -5643,9 +5643,398 @@ ${listing}`
     return kind === "header" ? runHeaderSkeletonHtml() : runTicketsSkeletonHtml();
   }
 
-  // apps/dashboard/static/src/run/run-tickets.js
-  var _esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  // apps/dashboard/static/src/sprint-board/failure-drawer.js
+  var _esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS = ["coder", "tester"];
+  function retryTargetLabel(label) {
+    const m = /^(sprint-\d+)(?:\.(\d+))?$/.exec(label || "");
+    if (!m)
+      return "";
+    return `${m[1]}.${m[2] ? Number(m[2]) + 1 : 1}`;
+  }
+  function modeToApi(mode) {
+    return mode === "tester" ? "step" : "ticket";
+  }
+  function buildRetryBody(project, issue, mode, note) {
+    const body = { project, tickets: [Number(issue)], mode: modeToApi(mode) };
+    const n = (note || "").trim();
+    if (n)
+      body.note = n;
+    return body;
+  }
+  function deriveSteps(outcomes, issue) {
+    const mine = (outcomes || []).filter((o) => Number(o.issue) === Number(issue));
+    return STEPS.map((name) => {
+      const o = mine.filter((x) => x.step === name).pop();
+      if (!o)
+        return { name, state: "pending", duration: null };
+      return { name, state: o.ok ? "ok" : "failed", duration: o.duration_s };
+    });
+  }
+  var KNOWN_CATEGORIES = [
+    "coder-no-test-edits",
+    "tests_failed",
+    "design_docs_missing",
+    "baseline_regression",
+    "merge_conflict",
+    "timeout",
+    "lint_failed"
+  ];
+  function parseFailure(reason, log) {
+    const text = `${reason || ""}
+${log || ""}`;
+    const chips = [];
+    const add = (c) => {
+      if (c && !chips.includes(c))
+        chips.push(c);
+    };
+    for (const m of text.matchAll(/\bgate[:= ]+["']?([\w-]+)/gi))
+      add(m[1]);
+    for (const c of KNOWN_CATEGORIES)
+      if (text.includes(c))
+        add(c);
+    const items = [];
+    for (const m of text.matchAll(/(?:FAILED\s+)?((?:[\w./-]+\.py)::[\w:.\[\]-]+)/g)) {
+      if (!items.includes(m[1]))
+        items.push(m[1]);
+    }
+    return { chips, items };
+  }
+  function failedAtStep(steps, chips) {
+    const f = (steps || []).find((s) => s.state === "failed");
+    if (f)
+      return f.name;
+    if ((chips || []).some((c) => /^coder/.test(c)))
+      return "coder";
+    return "tester";
+  }
+  async function _errMsg(r) {
+    let msg = `HTTP ${r.status}`;
+    try {
+      const j = await r.json();
+      if (j && j.detail) {
+        msg = typeof j.detail === "string" ? j.detail : j.detail.error || msg;
+      }
+    } catch (_) {
+    }
+    return msg;
+  }
+  var _dur = (s) => {
+    const n = Number(s);
+    if (s == null || !Number.isFinite(n))
+      return "";
+    return n < 60 ? `${Math.round(n)}s` : `${Math.floor(n / 60)}m ${Math.round(n % 60)}s`;
+  };
+  function drawerHtml(st) {
+    const sel = st.mode || "tester";
+    const { chips, items } = parseFailure(st.reason, st.log);
+    const failedAt = failedAtStep(st.steps, chips);
+    const stepsHtml = st.steps ? `<div><div class="fd-h">STEPS</div>${st.steps.map((s) => {
+      const icon = s.state === "ok" ? "\u2713" : s.state === "failed" ? "\u2715" : "\xB7";
+      const txt = s.state === "pending" ? "skipped" : s.state === "ok" ? "done" : "failed";
+      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc(s.name)}</b><span>${_esc(txt)}${s.duration != null ? " \xB7 " + _esc(_dur(s.duration)) : ""}</span><a class="fd-steplog" href="#" data-fd-log="${_esc(st.issue)}">log</a></div>`;
+    }).join("")}</div>` : '<div class="fd-empty fd-nosteps">No run record was kept for this ticket.</div>';
+    const chipsHtml = chips.length ? `<div class="fd-chips">${chips.map((c) => `<span class="fd-chip">${_esc(c)}</span>`).join("")}</div>` : "";
+    const itemsHtml = items.length ? `<ul class="fd-items mono">${items.map((i) => `<li>${_esc(i)}</li>`).join("")}</ul>` : "";
+    const prose = st.reason ? `<details class="fd-agent-output"><summary>Agent output</summary><div class="fd-reason">${_esc(st.reason)}</div></details>` : "";
+    const reason = chipsHtml || itemsHtml || prose ? `${chipsHtml}${itemsHtml}${prose}` : '<div class="fd-empty">No failure reason recorded.</div>';
+    const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc(st.issue)}">Open full log</a>`;
+    const log = st.log ? `<pre class="fd-log">${_esc(st.log)}</pre>` : '<div class="fd-empty">No log excerpt available.</div>';
+    const target = retryTargetLabel(st.sprint);
+    const dis = st.pending ? " disabled" : "";
+    const err = st.error ? `<div class="fd-error" role="alert">${_esc(st.error)}</div>` : "";
+    const ok = st.done ? `<div class="fd-ok" role="status">${_esc(st.done)}</div>` : "";
+    const editor = st.editing ? `<div class="fd-spec"><textarea class="fd-spec-text" aria-label="Ticket spec" rows="10"${dis}>${_esc(st.spec || "")}</textarea><div class="fd-spec-btns"><button type="button" class="btn pri fd-spec-save"${dis}>Save &amp; retry</button><button type="button" class="btn fd-spec-cancel"${dis}>Cancel</button></div></div>` : "";
+    return `<aside data-ref="history.failure-drawer" class="fd-drawer" aria-label="Failure details for #${_esc(st.issue)}">
+  <div class="fd-head"><span class="mono">#${_esc(st.issue)}</span><span>\xB7 ${_esc(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
+    <h2>${_esc(st.title || "")}</h2></div>
+  <div class="fd-body">
+    ${stepsHtml}
+    <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>
+    <fieldset data-ref="history.retry-mode" class="fd-mode"><legend class="fd-h">RETRY AS</legend>
+      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
+      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
+      <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc(st.note || "")}</textarea>
+    </fieldset>
+    ${editor}${err}${ok}
+  </div>
+  <div data-ref="history.retry-actions" class="fd-actions">
+    <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
+    <div class="fd-row"><button type="button" class="btn fd-edit"${dis}>Edit spec &amp; retry</button><button type="button" class="btn fd-backlog"${dis}>Move to backlog</button></div>
+    <div class="fd-helper">${_esc(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
+  </div>
+</aside>`;
+  }
+  var _st = { open: false };
+  var _doc = null;
+  var _fetch = null;
+  function _root() {
+    let el = _doc.getElementById("fd-root");
+    if (!el) {
+      el = _doc.createElement("div");
+      el.id = "fd-root";
+      _doc.body.appendChild(el);
+    }
+    return el;
+  }
+  function _paint() {
+    const root2 = _root();
+    if (!_st.open) {
+      root2.innerHTML = "";
+      return;
+    }
+    const note = root2.querySelector(".fd-note");
+    if (note)
+      _st.note = note.value;
+    const spec = root2.querySelector(".fd-spec-text");
+    if (spec)
+      _st.spec = spec.value;
+    root2.innerHTML = drawerHtml(_st);
+  }
+  function closeFailureDrawer() {
+    _st.open = false;
+    if (_doc)
+      _paint();
+  }
+  async function _json(url) {
+    const r = await _fetch(url);
+    if (!r.ok)
+      throw new Error(await _errMsg(r));
+    return r.json();
+  }
+  async function openFailureDrawer({ issue, sprint, project, title, reason, showLog }, f, doc) {
+    _fetch = f || _fetch || globalThis.fetch.bind(globalThis);
+    _doc = doc || _doc || globalThis.document;
+    Object.keys(_st).forEach((k) => delete _st[k]);
+    Object.assign(_st, {
+      open: true,
+      issue: Number(issue),
+      sprint,
+      project,
+      title: title || "",
+      reason: reason || "",
+      mode: "tester",
+      note: "",
+      steps: null,
+      log: "",
+      showLog: !!showLog
+    });
+    _paint();
+    const q = `project=${encodeURIComponent(project)}`;
+    const mine = _st.issue;
+    const [runs, log] = await Promise.allSettled([
+      _json(`/api/sprints/${encodeURIComponent(sprint)}/runs?${q}`),
+      _json(`/api/sprints/${encodeURIComponent(sprint)}/issue/${mine}/log?${q}&tail_lines=${showLog ? 500 : 40}`)
+    ]);
+    if (!_st.open || _st.issue !== mine)
+      return;
+    if (log.status === "fulfilled" && log.value && log.value.found !== false) {
+      _st.log = String(log.value.tail || "").trim();
+    }
+    if (runs.status === "fulfilled" && Array.isArray(runs.value)) {
+      for (const r of runs.value) {
+        if (r.kind !== "dispatch" || !r.run_id)
+          continue;
+        try {
+          const d = await _json(`/api/sprints/dispatch/${encodeURIComponent(r.run_id)}`);
+          if ((d.outcomes || []).some((o) => Number(o.issue) === mine)) {
+            _st.steps = deriveSteps(d.outcomes, mine);
+            break;
+          }
+        } catch (_) {
+        }
+      }
+    }
+    if (_st.open && _st.issue === mine)
+      _paint();
+  }
+  async function _post(url, method, payload) {
+    const r = await _fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!r.ok)
+      throw new Error(await _errMsg(r));
+    return r.json().catch(() => ({}));
+  }
+  function _syncForm() {
+    const root2 = _root();
+    const checked = root2.querySelector('input[name="fd-mode"]:checked');
+    if (checked)
+      _st.mode = checked.value;
+    const note = root2.querySelector(".fd-note");
+    if (note)
+      _st.note = note.value;
+  }
+  function _refresh() {
+    try {
+      if (typeof globalThis._histForceRefresh === "function")
+        globalThis._histForceRefresh();
+    } catch (_) {
+    }
+  }
+  async function submitRetry() {
+    if (!_st.open || _st.pending)
+      return;
+    _syncForm();
+    _st.pending = true;
+    _st.error = "";
+    _st.done = "";
+    _paint();
+    try {
+      const res = await _post(
+        `/api/sprints/${encodeURIComponent(_st.sprint)}/retry-child`,
+        "POST",
+        buildRetryBody(_st.project, _st.issue, _st.mode, _st.note)
+      );
+      _st.done = `Queued #${_st.issue} for retry in ${res.child_label || retryTargetLabel(_st.sprint)}.`;
+      _st.editing = false;
+      _st.pending = false;
+      _paint();
+      _refresh();
+      return true;
+    } catch (e) {
+      _st.error = e.message || "Retry failed";
+      _st.pending = false;
+      _paint();
+      return false;
+    }
+  }
+  async function submitMoveToBacklog() {
+    if (!_st.open || _st.pending)
+      return;
+    _st.pending = true;
+    _st.error = "";
+    _paint();
+    try {
+      await _post(
+        `/api/issues/${_st.issue}/sprint-label`,
+        "POST",
+        { sprint_label: "backlog", project: _st.project }
+      );
+      _refresh();
+      closeFailureDrawer();
+    } catch (e) {
+      _st.error = e.message || "Move to backlog failed";
+      _st.pending = false;
+      _paint();
+    }
+  }
+  async function _startEdit() {
+    if (!_st.open || _st.pending)
+      return;
+    _syncForm();
+    _st.pending = true;
+    _st.error = "";
+    _paint();
+    try {
+      const j = await _json(`/api/issues/${_st.issue}/body?project=${encodeURIComponent(_st.project)}`);
+      _st.spec = j.body || "";
+      _st.editing = true;
+    } catch (e) {
+      _st.error = e.message || "Could not load spec";
+    }
+    _st.pending = false;
+    _paint();
+  }
+  async function _saveAndRetry() {
+    if (!_st.open || _st.pending)
+      return;
+    _syncForm();
+    const spec = _root().querySelector(".fd-spec-text");
+    if (spec)
+      _st.spec = spec.value;
+    _st.pending = true;
+    _st.error = "";
+    _paint();
+    try {
+      await _post(`/api/issues/${_st.issue}/body`, "PUT", { body: _st.spec, project: _st.project });
+    } catch (e) {
+      _st.error = e.message || "Could not save spec";
+      _st.pending = false;
+      _paint();
+      return;
+    }
+    _st.pending = false;
+    await submitRetry();
+  }
+  function failureDrawerInit(doc = globalThis.document, f = globalThis.fetch) {
+    if (!doc || doc.__failureDrawerInit)
+      return;
+    doc.__failureDrawerInit = true;
+    _doc = doc;
+    _fetch = f ? f.bind(globalThis) : null;
+    doc.addEventListener("click", (e) => {
+      const t = e.target;
+      if (!t || !t.closest)
+        return;
+      if (t.closest(".fd-close"))
+        return closeFailureDrawer();
+      if (t.closest(".fd-retry"))
+        return void submitRetry();
+      if (t.closest(".fd-backlog"))
+        return void submitMoveToBacklog();
+      if (t.closest(".fd-edit"))
+        return void _startEdit();
+      if (t.closest(".fd-spec-save"))
+        return void _saveAndRetry();
+      if (t.closest(".fd-spec-cancel")) {
+        _st.editing = false;
+        return _paint();
+      }
+      const lg = t.closest("[data-fd-log]");
+      if (lg) {
+        if (e.preventDefault)
+          e.preventDefault();
+        if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
+          return void openFailureDrawer({
+            issue: _st.issue,
+            sprint: _st.sprint,
+            project: _st.project,
+            title: _st.title,
+            reason: _st.reason,
+            showLog: true
+          });
+        }
+        return void openFailureDrawer({
+          issue: lg.dataset.fdLog,
+          sprint: lg.dataset.fdSprint,
+          project: lg.dataset.fdProject,
+          title: lg.dataset.fdTitle,
+          reason: lg.dataset.fdReason,
+          showLog: true
+        });
+      }
+      const row = t.closest("[data-fd-issue]");
+      if (row && !t.closest("a")) {
+        openFailureDrawer({
+          issue: row.dataset.fdIssue,
+          sprint: row.dataset.fdSprint,
+          project: row.dataset.fdProject,
+          title: row.dataset.fdTitle,
+          reason: row.dataset.fdReason
+        });
+      }
+    });
+    doc.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && _st.open)
+        closeFailureDrawer();
+      const row = e.target && e.target.closest && e.target.closest("[data-fd-issue]");
+      if (row && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        row.click();
+      }
+    });
+    doc.addEventListener("change", () => {
+      if (_st.open)
+        _syncForm();
+    });
+  }
+
+  // apps/dashboard/static/src/run/run-tickets.js
+  var _esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var STEPS2 = ["coder", "tester"];
   function fmtDuration(sec) {
     const n = Number(sec);
     if (sec === null || sec === void 0 || !Number.isFinite(n) || n < 0)
@@ -5666,10 +6055,13 @@ ${listing}`
   function _failureReason(run, issue) {
     const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
     const text = String(o && o.detail || run.error || "").trim();
-    if (!text)
-      return "Step failed";
-    const first = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] || text;
-    return first.length > 200 ? `${first.slice(0, 197)}\u2026` : first;
+    return text || "Step failed";
+  }
+  function failureSummary(step, reason) {
+    const { chips, items } = parseFailure(reason, "");
+    const cat = chips[0] === "tests_failed" || !chips.length && items.length ? "test failure" : chips[0] ? chips[0].replace(/[_-]+/g, " ") : "failure";
+    const test = items[0] ? items[0].split("::").pop() : "";
+    return [step, cat, test].filter(Boolean).join(" \xB7 ");
   }
   function deriveRows(run) {
     if (!run)
@@ -5679,7 +6071,7 @@ ${listing}`
     let currentTaken = false;
     return statuses.map((t) => {
       const outs = (run.outcomes || []).filter((o) => o.issue === t.issue);
-      const steps = STEPS.map((name) => {
+      const steps = STEPS2.map((name) => {
         const done = outs.filter((o) => o.step === name).pop();
         if (done)
           return { name, state: done.ok ? "ok" : "failed", duration: done.duration_s };
@@ -5696,8 +6088,14 @@ ${listing}`
         currentStep: null,
         startedAt: null,
         reason: "",
-        failedStep: null
+        failedStep: null,
+        summary: "",
+        retryQueued: ""
       };
+      const failedOuts = outs.filter((o) => !o.ok);
+      if (t.status === "queued" && failedOuts.length) {
+        row.retryQueued = `retry queued (${failedOuts.length}.1)`;
+      }
       if (t.status === "running" && !currentTaken) {
         currentTaken = true;
         row.current = true;
@@ -5713,6 +6111,7 @@ ${listing}`
         const s = steps.find((x) => x.name === row.failedStep);
         if (s)
           s.state = "failed";
+        row.summary = failureSummary(row.failedStep, row.reason);
       }
       return row;
     });
@@ -5728,42 +6127,34 @@ ${listing}`
     let extra = "";
     if (step.state === "running") {
       const t = startedAt ? (nowMs - Date.parse(startedAt)) / 1e3 : NaN;
-      extra = ` <span class="run-tk-timer" data-started="${_esc(startedAt || "")}">${_esc(fmtDuration(Math.max(0, t)))}</span>`;
+      extra = ` <span class="run-tk-timer" data-started="${_esc2(startedAt || "")}">${_esc2(fmtDuration(Math.max(0, t)))}</span>`;
     } else if (step.state === "ok") {
       const d = fmtDuration(step.duration);
       if (d)
-        extra = ` ${_esc(d)}`;
+        extra = ` ${_esc2(d)}`;
     }
     return `<span class="st run-tk-step" data-step="${step.name}" data-state="${step.state}" style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
-  }
-  function timelineHtml(steps) {
-    const segs = (steps || []).filter((s) => Number(s.duration) > 0);
-    if (!segs.length)
-      return "";
-    const total = segs.reduce((a, s) => a + Number(s.duration), 0);
-    const parts = segs.map((s) => `<span class="run-tk-seg" data-step="${_esc(s.name)}" style="width:${(Number(s.duration) / total * 100).toFixed(1)}%;background:${s.state === "failed" ? "var(--red)" : "var(--blue)"}"></span>`).join("");
-    return `<div class="run-tk-timeline" data-ref="run.timeline" style="display:flex;height:4px;border-radius:2px;overflow:hidden;gap:1px;margin-top:4px">${parts}</div>`;
   }
   function rowHtml(r, opts = {}) {
     const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
     const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
     const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
-    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc(r.issue)}" data-status="${_esc(r.status)}"`;
+    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc2(r.issue)}" data-status="${_esc2(r.status)}"`;
     const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
-    const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
-    const tl = timelineHtml(r.steps);
-    const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
-    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
+    const chips = r.retryQueued ? "" : r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
+    const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc2(r.size)}</span>` : "";
+    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc2(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
     let body;
     if (compact) {
-      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.status)}</span>${chips}`;
+      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc2(r.retryQueued || r.status)}</span>${chips}`;
     } else if (r.failed) {
-      body = `<div style="flex:1;min-width:0">${title}${tl}<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(r.reason)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" title="${_esc2(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc2(r.summary)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc2(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc2(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
-      body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
+      const rq = r.retryQueued ? `<span class="run-tk-status run-tk-retry-queued" data-ref="run.ticket-status">${_esc2(r.retryQueued)}</span>` : "";
+      body = `<div style="flex:1;min-width:0">${title}</div>${rq}${chips}`;
     }
     const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
-    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc(r.issue)}</span>${body}</div>`;
+    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc2(r.issue)}</span>${body}</div>`;
   }
   var FILTERS = ["all", "failed", "queued"];
   var COLLAPSE_MIN = 2;
@@ -5817,14 +6208,14 @@ ${listing}`
       }).join("");
     }
     const pill = (key, label, n) => `<button class="btn sm run-tk-filter${filter === key ? " pri" : ""}" type="button" data-filter="${key}" aria-pressed="${filter === key}">${label}${n === null ? "" : ` <span class="run-tk-count">${n}</span>`}</button>`;
-    const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
+    const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc2(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
     return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
   }
   var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
   function _mount() {
     return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
   }
-  function _paint() {
+  function _paint2() {
     const m = _mount();
     const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
     if (m && ph !== null) {
@@ -5839,7 +6230,7 @@ ${listing}`
         expanded: _s.expanded,
         logAttrs: (r) => {
           const run = _s.run || {};
-          return `data-fd-log="${_esc(r.issue)}" data-fd-sprint="${_esc(run.sprint_label || "")}" data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
+          return `data-fd-log="${_esc2(r.issue)}" data-fd-sprint="${_esc2(run.sprint_label || "")}" data-fd-project="${_esc2(run.repo || "")}" data-fd-title="${_esc2(r.title || "")}" data-fd-reason="${_esc2(r.reason || "")}"`;
         }
       });
     _syncTimer();
@@ -5867,17 +6258,17 @@ ${listing}`
   async function runTicketsUpdate(live, f = globalThis.fetch) {
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (runLoadState() !== "ready") {
-      _paint();
+      _paint2();
       return;
     }
     if (!runId) {
       _s.run = null;
-      _paint();
+      _paint2();
       return;
     }
     _s.pending = !_s.run;
     if (_s.pending)
-      _paint();
+      _paint2();
     try {
       const cs = globalThis.commanderStatus;
       if (cs && cs.dispatchRunCached)
@@ -5890,7 +6281,7 @@ ${listing}`
     } catch (_) {
     }
     _s.pending = false;
-    _paint();
+    _paint2();
   }
   var _planRuns = /* @__PURE__ */ new Map();
   function planRunTicketsHtml(run) {
@@ -5963,7 +6354,7 @@ ${listing}`
     if (!run || _s.retry[issue] && _s.retry[issue].pending)
       return;
     _s.retry[issue] = { pending: true };
-    _paint();
+    _paint2();
     try {
       const r = await f(`/api/sprints/${encodeURIComponent(run.sprint_label)}/retry-child`, {
         method: "POST",
@@ -5984,15 +6375,15 @@ ${listing}`
     } catch (e) {
       _s.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
     }
-    _paint();
+    _paint2();
   }
   function setFilter(key) {
     _s.filter = FILTERS.includes(key) ? key : "all";
-    _paint();
+    _paint2();
   }
   function toggleGroup(key) {
     _s.expanded[key] = !_s.expanded[key];
-    _paint();
+    _paint2();
   }
   function runTicketsInit(doc = globalThis.document) {
     if (!doc || doc.__runTicketsInit)
@@ -6000,7 +6391,7 @@ ${listing}`
     doc.__runTicketsInit = true;
     const cs = globalThis.commanderStatus;
     if (cs && cs.onError)
-      cs.onError(() => _paint());
+      cs.onError(() => _paint2());
     doc.addEventListener("click", (e) => {
       const fl = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-filter');
       if (fl)
@@ -6012,7 +6403,7 @@ ${listing}`
       if (b && !b.disabled)
         retryTicket(b.dataset.issue);
     });
-    _paint();
+    _paint2();
   }
 
   // apps/dashboard/static/src/shared/sprint-progress.js
@@ -6029,7 +6420,7 @@ ${listing}`
   }
 
   // apps/dashboard/static/src/sprint-board/plan-rows.js
-  var _esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc3 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   function planPrimaryActionFor(state) {
     if (state === "running")
       return "view-run";
@@ -6054,11 +6445,11 @@ ${listing}`
     return snapshotProgress(live, { done: legacy, total: live.total_count || fallbackTotal || 0 });
   }
   function planMenuHtml(label, display, canDelete) {
-    const l = _esc2(label);
+    const l = _esc3(label);
     const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
     const item = (act, text, extra = "", cls = "") => `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
     return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
-      aria-label="${_esc2(display)} actions" data-menu-trigger="${l}">\u22EF</button>
+      aria-label="${_esc3(display)} actions" data-menu-trigger="${l}">\u22EF</button>
     <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
       ${item("preflight", "Preflight")}
       ${item("reconcile", "Reconcile")}
@@ -6069,7 +6460,7 @@ ${listing}`
   }
   function planSprintRowHtml(label, opts) {
     const { state, display, ticketCount, live, canDelete } = opts;
-    const l = _esc2(label);
+    const l = _esc3(label);
     const action = planPrimaryActionFor(state);
     const pct = (n, t) => t > 0 ? Math.round(n / t * 100) : 0;
     let chip, primary, progress = "";
@@ -6086,15 +6477,15 @@ ${listing}`
     }
     const runId = state === "running" && live && live.dispatch && live.dispatch.run_id || "";
     const open = !!opts.expanded;
-    const tickets = state === "running" ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc2(runId)}"${open ? "" : " hidden"}></div>` : "";
+    const tickets = state === "running" ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc3(runId)}"${open ? "" : " hidden"}></div>` : "";
     return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open)}${tickets}</div>`;
   }
   function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open) {
-    const l = _esc2(label);
-    const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc2(display)} tickets">\u25BE</button>` : "";
+    const l = _esc3(label);
+    const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc3(display)} tickets">\u25BE</button>` : "";
     return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${toggle}${chip}<b class="plan-row-name">${_esc2(display)}</b>
+    ${toggle}${chip}<b class="plan-row-name">${_esc3(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
     ${planMenuHtml(label, display, canDelete)}
@@ -6318,7 +6709,7 @@ ${listing}`
 
   // apps/dashboard/static/src/sprint-board/plan-not-ready.js
   var PLAN_COLLAPSED_ROWS = 5;
-  var _esc3 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc4 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var DEFAULT_MINUTES = { S: 5, M: 15, L: 30, XL: 60 };
   function _fmtMin2(m) {
     if (m >= 60) {
@@ -6395,17 +6786,17 @@ ${listing}`
   }
   function _checklistHtml(items) {
     return `<div class="plan-checklist" data-ref="plan.readiness-checklist">` + items.map(
-      (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc3(i.text)}</span>` + (!i.ok && i.action ? `<button type="button" class="plan-row-btn plan-check-action" data-check-action="${_esc3(i.action.type)}" data-check="${_esc3(i.key)}">${_esc3(i.action.label)}</button>` : "") + `</div>`
+      (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc4(i.text)}</span>` + (!i.ok && i.action ? `<button type="button" class="plan-row-btn plan-check-action" data-check-action="${_esc4(i.action.type)}" data-check="${_esc4(i.key)}">${_esc4(i.action.label)}</button>` : "") + `</div>`
     ).join("") + `</div>`;
   }
   function _ticketRowHtml(t, sizeMinutes) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
-    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc3(t.size)}">${_esc3(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
-    return `<div class="plan-ticket-row" data-issue="${_esc3(t.number)}"><span class="mono plan-ticket-num">#${_esc3(t.number)}</span><span class="plan-ticket-title">${_esc3(t.title)}</span>${ac}${size}</div>`;
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc4(t.size)}">${_esc4(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    return `<div class="plan-ticket-row" data-issue="${_esc4(t.number)}"><span class="mono plan-ticket-num">#${_esc4(t.number)}</span><span class="plan-ticket-title">${_esc4(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
     const { display, pf, busy, error, budgetMinutes, sizeMinutes, expanded } = opts;
-    const l = _esc3(label);
+    const l = _esc4(label);
     const items = planReadinessItems(pf, { budgetMinutes, sizeMinutes });
     const ready = !planIsNotReady(pf, { budgetMinutes, sizeMinutes });
     const rows = planTicketRows(pf);
@@ -6415,10 +6806,10 @@ ${listing}`
     const chip = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
     const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
     const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
-    const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc3(error)}</div>` : "";
+    const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc4(error)}</div>` : "";
     return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
-    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc3(display)}</b>
-      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc3(planEstimateText(pf.sprint_readiness))}` : ""}</span>
+    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc4(display)}</b>
+      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc4(planEstimateText(pf.sprint_readiness))}` : ""}</span>
       <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true)}</div>
     ${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
@@ -6553,7 +6944,7 @@ ${listing}`
   }
 
   // apps/dashboard/static/src/sprint-board/plan-backlog.js
-  var _esc4 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
   var PLAN_BACKLOG_CHIPS = [...PLAN_BACKLOG_FILTERS, "S", "M", "L", "XL", "unestimated"];
   var FILTER_TEXT = {
@@ -6609,7 +7000,7 @@ ${listing}`
     const size = planTicketSize(t);
     const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
     const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
-    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc4(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc4(t.number)}</span> <span class="plan-bl-title">${_esc4(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
+    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc5(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc5(t.number)}</span> <span class="plan-bl-title">${_esc5(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
   }
   function planBacklogListHtml(tickets, search, filter, milestone = "") {
     const shown = planFilterTickets(tickets, search, filter, milestone);
@@ -6622,9 +7013,9 @@ ${listing}`
   function planBacklogPanelHtml(state) {
     const chips = PLAN_BACKLOG_CHIPS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
     const mss = [...new Set(state.tickets.map(_milestone).filter(Boolean))];
-    const msSel = mss.length ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` + mss.map((m) => `<option value="${_esc4(m)}"${state.milestone === m ? " selected" : ""}>${_esc4(m)}</option>`).join("") + `</select>` : "";
+    const msSel = mss.length ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` + mss.map((m) => `<option value="${_esc5(m)}"${state.milestone === m ? " selected" : ""}>${_esc5(m)}</option>`).join("") + `</select>` : "";
     const item = (act, text) => `<button type="button" role="menuitem" class="plan-row-menu-item" data-bl-action="${act}">${text}</button>`;
-    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a><span class="plan-row-spacer"></span><button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" aria-label="Backlog actions" data-bl-menu-trigger>\u22EF</button><div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc4(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div><div class="plan-bl-foot"><a href="https://github.com/${_esc4(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">View all ${state.tickets.length} in Issues</a></div><div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div></aside>`;
+    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a><span class="plan-row-spacer"></span><button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" aria-label="Backlog actions" data-bl-menu-trigger>\u22EF</button><div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc5(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div><div class="plan-bl-foot"><a href="https://github.com/${_esc5(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">View all ${state.tickets.length} in Issues</a></div><div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div></aside>`;
   }
   function planDropTarget(unit, y) {
     if (!unit)
@@ -6664,13 +7055,13 @@ ${listing}`
   async function planDropNewSprint({ issue, labels, fetch: f = globalThis.fetch }) {
     const label = planNextSprintLabel(labels);
     try {
-      await _post(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+      await _post2(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
     } catch (e) {
       return { ok: false, error: `Could not create ${label}: ${e.message}` };
     }
     return { ok: true, label };
   }
-  async function _post(f, url, body) {
+  async function _post2(f, url, body) {
     const res = await f(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -6687,7 +7078,7 @@ ${listing}`
   }
   async function planDropTicket({ issue, label, index, existing, repo, fetch: f = globalThis.fetch }) {
     try {
-      await _post(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+      await _post2(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
     } catch (e) {
       return { ok: false, error: `Could not add #${issue} to ${label}: ${e.message}` };
     }
@@ -6695,14 +7086,14 @@ ${listing}`
     if (index < base.length) {
       const order = [...base.slice(0, index), issue, ...base.slice(index)];
       try {
-        await _post(
+        await _post2(
           f,
           `/api/sprints/${encodeURIComponent(label)}/tickets/reorder`,
           { issue_numbers: order, project: repo }
         );
       } catch (e) {
         try {
-          await _post(f, "/api/sprint-planning/assign", { issue, sprint: null });
+          await _post2(f, "/api/sprint-planning/assign", { issue, sprint: null });
         } catch (_) {
         }
         return { ok: false, error: `Could not reorder #${issue} in ${label}: ${e.message}` };
@@ -9216,395 +9607,6 @@ ${listing}`
   globalThis.planRefreshShouldSkip = planRefreshShouldSkip;
   globalThis.planLastScrollAt = planLastScrollAt;
   planRefreshInit();
-
-  // apps/dashboard/static/src/sprint-board/failure-drawer.js
-  var _esc5 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  var STEPS2 = ["coder", "tester"];
-  function retryTargetLabel(label) {
-    const m = /^(sprint-\d+)(?:\.(\d+))?$/.exec(label || "");
-    if (!m)
-      return "";
-    return `${m[1]}.${m[2] ? Number(m[2]) + 1 : 1}`;
-  }
-  function modeToApi(mode) {
-    return mode === "tester" ? "step" : "ticket";
-  }
-  function buildRetryBody(project, issue, mode, note) {
-    const body = { project, tickets: [Number(issue)], mode: modeToApi(mode) };
-    const n = (note || "").trim();
-    if (n)
-      body.note = n;
-    return body;
-  }
-  function deriveSteps(outcomes, issue) {
-    const mine = (outcomes || []).filter((o) => Number(o.issue) === Number(issue));
-    return STEPS2.map((name) => {
-      const o = mine.filter((x) => x.step === name).pop();
-      if (!o)
-        return { name, state: "pending", duration: null };
-      return { name, state: o.ok ? "ok" : "failed", duration: o.duration_s };
-    });
-  }
-  var KNOWN_CATEGORIES = [
-    "coder-no-test-edits",
-    "tests_failed",
-    "design_docs_missing",
-    "baseline_regression",
-    "merge_conflict",
-    "timeout",
-    "lint_failed"
-  ];
-  function parseFailure(reason, log) {
-    const text = `${reason || ""}
-${log || ""}`;
-    const chips = [];
-    const add = (c) => {
-      if (c && !chips.includes(c))
-        chips.push(c);
-    };
-    for (const m of text.matchAll(/\bgate[:= ]+["']?([\w-]+)/gi))
-      add(m[1]);
-    for (const c of KNOWN_CATEGORIES)
-      if (text.includes(c))
-        add(c);
-    const items = [];
-    for (const m of text.matchAll(/(?:FAILED\s+)?((?:[\w./-]+\.py)::[\w:.\[\]-]+)/g)) {
-      if (!items.includes(m[1]))
-        items.push(m[1]);
-    }
-    return { chips, items };
-  }
-  function failedAtStep(steps, chips) {
-    const f = (steps || []).find((s) => s.state === "failed");
-    if (f)
-      return f.name;
-    if ((chips || []).some((c) => /^coder/.test(c)))
-      return "coder";
-    return "tester";
-  }
-  async function _errMsg(r) {
-    let msg = `HTTP ${r.status}`;
-    try {
-      const j = await r.json();
-      if (j && j.detail) {
-        msg = typeof j.detail === "string" ? j.detail : j.detail.error || msg;
-      }
-    } catch (_) {
-    }
-    return msg;
-  }
-  var _dur = (s) => {
-    const n = Number(s);
-    if (s == null || !Number.isFinite(n))
-      return "";
-    return n < 60 ? `${Math.round(n)}s` : `${Math.floor(n / 60)}m ${Math.round(n % 60)}s`;
-  };
-  function drawerHtml(st) {
-    const sel = st.mode || "tester";
-    const { chips, items } = parseFailure(st.reason, st.log);
-    const failedAt = failedAtStep(st.steps, chips);
-    const stepsHtml = st.steps ? `<div><div class="fd-h">STEPS</div>${st.steps.map((s) => {
-      const icon = s.state === "ok" ? "\u2713" : s.state === "failed" ? "\u2715" : "\xB7";
-      const txt = s.state === "pending" ? "skipped" : s.state === "ok" ? "done" : "failed";
-      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc5(s.name)}</b><span>${_esc5(txt)}${s.duration != null ? " \xB7 " + _esc5(_dur(s.duration)) : ""}</span><a class="fd-steplog" href="#" data-fd-log="${_esc5(st.issue)}">log</a></div>`;
-    }).join("")}</div>` : '<div class="fd-empty fd-nosteps">No run record was kept for this ticket.</div>';
-    const chipsHtml = chips.length ? `<div class="fd-chips">${chips.map((c) => `<span class="fd-chip">${_esc5(c)}</span>`).join("")}</div>` : "";
-    const itemsHtml = items.length ? `<ul class="fd-items mono">${items.map((i) => `<li>${_esc5(i)}</li>`).join("")}</ul>` : "";
-    const prose = st.reason ? `<details class="fd-agent-output"><summary>Agent output</summary><div class="fd-reason">${_esc5(st.reason)}</div></details>` : "";
-    const reason = chipsHtml || itemsHtml || prose ? `${chipsHtml}${itemsHtml}${prose}` : '<div class="fd-empty">No failure reason recorded.</div>';
-    const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc5(st.issue)}">Open full log</a>`;
-    const log = st.log ? `<pre class="fd-log">${_esc5(st.log)}</pre>` : '<div class="fd-empty">No log excerpt available.</div>';
-    const target = retryTargetLabel(st.sprint);
-    const dis = st.pending ? " disabled" : "";
-    const err = st.error ? `<div class="fd-error" role="alert">${_esc5(st.error)}</div>` : "";
-    const ok = st.done ? `<div class="fd-ok" role="status">${_esc5(st.done)}</div>` : "";
-    const editor = st.editing ? `<div class="fd-spec"><textarea class="fd-spec-text" aria-label="Ticket spec" rows="10"${dis}>${_esc5(st.spec || "")}</textarea><div class="fd-spec-btns"><button type="button" class="btn pri fd-spec-save"${dis}>Save &amp; retry</button><button type="button" class="btn fd-spec-cancel"${dis}>Cancel</button></div></div>` : "";
-    return `<aside data-ref="history.failure-drawer" class="fd-drawer" aria-label="Failure details for #${_esc5(st.issue)}">
-  <div class="fd-head"><span class="mono">#${_esc5(st.issue)}</span><span>\xB7 ${_esc5(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc5(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
-    <h2>${_esc5(st.title || "")}</h2></div>
-  <div class="fd-body">
-    ${stepsHtml}
-    <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>
-    <fieldset data-ref="history.retry-mode" class="fd-mode"><legend class="fd-h">RETRY AS</legend>
-      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
-      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
-      <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc5(st.note || "")}</textarea>
-    </fieldset>
-    ${editor}${err}${ok}
-  </div>
-  <div data-ref="history.retry-actions" class="fd-actions">
-    <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc5(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
-    <div class="fd-row"><button type="button" class="btn fd-edit"${dis}>Edit spec &amp; retry</button><button type="button" class="btn fd-backlog"${dis}>Move to backlog</button></div>
-    <div class="fd-helper">${_esc5(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
-  </div>
-</aside>`;
-  }
-  var _st = { open: false };
-  var _doc = null;
-  var _fetch = null;
-  function _root() {
-    let el = _doc.getElementById("fd-root");
-    if (!el) {
-      el = _doc.createElement("div");
-      el.id = "fd-root";
-      _doc.body.appendChild(el);
-    }
-    return el;
-  }
-  function _paint2() {
-    const root2 = _root();
-    if (!_st.open) {
-      root2.innerHTML = "";
-      return;
-    }
-    const note = root2.querySelector(".fd-note");
-    if (note)
-      _st.note = note.value;
-    const spec = root2.querySelector(".fd-spec-text");
-    if (spec)
-      _st.spec = spec.value;
-    root2.innerHTML = drawerHtml(_st);
-  }
-  function closeFailureDrawer() {
-    _st.open = false;
-    if (_doc)
-      _paint2();
-  }
-  async function _json(url) {
-    const r = await _fetch(url);
-    if (!r.ok)
-      throw new Error(await _errMsg(r));
-    return r.json();
-  }
-  async function openFailureDrawer({ issue, sprint, project, title, reason, showLog }, f, doc) {
-    _fetch = f || _fetch || globalThis.fetch.bind(globalThis);
-    _doc = doc || _doc || globalThis.document;
-    Object.keys(_st).forEach((k) => delete _st[k]);
-    Object.assign(_st, {
-      open: true,
-      issue: Number(issue),
-      sprint,
-      project,
-      title: title || "",
-      reason: reason || "",
-      mode: "tester",
-      note: "",
-      steps: null,
-      log: "",
-      showLog: !!showLog
-    });
-    _paint2();
-    const q = `project=${encodeURIComponent(project)}`;
-    const mine = _st.issue;
-    const [runs, log] = await Promise.allSettled([
-      _json(`/api/sprints/${encodeURIComponent(sprint)}/runs?${q}`),
-      _json(`/api/sprints/${encodeURIComponent(sprint)}/issue/${mine}/log?${q}&tail_lines=${showLog ? 500 : 40}`)
-    ]);
-    if (!_st.open || _st.issue !== mine)
-      return;
-    if (log.status === "fulfilled" && log.value && log.value.found !== false) {
-      _st.log = String(log.value.tail || "").trim();
-    }
-    if (runs.status === "fulfilled" && Array.isArray(runs.value)) {
-      for (const r of runs.value) {
-        if (r.kind !== "dispatch" || !r.run_id)
-          continue;
-        try {
-          const d = await _json(`/api/sprints/dispatch/${encodeURIComponent(r.run_id)}`);
-          if ((d.outcomes || []).some((o) => Number(o.issue) === mine)) {
-            _st.steps = deriveSteps(d.outcomes, mine);
-            break;
-          }
-        } catch (_) {
-        }
-      }
-    }
-    if (_st.open && _st.issue === mine)
-      _paint2();
-  }
-  async function _post2(url, method, payload) {
-    const r = await _fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (!r.ok)
-      throw new Error(await _errMsg(r));
-    return r.json().catch(() => ({}));
-  }
-  function _syncForm() {
-    const root2 = _root();
-    const checked = root2.querySelector('input[name="fd-mode"]:checked');
-    if (checked)
-      _st.mode = checked.value;
-    const note = root2.querySelector(".fd-note");
-    if (note)
-      _st.note = note.value;
-  }
-  function _refresh() {
-    try {
-      if (typeof globalThis._histForceRefresh === "function")
-        globalThis._histForceRefresh();
-    } catch (_) {
-    }
-  }
-  async function submitRetry() {
-    if (!_st.open || _st.pending)
-      return;
-    _syncForm();
-    _st.pending = true;
-    _st.error = "";
-    _st.done = "";
-    _paint2();
-    try {
-      const res = await _post2(
-        `/api/sprints/${encodeURIComponent(_st.sprint)}/retry-child`,
-        "POST",
-        buildRetryBody(_st.project, _st.issue, _st.mode, _st.note)
-      );
-      _st.done = `Queued #${_st.issue} for retry in ${res.child_label || retryTargetLabel(_st.sprint)}.`;
-      _st.editing = false;
-      _st.pending = false;
-      _paint2();
-      _refresh();
-      return true;
-    } catch (e) {
-      _st.error = e.message || "Retry failed";
-      _st.pending = false;
-      _paint2();
-      return false;
-    }
-  }
-  async function submitMoveToBacklog() {
-    if (!_st.open || _st.pending)
-      return;
-    _st.pending = true;
-    _st.error = "";
-    _paint2();
-    try {
-      await _post2(
-        `/api/issues/${_st.issue}/sprint-label`,
-        "POST",
-        { sprint_label: "backlog", project: _st.project }
-      );
-      _refresh();
-      closeFailureDrawer();
-    } catch (e) {
-      _st.error = e.message || "Move to backlog failed";
-      _st.pending = false;
-      _paint2();
-    }
-  }
-  async function _startEdit() {
-    if (!_st.open || _st.pending)
-      return;
-    _syncForm();
-    _st.pending = true;
-    _st.error = "";
-    _paint2();
-    try {
-      const j = await _json(`/api/issues/${_st.issue}/body?project=${encodeURIComponent(_st.project)}`);
-      _st.spec = j.body || "";
-      _st.editing = true;
-    } catch (e) {
-      _st.error = e.message || "Could not load spec";
-    }
-    _st.pending = false;
-    _paint2();
-  }
-  async function _saveAndRetry() {
-    if (!_st.open || _st.pending)
-      return;
-    _syncForm();
-    const spec = _root().querySelector(".fd-spec-text");
-    if (spec)
-      _st.spec = spec.value;
-    _st.pending = true;
-    _st.error = "";
-    _paint2();
-    try {
-      await _post2(`/api/issues/${_st.issue}/body`, "PUT", { body: _st.spec, project: _st.project });
-    } catch (e) {
-      _st.error = e.message || "Could not save spec";
-      _st.pending = false;
-      _paint2();
-      return;
-    }
-    _st.pending = false;
-    await submitRetry();
-  }
-  function failureDrawerInit(doc = globalThis.document, f = globalThis.fetch) {
-    if (!doc || doc.__failureDrawerInit)
-      return;
-    doc.__failureDrawerInit = true;
-    _doc = doc;
-    _fetch = f ? f.bind(globalThis) : null;
-    doc.addEventListener("click", (e) => {
-      const t = e.target;
-      if (!t || !t.closest)
-        return;
-      if (t.closest(".fd-close"))
-        return closeFailureDrawer();
-      if (t.closest(".fd-retry"))
-        return void submitRetry();
-      if (t.closest(".fd-backlog"))
-        return void submitMoveToBacklog();
-      if (t.closest(".fd-edit"))
-        return void _startEdit();
-      if (t.closest(".fd-spec-save"))
-        return void _saveAndRetry();
-      if (t.closest(".fd-spec-cancel")) {
-        _st.editing = false;
-        return _paint2();
-      }
-      const lg = t.closest("[data-fd-log]");
-      if (lg) {
-        if (e.preventDefault)
-          e.preventDefault();
-        if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
-          return void openFailureDrawer({
-            issue: _st.issue,
-            sprint: _st.sprint,
-            project: _st.project,
-            title: _st.title,
-            reason: _st.reason,
-            showLog: true
-          });
-        }
-        return void openFailureDrawer({
-          issue: lg.dataset.fdLog,
-          sprint: lg.dataset.fdSprint,
-          project: lg.dataset.fdProject,
-          title: lg.dataset.fdTitle,
-          reason: lg.dataset.fdReason,
-          showLog: true
-        });
-      }
-      const row = t.closest("[data-fd-issue]");
-      if (row && !t.closest("a")) {
-        openFailureDrawer({
-          issue: row.dataset.fdIssue,
-          sprint: row.dataset.fdSprint,
-          project: row.dataset.fdProject,
-          title: row.dataset.fdTitle,
-          reason: row.dataset.fdReason
-        });
-      }
-    });
-    doc.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && _st.open)
-        closeFailureDrawer();
-      const row = e.target && e.target.closest && e.target.closest("[data-fd-issue]");
-      if (row && (e.key === "Enter" || e.key === " ")) {
-        e.preventDefault();
-        row.click();
-      }
-    });
-    doc.addEventListener("change", () => {
-      if (_st.open)
-        _syncForm();
-    });
-  }
 
   // apps/dashboard/static/src/failures/failures.js
   async function fetchFailures(project, category) {

@@ -233,11 +233,11 @@
       stopTimer();
       if (cs && cs.unsubscribe) cs.unsubscribe(load);
       doc.removeEventListener("visibilitychange", syncTimer);
-      win.removeEventListener("pagehide", unmount);
+      if (win.removeEventListener) win.removeEventListener("pagehide", unmount);
       doc.body.classList.remove("mr-active");
       if (host.parentNode) host.parentNode.removeChild(host);
     }
-    win.addEventListener("pagehide", unmount);
+    if (win.addEventListener) win.addEventListener("pagehide", unmount);
     host.unmount = unmount;
 
     host.addEventListener("click", function (ev) {

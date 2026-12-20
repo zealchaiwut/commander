@@ -6015,6 +6015,19 @@ ${listing}`
     _paint();
   }
 
+  // apps/dashboard/static/src/shared/sprint-progress.js
+  function snapshotProgress(snap, fallback) {
+    const p = snap && snap.progress;
+    if (p && Number.isFinite(p.total))
+      return { done: p.done || 0, total: p.total };
+    const f = fallback || {};
+    return { done: f.done || 0, total: f.total || 0 };
+  }
+  function progressText(snap, fallback) {
+    const { done, total } = snapshotProgress(snap, fallback);
+    return `${done}/${total}`;
+  }
+
   // apps/dashboard/static/src/sprint-board/plan-rows.js
   var _esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   function planPrimaryActionFor(state) {
@@ -6037,11 +6050,8 @@ ${listing}`
   function planProgress(live, fallbackTotal) {
     if (!live)
       return { done: 0, total: fallbackTotal || 0 };
-    if (live.progress && Number.isFinite(live.progress.total)) {
-      return { done: live.progress.done || 0, total: live.progress.total };
-    }
-    const done = (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
-    return { done, total: live.total_count || fallbackTotal || 0 };
+    const legacy = (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
+    return snapshotProgress(live, { done: legacy, total: live.total_count || fallbackTotal || 0 });
   }
   function planMenuHtml(label, display, canDelete) {
     const l = _esc2(label);
@@ -10246,10 +10256,7 @@ ${log || ""}`;
     return `Overnight queue ${c}/${t}`;
   }
   function progressCount(run, c) {
-    const p = run && run.progress;
-    if (p && Number.isFinite(p.total))
-      return `${p.done || 0}/${p.total}`;
-    return `${c.done}/${c.total}`;
+    return progressText(run, c);
   }
   function summaryIssueHtml(run) {
     if (!run)
@@ -11400,6 +11407,9 @@ ${log || ""}`;
     const c = p.counts || {};
     if (p.status === "idle" && !c.total && p.last_sprint && p.last_sprint.counts)
       return p.last_sprint.counts;
+    if (p.progress && Number.isFinite(p.progress.total)) {
+      return Object.assign({}, c, { done: p.progress.done || 0, total: p.progress.total });
+    }
     return p.counts;
   }
   function lastRunText(p) {
@@ -11679,6 +11689,8 @@ ${log || ""}`;
   root.BC_SSE_IDLE_MS = BC_SSE_IDLE_MS;
   root.connectBulkSse = connectBulkSse;
   globalThis.commanderOverview = needs_attention_exports;
+  if (typeof window !== "undefined")
+    window.snapshotProgress = snapshotProgress;
   globalThis.commanderOverviewTable = projects_table_exports;
   globalThis.commanderOverviewEnv = environments_exports;
 })();

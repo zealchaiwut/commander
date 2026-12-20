@@ -5,6 +5,7 @@
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
 
+import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
 
@@ -152,9 +153,7 @@ export function overnightQueueLabel(q) {
 
 /** "done/total" from the server snapshot's `progress`; segment counts only as fallback (#2925). */
 export function progressCount(run, c) {
-  const p = run && run.progress;
-  if (p && Number.isFinite(p.total)) return `${p.done || 0}/${p.total}`;
-  return `${c.done}/${c.total}`;
+  return progressText(run, c);
 }
 
 // Sprint Executive Summary issue (#2958): link when created, error when it could not be.

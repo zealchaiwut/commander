@@ -108,6 +108,9 @@ export function progressHtml(counts, opts) {
 function shownCounts(p) {
   const c = p.counts || {};
   if (p.status === "idle" && !c.total && p.last_sprint && p.last_sprint.counts) return p.last_sprint.counts;
+  if (p.progress && Number.isFinite(p.progress.total)) {
+    return Object.assign({}, c, { done: p.progress.done || 0, total: p.progress.total });
+  }
   return p.counts;
 }
 

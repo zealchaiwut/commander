@@ -25597,14 +25597,15 @@ function _snavRenderPill() {
       : (() => {
           const liveData = _smgmtLiveCache[`sprint-${d.sprint}`];
           if (liveData && (liveData.total_count || 0) > 0) {
-            const lc = _snavColsFromLive(liveData);
-            return lc.done + lc.failed + lc.skipped;
+            return window.snapshotProgress(liveData, {}).done;
           }
           return _snavSettledDone(d.total, cols);
         })();
     const total = storeWins
       ? store.total
-      : (d.total || 0);
+      : ((_smgmtLiveCache[`sprint-${d.sprint}`] && (_smgmtLiveCache[`sprint-${d.sprint}`].total_count || 0) > 0)
+          ? window.snapshotProgress(_smgmtLiveCache[`sprint-${d.sprint}`], {}).total
+          : (d.total || 0));
     const doneHtml = (store && store.done > 0) ? ` · <span class="snav-uat">${store.done} settled</span>` : '';
     const uatHtml  = (!store && (d.uat || 0) > 0) ? ` · <span class="snav-uat">${d.uat} UAT</span>` : '';
     const reworkHtml = rework > 0 ? ` · <span class="snav-rework">${rework} ↩</span>` : '';
@@ -25696,8 +25697,9 @@ function _snavRenderPanel() {
  * when a sprint is actively running.
  */
 function _snavColsFromLive(live) {
-  const total = live.total_count || 0;
-  const done  = live.done_count    || 0;
+  const prog = window.snapshotProgress(live, { done: live.done_count || 0, total: live.total_count || 0 });
+  const total = prog.total;
+  const done  = prog.done;
   const failed  = live.failed_count  || 0;
   const skipped = live.skipped_count || 0;
   let running = 0, queued = 0;

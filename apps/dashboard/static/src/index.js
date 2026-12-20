@@ -267,6 +267,8 @@ root.connectBulkSse = connectBulkSse;
 
 import * as _overview from "./overview/needs-attention.js";
 globalThis.commanderOverview = _overview;
+import { snapshotProgress as _snapshotProgress } from "./shared/sprint-progress.js";
+if (typeof window !== "undefined") window.snapshotProgress = _snapshotProgress;
 import * as _overviewTable from "./overview/projects-table.js";
 globalThis.commanderOverviewTable = _overviewTable;
 import * as _overviewEnv from "./overview/environments.js";

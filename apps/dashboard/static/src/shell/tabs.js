@@ -113,7 +113,7 @@ export function switchTab(tab, pushHistory) {
   if (tab === "sprint-mgmt" && !_sprintMgmtLoaded && _cachedFullRepo[_slug]) {
     _sprintMgmtLoaded = true;
     loadSprintMgmt().then(() => _smgmtArInit());
-    _histLoadLedger(_cachedFullRepo[_slug]);
+    // History data loads only when the History subtab opens (#2967).
   } else if (tab === "sprint-mgmt" && _sprintMgmtLoaded) {
     if (_arTickerId === null && _arInterval > 0) _smgmtArStartTicker();
   }

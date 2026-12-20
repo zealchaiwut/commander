@@ -82,10 +82,7 @@ class SprintHistoryResponse(BaseModel):
     offset: int
     limit: int
     total: int
-    # Issue #2856: one source for the History "All" chip and tab badge.
     next_cursor: str | None = None
-    history_total: int | None = None
-    needs_attention_count: int | None = None
 
 
 def _attention_repo(project: str | None) -> str | None:
@@ -119,12 +116,6 @@ def get_sprint_history(
         include_deleted=include_deleted,
         cursor=cursor,
     )
-    from . import counts_service  # noqa: PLC0415
-    result["history_total"] = result.get("total")
-    try:
-        result["needs_attention_count"] = counts_service.needs_attention_count(_attention_repo(project))
-    except Exception:
-        result["needs_attention_count"] = None
     if project:
 
         async def _broadcast(data: dict):

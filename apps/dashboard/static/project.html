@@ -13000,7 +13000,10 @@ function _projConnectSse() {
       if (typeof snavRefresh === 'function') snavRefresh();
       if (typeof loadHomeData === 'function') loadHomeData(true).catch(() => {});
       if (typeof loadSprintMgmt === 'function') loadSprintMgmt(true);
-      if (typeof _histLoadLedger === 'function') _histLoadLedger(repo, { force: true });
+      // #2967: only refetch History when it is the open subview; otherwise drop the cache.
+      if (_smgmtSubView === 'history') {
+        if (typeof _histLoadLedger === 'function') _histLoadLedger(repo, { force: true });
+      } else if (typeof _histResetLedgerCache === 'function') _histResetLedgerCache();
     } catch (_) {}
   };
 }

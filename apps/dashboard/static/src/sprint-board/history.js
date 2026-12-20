@@ -2899,11 +2899,8 @@ export async function _histLoadLedger(repo, opts) {
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;
-      _histTotal = Number.isFinite(data.history_total)
-        ? data.history_total
-        : Number.isFinite(data.total) ? data.total : sprints.length;
-      _histServerAttention = Number.isFinite(data.needs_attention_count)
-        ? data.needs_attention_count : null;
+      _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+      _histServerAttention = null;
       if (_histCounts) {
         if (Number.isFinite(_histCounts.all)) _histTotal = _histCounts.all;
         if (Number.isFinite(_histCounts.needs_attention))
@@ -2975,8 +2972,7 @@ export async function _histLoadMore() {
     _histSeedRunStatsFromInline(page);
     _histLedgerData = _histMergePage(_histLedgerData, page);
     globalThis._histLedgerData = _histLedgerData;
-    if (Number.isFinite(data.history_total)) _histTotal = data.history_total;
-    else if (Number.isFinite(data.total)) _histTotal = data.total;
+    if (Number.isFinite(data.total)) _histTotal = data.total;
     _histNextCursor = data.next_cursor || null;
     if (!page.length || (_histHasCursor && !_histNextCursor)) _histTotal = _histLedgerData.length; // nothing more
   } catch (_) {

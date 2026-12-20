@@ -930,7 +930,6 @@
     if (tab === "sprint-mgmt" && !_sprintMgmtLoaded && _cachedFullRepo[_slug]) {
       _sprintMgmtLoaded = true;
       loadSprintMgmt().then(() => _smgmtArInit());
-      _histLoadLedger(_cachedFullRepo[_slug]);
     } else if (tab === "sprint-mgmt" && _sprintMgmtLoaded) {
       if (_arTickerId === null && _arInterval > 0)
         _smgmtArStartTicker();
@@ -3383,7 +3382,7 @@ Replace the existing draft (${data.existing_label})?`
       _histResetLedgerCache();
       const repo = _cachedFullRepo[_slug];
       if (repo)
-        await _histLoadLedger2(repo, { force: true });
+        await _histLoadLedger(repo, { force: true });
     } catch (e) {
       _histActionErr[label] = e && e.message || "Retry failed";
       _histRenderLedger(_histLedgerData);
@@ -3696,7 +3695,7 @@ Replace the existing draft (${data.existing_label})?`
         }
       );
       if (resp.ok) {
-        await _histLoadLedger2();
+        await _histLoadLedger();
       }
     } catch (_) {
     }
@@ -3982,9 +3981,9 @@ Replace the existing draft (${data.existing_label})?`
     const fresh = repo === _histLedgerCacheRepo && Date.now() - _histLedgerCacheAt < _HIST_LEDGER_TTL_MS && hasData;
     if (fresh || _histLedgerInflight)
       return;
-    _histLoadLedger2(repo, { background: true });
+    _histLoadLedger(repo, { background: true });
   }
-  async function _histLoadLedger2(repo, opts) {
+  async function _histLoadLedger(repo, opts) {
     opts = opts || {};
     const background = opts.background === true;
     if (!repo) {
@@ -4060,8 +4059,8 @@ Replace the existing draft (${data.existing_label})?`
         const sprints = data.sprints || [];
         _histLedgerData = sprints;
         globalThis._histLedgerData = sprints;
-        _histTotal = Number.isFinite(data.history_total) ? data.history_total : Number.isFinite(data.total) ? data.total : sprints.length;
-        _histServerAttention = Number.isFinite(data.needs_attention_count) ? data.needs_attention_count : null;
+        _histTotal = Number.isFinite(data.total) ? data.total : sprints.length;
+        _histServerAttention = null;
         if (_histCounts) {
           if (Number.isFinite(_histCounts.all))
             _histTotal = _histCounts.all;
@@ -4122,9 +4121,7 @@ Replace the existing draft (${data.existing_label})?`
       _histSeedRunStatsFromInline(page);
       _histLedgerData = _histMergePage(_histLedgerData, page);
       globalThis._histLedgerData = _histLedgerData;
-      if (Number.isFinite(data.history_total))
-        _histTotal = data.history_total;
-      else if (Number.isFinite(data.total))
+      if (Number.isFinite(data.total))
         _histTotal = data.total;
       _histNextCursor = data.next_cursor || null;
       if (!page.length || _histHasCursor && !_histNextCursor)
@@ -4157,7 +4154,7 @@ Replace the existing draft (${data.existing_label})?`
     _histSyncShowClosedBtn();
     const repo = _cachedFullRepo[_slug];
     if (repo)
-      _histLoadLedger2(repo, { force: true });
+      _histLoadLedger(repo, { force: true });
   }
   function _histSetTtlMin(min) {
     const m = parseFloat(min);
@@ -4171,7 +4168,7 @@ Replace the existing draft (${data.existing_label})?`
     _histStaleBySprint = {};
     const repo = _cachedFullRepo[_slug];
     if (repo)
-      _histLoadLedger2(repo, { force: true });
+      _histLoadLedger(repo, { force: true });
   }
   function _histBulkSignOffTargets(sprints) {
     const groups = _histGroupSprints(sprints || []).filter(
@@ -4282,7 +4279,7 @@ ${listing}`
           _histResetLedgerCache();
           const repo = _cachedFullRepo[_slug];
           if (repo)
-            _histLoadLedger2(repo, { force: true });
+            _histLoadLedger(repo, { force: true });
           else
             _histForceRefresh();
           if (typeof loadSprintMgmt === "function")
@@ -9169,7 +9166,7 @@ ${listing}`
   globalThis._smgmtLoadPendingSignoff = _smgmtLoadPendingSignoff;
   globalThis._histNeedsActionCount = _histNeedsActionCount;
   globalThis._histServerAttentionCount = _histServerAttentionCount;
-  globalThis._histLoadLedger = _histLoadLedger2;
+  globalThis._histLoadLedger = _histLoadLedger;
   globalThis._histPrefetchLedger = _histPrefetchLedger;
   globalThis._histScanStale = _histScanStale2;
   globalThis._histCleanupStale = _histCleanupStale;

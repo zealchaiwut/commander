@@ -209,7 +209,7 @@
         .catch(function () { /* keep last good */ });
     }
     function syncTimer() {
-      var live = st.run && st.run.status === "running" && !doc.hidden;
+      var live = !unmounted && st.run && st.run.status === "running" && !doc.hidden;
       if (live && !st.timer) st.timer = win.setInterval(pollTail, TAIL_MS);
       else if (!live) stopTimer();
     }
@@ -225,6 +225,20 @@
     }
     if (cs) { cs.subscribe(load); cs.start(); }
     doc.addEventListener("visibilitychange", syncTimer);
+    /* Unmount: stop the tail timer and drop listeners so nothing leaks after the view goes away. */
+    var unmounted = false;
+    function unmount() {
+      if (unmounted) return;
+      unmounted = true;
+      stopTimer();
+      if (cs && cs.unsubscribe) cs.unsubscribe(load);
+      doc.removeEventListener("visibilitychange", syncTimer);
+      win.removeEventListener("pagehide", unmount);
+      doc.body.classList.remove("mr-active");
+      if (host.parentNode) host.parentNode.removeChild(host);
+    }
+    win.addEventListener("pagehide", unmount);
+    host.unmount = unmount;
 
     host.addEventListener("click", function (ev) {
       var t = ev.target.closest && ev.target.closest("[data-action],[data-ref='m.run-failed-row']");

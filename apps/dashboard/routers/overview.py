@@ -287,7 +287,15 @@ def get_overview_attention():
             except Exception:
                 continue
     by_repo = _counts_service.attention_counts(rows)["by_repo"]
-    return {"count": len(rows), "needs_attention_count": len(rows),
+    running_sprints: list[dict] = []
+    try:
+        from services.sprint_manager import sprint_state  # noqa: PLC0415
+        for proj in projs:
+            running_sprints += [{"repo": proj["repo"], "sprint": r.get("sprint_label")}
+                                for r in sprint_state.running_sprints(proj["repo"])]
+    except Exception:
+        pass
+    return {"count": len(rows), "running_sprints": running_sprints, "needs_attention_count": len(rows),
             "needs_attention_by_repo": by_repo, "rows": rows, "last_results": last_results,
             "summary": {"projects": len(projs), "running": running, "attention": len(rows)}}
 

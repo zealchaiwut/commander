@@ -235,6 +235,25 @@ def _project_rows(proj: dict) -> list[dict]:
     return rows
 
 
+def drop_running_not_ready(rows: list[dict], running: set[tuple[str, str]]) -> list[dict]:
+    """Drop ``not_ready`` rows whose sprint is running (#2993). The one rule shared
+    by the Overview list/badge, the sidebar badge and sprint history."""
+    return [r for r in rows
+            if not (r["kind"] == "not_ready" and (r.get("repo"), r.get("sprint")) in running)]
+
+
+def _running_pairs() -> set[tuple[str, str]]:
+    out: set[tuple[str, str]] = set()
+    try:
+        from services.sprint_manager import sprint_state  # noqa: PLC0415
+        for proj in projects_module.load_projects():
+            out |= {(proj["repo"], r.get("sprint_label"))
+                    for r in sprint_state.running_sprints(proj["repo"])}
+    except Exception:
+        pass
+    return out
+
+
 def collect_attention_rows() -> list[dict]:
     """All attention rows, severity-ordered. Single source for the Overview list
     and the sidebar badge (#2839)."""
@@ -244,7 +263,8 @@ def collect_attention_rows() -> list[dict]:
             per_project.append(_project_rows(proj))
         except Exception:  # unknown / deleted / unreadable project
             continue
-    return [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+    rows = [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+    return drop_running_not_ready(rows, _running_pairs())
 
 
 def _last_run_stats(repo: str) -> dict:

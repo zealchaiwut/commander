@@ -44,3 +44,21 @@ def test_server_count_matches_client_rendered_rows():
     out = subprocess.run(["node", "--input-type=module", "-e", js, json.dumps(d)],
                          capture_output=True, text=True, check=True).stdout.strip()
     assert int(out) == d["count"]
+
+
+def test_running_sprint_not_ready_row_dropped_server_side():
+    rows = [{"kind": "not_ready", "repo": "o/r", "sprint": "sprint-1"},
+            {"kind": "not_ready", "repo": "o/r", "sprint": "sprint-2"},
+            {"kind": "failed", "repo": "o/r", "sprint": "sprint-1"}]
+    kept = overview.drop_running_not_ready(rows, {("o/r", "sprint-1")})
+    assert [(r["kind"], r["sprint"]) for r in kept] == [("not_ready", "sprint-2"), ("failed", "sprint-1")]
+
+
+def test_collect_rows_drops_running_not_ready_for_all_surfaces():
+    proj = {"repo": "o/r"}
+    rows = [{"kind": "not_ready", "repo": "o/r", "sprint": "sprint-1"}]
+    with patch.object(overview.projects_module, "load_projects", return_value=[proj]), \
+         patch.object(overview, "_project_rows", return_value=rows), \
+         patch.object(overview, "_running_pairs", return_value={("o/r", "sprint-1")}):
+        assert overview.collect_attention_rows() == []
+        assert overview._counts_service.needs_attention_count("o/r") == 0

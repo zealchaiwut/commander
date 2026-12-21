@@ -184,8 +184,11 @@ export function renderAttention(snapshot, sinks, now) {
   const snap = snapshot || {};
   const rows = snapshotRows(snap);
   sinks.list(listHtml(rows, snap.last_results, now), rows);
-  if (sinks.summary) sinks.summary(summaryText({ ...(snap.summary || {}), attention: rows.length }));
-  sinks.badge(String(rows.length));
+  // The badge is the API's number (#2856); the server already applied the running-sprint rule.
+  const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
+  const total = apiCount != null ? apiCount : rows.length;
+  if (sinks.summary) sinks.summary(summaryText({ ...(snap.summary || {}), attention: total }));
+  sinks.badge(String(total));
   return rows;
 }
 

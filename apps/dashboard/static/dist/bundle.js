@@ -9811,6 +9811,49 @@ ${log || ""}`;
   globalThis.planLastScrollAt = planLastScrollAt;
   planRefreshInit();
 
+  // apps/dashboard/static/src/run/run-dates.js
+  var TZ = "Asia/Bangkok";
+  var _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function parseTs(v) {
+    if (v === null || v === void 0 || v === "")
+      return null;
+    let s = v;
+    if (typeof s === "string") {
+      s = s.trim();
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s))
+        s += "Z";
+    }
+    const t = v instanceof Date ? v.getTime() : typeof s === "number" ? s : Date.parse(s);
+    return Number.isFinite(t) ? t : null;
+  }
+  function _parts(t) {
+    const out = {};
+    for (const p of new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "2-digit", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t)))
+      out[p.type] = p.value;
+    return out;
+  }
+  function fmtClock(v) {
+    const t = parseTs(v);
+    if (t === null)
+      return "";
+    const p = _parts(t);
+    return `${p.hour}:${p.minute}`;
+  }
+  function fmtDate(v, now = Date.now()) {
+    const t = parseTs(v);
+    if (t === null)
+      return "";
+    const diff = now - t;
+    if (diff < 0 || diff < 6e4)
+      return "just now";
+    if (diff < 36e5)
+      return `${Math.floor(diff / 6e4)} min ago`;
+    if (diff < 864e5)
+      return `${Math.floor(diff / 36e5)} h ago`;
+    const p = _parts(t);
+    return `${Number(p.day)} ${_MON[Number(p.month) - 1]} ${p.hour}:${p.minute}`;
+  }
+
   // apps/dashboard/static/src/failures/failures.js
   async function fetchFailures(project, category) {
     let url = "/api/failures?project=" + encodeURIComponent(project);
@@ -9833,17 +9876,7 @@ ${log || ""}`;
   function _fmtTs(ts) {
     if (!ts)
       return "";
-    try {
-      const d = new Date(_normalizeTs(ts));
-      return d.toLocaleString(void 0, {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit"
-      });
-    } catch (_) {
-      return String(ts);
-    }
+    return fmtDate(_normalizeTs(String(ts))) || String(ts);
   }
   function _renderRows(rows) {
     if (!rows || rows.length === 0) {
@@ -10429,11 +10462,7 @@ ${log || ""}`;
     return vals.reduce((a, b) => a + b, 0) / vals.length * (c.running + c.queued);
   }
   function clockTime(iso) {
-    const t = _ms(iso);
-    if (t === null)
-      return "";
-    const d = new Date(t);
-    return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+    return fmtClock(iso);
   }
   function skipLabel(run) {
     return run && run.current_issue != null ? `Skip #${run.current_issue}` : "Skip current ticket";
@@ -10633,12 +10662,7 @@ ${log || ""}`;
     failure: "background:var(--red-bg);color:var(--red)"
   };
   function fmtEventTime(iso) {
-    const t = Date.parse(iso);
-    if (!Number.isFinite(t))
-      return "";
-    const d = new Date(t);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    return fmtClock(iso);
   }
   var REASON_MAX = 120;
   function eventTicket(e) {
@@ -10670,7 +10694,13 @@ ${log || ""}`;
     const btn = raw ? `<button type="button" class="btn sm run-ev-toggle" aria-expanded="${isOpen}" data-ev-key="${key}" style="margin-left:auto;flex:none">details</button>` : "";
     const panel = raw && isOpen ? `<pre class="run-ev-raw mono" style="margin:0;padding:6px 16px 8px 16px;white-space:pre-wrap;font-size:12px;color:var(--text-sub)">${_esc8(raw)}</pre>` : "";
     const sep = `<span style="color:var(--text-sub)">\xB7</span>`;
-    return `<div class="run-ev-item" data-event-type="${_esc8(type)}"><div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden"><span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc8(fmtEventTime(e.at))}</span>${sep}<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc8(EVENT_LABEL[type])}</span>${sep}<span class="mono run-ev-ticket" style="flex:none">${tk != null ? "#" + _esc8(tk) : "\u2014"}</span>${sep}<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc8(eventReason(e))}</span>${btn}</div>${panel}</div>`;
+    const time = fmtEventTime(e.at);
+    const timeHtml = time ? `<span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc8(time)}</span>${sep}` : "";
+    const open = `<div class="run-ev-item" data-event-type="${_esc8(type)}"><div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden">`;
+    if (type === "dispatched") {
+      return open + timeHtml + `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)">${_esc8(EVENT_LABEL[type])} ${_esc8(eventReason(e))}</span>${btn}</div>${panel}</div>`;
+    }
+    return open + timeHtml + `<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc8(EVENT_LABEL[type])}</span>${sep}` + (tk != null ? `<span class="mono run-ev-ticket" style="flex:none">#${_esc8(tk)}</span>${sep}` : "") + `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc8(eventReason(e))}</span>${btn}</div>${panel}</div>`;
   }
   function eventsHtml(events) {
     const list = events && events.length ? events.map((e) => eventRowHtml(e)).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
@@ -10691,15 +10721,8 @@ ${log || ""}`;
     if (top !== null)
       body.scrollTop = top;
   }
-  var _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function fmtLastRun(iso, now = Date.now()) {
-    const t = Date.parse(iso || "");
-    if (!Number.isFinite(t))
-      return "";
-    const d = new Date(t), p2 = (n) => String(n).padStart(2, "0");
-    const days = Math.floor(Math.max(0, now - t) / 864e5);
-    const ago = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
-    return `${d.getUTCDate()} ${_MON[d.getUTCMonth()]} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}, ${ago}`;
+    return fmtDate(iso, now);
   }
   function idleHtml(idle, now = Date.now()) {
     const last = idle && idle.last_run;

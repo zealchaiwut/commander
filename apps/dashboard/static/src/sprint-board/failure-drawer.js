@@ -314,6 +314,11 @@ async function _saveAndRetry() {
   await submitRetry();
 }
 
+/** Failure drawer opens only for failed tickets; an absent status (history/board rows) is allowed. */
+export function isFailedStatus(status) {
+  return status === undefined || status === null || status === "" || status === "failed";
+}
+
 export function failureDrawerInit(doc = globalThis.document, f = globalThis.fetch) {
   if (!doc || doc.__failureDrawerInit) return;
   doc.__failureDrawerInit = true;
@@ -331,6 +336,7 @@ export function failureDrawerInit(doc = globalThis.document, f = globalThis.fetc
     const lg = t.closest("[data-fd-log]");
     if (lg) {
       if (e.preventDefault) e.preventDefault();
+      if (!isFailedStatus(lg.dataset.fdStatus)) return; // only failed tickets open the drawer
       if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
         return void openFailureDrawer({
           issue: _st.issue, sprint: _st.sprint, project: _st.project,

@@ -6122,6 +6122,9 @@ ${log || ""}`;
     _st.pending = false;
     await submitRetry();
   }
+  function isFailedStatus(status) {
+    return status === void 0 || status === null || status === "" || status === "failed";
+  }
   function failureDrawerInit(doc = globalThis.document, f = globalThis.fetch) {
     if (!doc || doc.__failureDrawerInit)
       return;
@@ -6150,6 +6153,8 @@ ${log || ""}`;
       if (lg) {
         if (e.preventDefault)
           e.preventDefault();
+        if (!isFailedStatus(lg.dataset.fdStatus))
+          return;
         if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
           return void openFailureDrawer({
             issue: _st.issue,
@@ -6428,7 +6433,7 @@ ${log || ""}`;
         expanded: _s.expanded,
         logAttrs: (r) => {
           const run = _s.run || {};
-          return `data-fd-log="${_esc3(r.issue)}" data-fd-sprint="${_esc3(run.sprint_label || "")}" data-fd-project="${_esc3(run.repo || "")}" data-fd-title="${_esc3(r.title || "")}" data-fd-reason="${_esc3(r.reason || "")}"`;
+          return `data-fd-log="${_esc3(r.issue)}" data-fd-sprint="${_esc3(run.sprint_label || "")}" data-fd-status="${_esc3(r.status)}" data-fd-project="${_esc3(run.repo || "")}" data-fd-title="${_esc3(r.title || "")}" data-fd-reason="${_esc3(r.reason || "")}"`;
         }
       });
     _syncTimer();
@@ -10672,7 +10677,7 @@ ${log || ""}`;
     return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
   }
   function logTailShellHtml(target) {
-    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc8(target.issue)} \xB7 ${_esc8(target.agent)}</span><span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span><a class="btn sm run-log-full" href="${_esc8(fullLogUrl(target))}" data-fd-log="${_esc8(target.issue)}" data-fd-sprint="${_esc8(target.sprint)}" data-fd-project="${_esc8(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
+    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc8(target.issue)} \xB7 ${_esc8(target.agent)}</span><span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span><a class="btn sm run-log-full" href="${_esc8(fullLogUrl(target))}" data-lv-open="${_esc8(target.issue)}" data-lv-run="${_esc8(target.runId)}" data-lv-step="${_esc8(target.agent)}">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
   }
   var _lastLog = null;
   function applyLogText(body, text) {
@@ -10893,6 +10898,155 @@ ${log || ""}`;
     doc.addEventListener("visibilitychange", () => {
       if (doc.hidden)
         runLogEventsStop();
+    });
+  }
+
+  // apps/dashboard/static/src/run/log-viewer.js
+  var _esc9 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var POLL_MS2 = 3e3;
+  var lvState = { open: false, issue: null, step: "", runId: "", text: "", follow: true, key: 0 };
+  var _timer2 = null;
+  var _doc2 = null;
+  var _fetch2 = null;
+  var _seg2 = (v) => encodeURIComponent(String(v));
+  function viewerLogUrl({ runId, issue, step }) {
+    return `/api/sprints/dispatch/${_seg2(runId)}/log?issue=${_seg2(issue)}&step=${_seg2(step)}&tail=100000`;
+  }
+  function followAfterScroll(el) {
+    return isAtBottom(el);
+  }
+  function viewerHtml(st, raw = isRaw()) {
+    return `<div class="lv-overlay" data-ref="run.log-viewer" role="dialog" aria-label="Full log" style="position:fixed;inset:0;z-index:var(--z-sticky-top,100);display:flex;flex-direction:column;background:var(--surface,#fff)"><div class="lv-bar" style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border,#e4e4e7)"><b>Full log</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc9(st.issue)} \xB7 ${_esc9(st.step)}</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center"><span class="lv-toggle">${feedToggleHtml(raw)}</span><button type="button" class="btn sm lv-follow" aria-pressed="${st.follow}">Follow tail${st.follow ? ": on" : ": off"}</button><button type="button" class="btn sm lv-copy">Copy</button><button type="button" class="btn sm lv-close" aria-label="Close">Close</button></span></div><pre class="lv-body mono" style="flex:1;margin:0;overflow:auto;padding:12px 16px;white-space:pre-wrap;font-size:12px;background:var(--surface-2,#18181b);color:var(--text)"></pre></div>`;
+  }
+  function _root2() {
+    let r = _doc2.getElementById("lv-root");
+    if (!r) {
+      r = _doc2.createElement("div");
+      r.id = "lv-root";
+      _doc2.body.appendChild(r);
+    }
+    return r;
+  }
+  function _paintBody() {
+    const body = _doc2 && _doc2.querySelector("#lv-root .lv-body");
+    if (!body)
+      return;
+    const t = lvState.text;
+    if (isRaw() || !hasStreamJson(t))
+      body.textContent = t;
+    else
+      body.innerHTML = feedBodyHtml(t, false);
+    if (lvState.follow)
+      body.scrollTop = body.scrollHeight;
+  }
+  function _paintChrome() {
+    const r = _doc2.getElementById("lv-root");
+    if (!r)
+      return;
+    const f = r.querySelector(".lv-follow");
+    if (f) {
+      f.setAttribute("aria-pressed", String(lvState.follow));
+      f.textContent = `Follow tail${lvState.follow ? ": on" : ": off"}`;
+    }
+    const tg = r.querySelector(".lv-toggle");
+    if (tg)
+      tg.innerHTML = feedToggleHtml(isRaw());
+  }
+  async function lvFetch() {
+    if (!lvState.open || !_fetch2)
+      return;
+    const key = lvState.key;
+    try {
+      const r = await _fetch2(viewerLogUrl(lvState));
+      if (key !== lvState.key || !lvState.open)
+        return;
+      lvState.text = r.ok ? await r.text() : `Log unavailable (HTTP ${r.status})`;
+    } catch (_) {
+      if (key !== lvState.key)
+        return;
+      lvState.text = "Log unavailable";
+    }
+    _paintBody();
+  }
+  function openLogViewer({ runId, issue, step }, doc = globalThis.document, f = globalThis.fetch) {
+    _doc2 = doc;
+    _fetch2 = f ? f.bind(globalThis) : null;
+    Object.assign(lvState, { open: true, issue, step, runId, text: "", follow: true, key: lvState.key + 1 });
+    _root2().innerHTML = viewerHtml(lvState);
+    if (_timer2)
+      clearInterval(_timer2);
+    _timer2 = setInterval(lvFetch, POLL_MS2);
+    return lvFetch();
+  }
+  function closeLogViewer() {
+    lvState.open = false;
+    lvState.key += 1;
+    if (_timer2) {
+      clearInterval(_timer2);
+      _timer2 = null;
+    }
+    const r = _doc2 && _doc2.getElementById("lv-root");
+    if (r)
+      r.innerHTML = "";
+  }
+  function copyLog(nav = globalThis.navigator) {
+    return nav && nav.clipboard ? nav.clipboard.writeText(lvState.text) : Promise.resolve();
+  }
+  function handleViewerClick(e, doc = globalThis.document, f = globalThis.fetch) {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t)
+      return false;
+    const open = t.closest("[data-lv-open]");
+    if (open) {
+      if (e.preventDefault)
+        e.preventDefault();
+      openLogViewer({ runId: open.dataset.lvRun, issue: open.dataset.lvOpen, step: open.dataset.lvStep }, doc, f);
+      return true;
+    }
+    if (!lvState.open)
+      return false;
+    if (t.closest(".lv-close")) {
+      closeLogViewer();
+      return true;
+    }
+    if (t.closest(".lv-copy")) {
+      copyLog();
+      return true;
+    }
+    if (t.closest(".lv-follow")) {
+      lvState.follow = !lvState.follow;
+      _paintChrome();
+      _paintBody();
+      return true;
+    }
+    return false;
+  }
+  function logViewerInit(doc = globalThis.document, f = globalThis.fetch) {
+    if (!doc || doc.__logViewerInit)
+      return;
+    doc.__logViewerInit = true;
+    doc.addEventListener("click", (e) => {
+      handleViewerClick(e, doc, f);
+    });
+    doc.addEventListener("scroll", (e) => {
+      const el = e.target;
+      if (lvState.open && el && el.classList && el.classList.contains("lv-body")) {
+        const on = followAfterScroll(el);
+        if (on !== lvState.follow) {
+          lvState.follow = on;
+          _doc2 = doc;
+          _paintChrome();
+        }
+      }
+    }, true);
+    doc.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && lvState.open)
+        closeLogViewer();
+    });
+    feedInit(doc, () => {
+      _doc2 = doc;
+      _paintChrome();
+      _paintBody();
     });
   }
 
@@ -11913,6 +12067,7 @@ ${log || ""}`;
   globalThis.runLogEventsStop = runLogEventsStop;
   globalThis.runIdleUpdate = runIdleUpdate;
   runLogEventsInit();
+  logViewerInit();
   root.fetchRunReasoning = fetchRunReasoning;
   globalThis.fetchRunReasoning = fetchRunReasoning;
   root.startDevReportAutoRefresh = startDevReportAutoRefresh;

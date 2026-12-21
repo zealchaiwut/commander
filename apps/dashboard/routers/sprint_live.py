@@ -426,6 +426,13 @@ def post_mirror_resync(request: Request, project: str):
             _resync_last.pop(repo, None)  # a failed run must not lock out the retry
         raise HTTPException(502, detail=f"GitHub sync failed: {exc}")
 
+    lifecycle_completed: list[str] = []
+    try:
+        from routers.sprint_lifecycle_sweep import sweep_project  # noqa: PLC0415
+        lifecycle_completed = sweep_project(repo)
+    except Exception as exc:
+        logger.warning("lifecycle sweep failed for %s: %s", repo, exc)
+
     after = _mirror_snapshot(repo)
     added = sum(1 for n in after if n not in before)
     removed = sum(1 for n in before if n not in after)
@@ -439,6 +446,7 @@ def post_mirror_resync(request: Request, project: str):
         "project": repo,
         "last_synced_at": db.get_sync_updated_at(f"issues:{repo}"),
         "added": added, "changed": changed, "removed": removed,
+        "lifecycle_completed": lifecycle_completed,
     }
 
 

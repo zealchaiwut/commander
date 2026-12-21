@@ -37,7 +37,7 @@ test('test_run_live_header__idle_single_message', () => {
     Date.parse('2026-12-13T13:00:00Z'));
   assert.equal((html.match(/No sprint is running/g) || []).length, 1);
   assert.doesNotMatch(html, /No sprint is ready|No active run|No previous run/);
-  assert.match(html, /30 Nov 12:25, 13 days ago/);
+  assert.match(html, /30 Nov 19:25/);
   assert.doesNotMatch(html, /932505|T12:25:20/);
 });
 

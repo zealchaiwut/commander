@@ -193,7 +193,7 @@
       if (root) close();
       if (!styled) { var s = doc.createElement("style"); s.id = "mds-style"; s.textContent = CSS; doc.head.appendChild(s); styled = true; }
       var status = cs() && cs().getLatest ? cs().getLatest() : null;
-      st = { ctx: ctx, mode: "overnight", signoff: false, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
+      st = { ctx: ctx, mode: "overnight", signoff: true, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
       opener = doc.activeElement;
       root = doc.createElement("div"); root.className = "mds-root"; root.setAttribute("data-ref", "m.dispatch");
       root.innerHTML = sheetHtml(ctx, st);

@@ -233,6 +233,13 @@ def _validate_settings_body(body: dict) -> None:
                     status_code=422,
                     detail=f"Field '{key}' must be between {meta['min']} and {meta['max']}.",
                 )
+    for key, value in body.items():
+        choices = (KNOWN_FIELDS.get(key) or {}).get("choices")
+        if choices is not None and value is not None and value not in choices:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Field '{key}' must be one of {choices}.",
+            )
     if body.get("usage_budgets") is not None:
         _validate_usage_budgets(body["usage_budgets"])
     if "coder_backend" in body and body["coder_backend"] not in _VALID_CODER_BACKENDS:

@@ -20,6 +20,7 @@
   </script>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/design.css">
   <script src="/static/diagnostics-banner.js"></script>
   <style>
     /* ── Variables ── */
@@ -9410,7 +9411,11 @@
       .fbox-table td:nth-child(6) { display: none; }
     }
 
-  </style>
+      .gss-card-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+    .settings-section.ds-card { margin-bottom: var(--space-4); }
+    .notif-row.ds-switch { justify-content: space-between; width: 100%; position: relative; }
+    .notif-row.ds-switch .ds-switch__track { flex: none; }
+</style>
 </head>
 <body>
 
@@ -9465,13 +9470,6 @@
                       onclick="closeCreateMenu();openBulkCreate()" title="Draft many issues at once">Bulk create</button>
               <button class="proj-create-item" role="menuitem" type="button"
                       onclick="closeCreateMenu();_smgmtArRefreshNow(event)">Refresh now</button>
-              <div class="smgmt-ar-menu-divider"></div>
-              <div class="proj-ar-current" role="presentation">Auto-refresh: <span id="smgmt-ar-pill-label">30s</span></div>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="5"  onclick="_smgmtArSelect(5)">Refresh every 5s</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="15" onclick="_smgmtArSelect(15)">Refresh every 15s</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="30" onclick="_smgmtArSelect(30)">Refresh every 30s</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="60" onclick="_smgmtArSelect(60)">Refresh every 1m</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="0" onclick="_smgmtArTurnOff()">Auto-refresh off</button>
             </div>
           </div>
         </div>
@@ -10142,65 +10140,67 @@
           </div>
 
           <div class="global-settings-local">
-            <div class="settings-section" data-ref="global-settings.subsections">
-              <div class="settings-section-title">Diagnostics and reports</div>
-              <div class="settings-row"><a href="/settings/diagnostics" data-ref="global-settings.diagnostics"><i class="ti ti-heart-rate-monitor"></i> Diagnostics</a></div>
-              <div class="settings-row"><a href="/settings/dev-report" data-ref="global-settings.dev-report"><i class="ti ti-report"></i> Dev report</a></div>
+            <div class="settings-section ds-card" data-ref="global-settings.subsections">
+              <div class="ds-card__head"><h3>Diagnostics and reports</h3></div>
+              <div class="gss-card-actions">
+                <a class="ds-btn" href="/settings/diagnostics" data-ref="global-settings.diagnostics"><i class="ti ti-heart-rate-monitor"></i> Diagnostics</a>
+                <a class="ds-btn" href="/settings/dev-report" data-ref="global-settings.dev-report"><i class="ti ti-report"></i> Dev report</a>
+              </div>
             </div>
 
-            <div class="settings-section">
-              <div class="settings-section-title">Appearance</div>
+            <div class="settings-section ds-card">
+              <div class="ds-card__head"><h3>Appearance</h3></div>
               <div class="settings-row">
                 <label class="settings-label">Theme</label>
-                <div class="settings-btn-group" id="settings-theme-btns">
-                  <button class="settings-btn" data-value="light" onclick="settingsSetTheme('light')">Light</button>
-                  <button class="settings-btn" data-value="dark" onclick="settingsSetTheme('dark')">Dark</button>
-                  <button class="settings-btn" data-value="system" onclick="settingsSetTheme('system')">System</button>
+                <div class="ds-seg" id="settings-theme-btns" role="group" aria-label="Theme">
+                  <button class="ds-seg__item" data-value="light" onclick="settingsSetTheme('light')">Light</button>
+                  <button class="ds-seg__item" data-value="dark" onclick="settingsSetTheme('dark')">Dark</button>
+                  <button class="ds-seg__item" data-value="system" onclick="settingsSetTheme('system')">System</button>
                 </div>
               </div>
             </div>
 
-            <div class="settings-section" id="notif-settings-section" data-ref="m.notif-toggles">
-              <div class="settings-section-title">Phone notifications</div>
+            <div class="settings-section ds-card" id="notif-settings-section" data-ref="m.notif-toggles">
+              <div class="ds-card__head"><h3>Phone notifications</h3></div>
               <div class="settings-hint" style="margin-bottom:8px">All four are on by default.</div>
               <div id="notif-toggle-list"></div>
               <div class="settings-hint" id="notif-channel" style="margin:8px 0">Channel: checking…</div>
               <div id="notif-push-box" hidden>
-                <button class="settings-btn" type="button" id="notif-push-subscribe">Enable Web Push</button>
+                <button class="ds-btn" type="button" id="notif-push-subscribe">Enable Web Push</button>
               </div>
               <div id="notif-ntfy-box" hidden>
                 <label class="notif-field">ntfy topic<input type="text" id="notif-ntfy-topic" autocomplete="off" autocapitalize="none"></label>
                 <label class="notif-field">ntfy server (optional)<input type="url" id="notif-ntfy-server" placeholder="https://ntfy.sh" autocomplete="off"></label>
-                <button class="settings-btn" type="button" id="notif-ntfy-save">Save ntfy</button>
+                <button class="ds-btn" type="button" id="notif-ntfy-save">Save ntfy</button>
               </div>
-              <button class="settings-btn" type="button" id="notif-test-btn">Send test notification</button>
+              <button class="ds-btn" type="button" id="notif-test-btn">Send test notification</button>
               <div class="settings-hint" id="notif-status" role="status" aria-live="polite"></div>
             </div>
 
-            <div class="settings-section" id="gss-gh-auth-section">
-              <div class="settings-section-title">GitHub CLI</div>
+            <div class="settings-section ds-card" id="gss-gh-auth-section">
+              <div class="ds-card__head"><h3>GitHub CLI</h3></div>
               <div class="settings-row gss-gh-auth-status">
                 <span class="gss-gh-auth-pill gss-gh-auth-pill--bad" id="gss-gh-auth-pill">Checking…</span>
                 <span class="settings-hint" id="gss-gh-auth-hint"></span>
               </div>
               <div class="gss-gh-auth-actions">
-                <button class="settings-btn active" type="button" id="gss-gh-auth-start-btn" onclick="gssGhAuthStart()">
+                <button class="ds-btn ds-btn--primary" type="button" id="gss-gh-auth-start-btn" onclick="gssGhAuthStart()">
                   <i class="ti ti-brand-github"></i> Sign in with GitHub
                 </button>
-                <button class="settings-btn" type="button" id="gss-gh-auth-enter-btn" onclick="gssGhAuthSendEnter()" hidden>
+                <button class="ds-btn" type="button" id="gss-gh-auth-enter-btn" onclick="gssGhAuthSendEnter()" hidden>
                   Open browser / continue
                 </button>
-                <button class="settings-btn" type="button" id="gss-gh-auth-cancel-btn" onclick="gssGhAuthCancel()" hidden>
+                <button class="ds-btn" type="button" id="gss-gh-auth-cancel-btn" onclick="gssGhAuthCancel()" hidden>
                   Cancel
                 </button>
-                <button class="settings-btn" type="button" onclick="gssGhAuthRefresh()">
+                <button class="ds-btn" type="button" onclick="gssGhAuthRefresh()">
                   <i class="ti ti-refresh"></i> Refresh status
                 </button>
               </div>
               <div class="gss-gh-auth-code-wrap" id="gss-gh-auth-code-wrap" hidden>
                 <div class="gss-gh-auth-code-label">One-time code: enter on GitHub</div>
                 <div class="gss-gh-auth-code" id="gss-gh-auth-code">----</div>
-                <a class="settings-btn active" id="gss-gh-auth-url" href="https://github.com/login/device" target="_blank" rel="noopener">
+                <a class="ds-btn ds-btn--primary" id="gss-gh-auth-url" href="https://github.com/login/device" target="_blank" rel="noopener">
                   Open GitHub login
                 </a>
               </div>
@@ -10208,38 +10208,37 @@
               <div class="settings-row gss-gh-auth-token-row">
                 <input class="settings-input" id="gss-gh-auth-token" type="password"
                        placeholder="Paste personal access token (optional)" autocomplete="off">
-                <button class="settings-btn" type="button" onclick="gssGhAuthToken()">Use token</button>
+                <button class="ds-btn" type="button" onclick="gssGhAuthToken()">Use token</button>
               </div>
               <span class="settings-hint">Runs <code>gh auth login</code> on this machine. Scopes: repo, read:org, gist.</span>
             </div>
 
-            <div class="settings-section">
-              <div class="settings-section-title">Refresh</div>
+            <div class="settings-section ds-card">
+              <div class="ds-card__head"><h3>Refresh</h3></div>
               <div class="settings-row">
-                <label class="settings-label">Auto-refresh interval</label>
-                <div class="settings-btn-group" id="settings-ar-btns">
-                  <button class="settings-btn" data-value="0"  onclick="settingsSetAutoRefresh(0)">Off</button>
-                  <button class="settings-btn" data-value="1"  onclick="settingsSetAutoRefresh(1)">1s</button>
-                  <button class="settings-btn" data-value="2"  onclick="settingsSetAutoRefresh(2)">2s</button>
-                  <button class="settings-btn" data-value="5"  onclick="settingsSetAutoRefresh(5)">5s</button>
-                  <button class="settings-btn" data-value="10" onclick="settingsSetAutoRefresh(10)">10s</button>
+                <label class="settings-label">Auto-refresh</label>
+                <div class="ds-seg" id="settings-ar-btns" role="group" aria-label="Auto-refresh">
+                  <button class="ds-seg__item" data-value="0"  onclick="settingsSetAutoRefresh(0)">Off</button>
+                  <button class="ds-seg__item" data-value="10" onclick="settingsSetAutoRefresh(10)">10s</button>
+                  <button class="ds-seg__item" data-value="30" onclick="settingsSetAutoRefresh(30)">30s</button>
+                  <button class="ds-seg__item" data-value="60" onclick="settingsSetAutoRefresh(60)">1m</button>
                 </div>
-                <span class="settings-hint">Controls the Sprint Mgmt board refresh rate</span>
+                <span class="settings-hint">Refreshes the board and header data. Default 30s.</span>
               </div>
               <div class="settings-row">
                 <label class="settings-label">History cache TTL</label>
-                <div class="settings-btn-group" id="settings-histttl-btns">
-                  <button class="settings-btn" data-value="1"  onclick="settingsSetHistoryTtl(1)">1m</button>
-                  <button class="settings-btn" data-value="5"  onclick="settingsSetHistoryTtl(5)">5m</button>
-                  <button class="settings-btn" data-value="15" onclick="settingsSetHistoryTtl(15)">15m</button>
-                  <button class="settings-btn" data-value="30" onclick="settingsSetHistoryTtl(30)">30m</button>
+                <div class="ds-seg" id="settings-histttl-btns" role="group" aria-label="History cache TTL">
+                  <button class="ds-seg__item" data-value="1"  onclick="settingsSetHistoryTtl(1)">1m</button>
+                  <button class="ds-seg__item" data-value="5"  onclick="settingsSetHistoryTtl(5)">5m</button>
+                  <button class="ds-seg__item" data-value="15" onclick="settingsSetHistoryTtl(15)">15m</button>
+                  <button class="ds-seg__item" data-value="30" onclick="settingsSetHistoryTtl(30)">30m</button>
                 </div>
                 <span class="settings-hint">How long the History pane serves from cache before a reload; "Refresh all" always forces one</span>
               </div>
             </div>
 
-            <div class="settings-section">
-              <div class="settings-section-title">Ticket Defaults</div>
+            <div class="settings-section ds-card">
+              <div class="ds-card__head"><h3>Ticket Defaults</h3></div>
               <div class="settings-row">
                 <label class="settings-label" for="settings-default-labels">Default labels</label>
                 <input class="settings-input" id="settings-default-labels" type="text"
@@ -10722,10 +10721,7 @@ function settingsInitValues() {
   const theme = localStorage.getItem(_settingsKey('theme')) || localStorage.getItem('theme') || 'light';
   settingsUpdateThemeBtns(theme);
 
-  const arSettings = localStorage.getItem(_settingsKey('autoRefresh'));
-  const arLegacy   = localStorage.getItem('smgmt-ar-interval');
-  const ar = arSettings !== null ? arSettings : (arLegacy !== null ? arLegacy : '30');
-  settingsUpdateArBtns(ar);
+  settingsUpdateArBtns(_settingsArValue());
 
   const labels = localStorage.getItem(_settingsKey('defaultLabels')) || '';
   const labelsEl = document.getElementById('settings-default-labels');
@@ -10733,15 +10729,22 @@ function settingsInitValues() {
 }
 
 function settingsUpdateThemeBtns(value) {
-  document.querySelectorAll('#settings-theme-btns .settings-btn').forEach(function(btn) {
-    btn.classList.toggle('active', btn.dataset.value === value);
+  document.querySelectorAll('#settings-theme-btns .ds-seg__item').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.value === value);
   });
+}
+
+// Auto-refresh is ONE setting: Off/10s/30s/1m, default 30s (#3004).
+const _SETTINGS_AR_OPTIONS = [0, 10, 30, 60];
+function _settingsArValue() {
+  const raw = parseInt(localStorage.getItem(_settingsKey('autoRefresh')), 10);
+  return _SETTINGS_AR_OPTIONS.includes(raw) ? raw : 30;
 }
 
 function settingsUpdateArBtns(value) {
   const v = String(value);
-  document.querySelectorAll('#settings-ar-btns .settings-btn').forEach(function(btn) {
-    btn.classList.toggle('active', btn.dataset.value === v);
+  document.querySelectorAll('#settings-ar-btns .ds-seg__item').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.value === v);
   });
 }
 
@@ -10753,9 +10756,11 @@ function settingsSetTheme(value) {
 }
 
 function settingsSetAutoRefresh(value) {
-  const n = Number(value);
+  const n = _SETTINGS_AR_OPTIONS.includes(Number(value)) ? Number(value) : 30;
   localStorage.setItem(_settingsKey('autoRefresh'), String(n));
   settingsUpdateArBtns(n);
+  fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ auto_refresh_seconds: n }) }).then(invalidateSettings).catch(function () {});
   if (n === 0) {
     _smgmtArTurnOff();
   } else {
@@ -10765,8 +10770,8 @@ function settingsSetAutoRefresh(value) {
 
 function settingsUpdateHistTtlBtns(value) {
   const v = String(value);
-  document.querySelectorAll('#settings-histttl-btns .settings-btn').forEach(function(btn) {
-    btn.classList.toggle('active', btn.dataset.value === v);
+  document.querySelectorAll('#settings-histttl-btns .ds-seg__item').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.value === v);
   });
 }
 
@@ -21364,7 +21369,7 @@ function _smgmtArInit() {
   const settingRaw = parseInt(localStorage.getItem(_settingsKey('autoRefresh')), 10);
   const legacyRaw  = parseInt(localStorage.getItem(_AR_LS_KEY), 10);
   const raw = !isNaN(settingRaw) ? settingRaw : legacyRaw;
-  _arInterval = _AR_INTERVALS.includes(raw) ? raw : (raw === 0 ? 0 : 30);
+  _arInterval = [10, 30, 60].includes(raw) ? raw : (raw === 0 ? 0 : 30);
   _smgmtArStartTicker();
   _smgmtArUpdatePill();
 }
@@ -24919,6 +24924,12 @@ async function globalSettingsLoad() {
     _gssRender(data);
     const ttl = Number(data.history_cache_ttl_min) || 5;
     settingsUpdateHistTtlBtns(ttl);
+    const arSrv = Number(data.auto_refresh_seconds);
+    if (_SETTINGS_AR_OPTIONS.includes(arSrv)) {
+      localStorage.setItem(_settingsKey('autoRefresh'), String(arSrv));
+      settingsUpdateArBtns(arSrv);
+      if (arSrv === 0) _smgmtArTurnOff(); else if (arSrv !== _arInterval) _smgmtArSelect(arSrv);
+    }
     if (typeof _histSetTtlMin === 'function') _histSetTtlMin(ttl);
   } catch (err) {
     bodyEl.innerHTML =
@@ -28642,11 +28653,12 @@ async function scaffoldApplyConfirm() {
     box.innerHTML = '';
     LABELS.forEach(function (p) {
       var label = document.createElement('label');
-      label.className = 'notif-row';
+      label.className = 'notif-row ds-switch';
       var span = document.createElement('span');
       span.textContent = p[1];
       var cb = document.createElement('input');
       cb.type = 'checkbox';
+      cb.setAttribute('role', 'switch');
       cb.checked = state[p[0]] !== false;
       cb.setAttribute('data-notif', p[0]);
       cb.addEventListener('change', function () {
@@ -28657,7 +28669,8 @@ async function scaffoldApplyConfirm() {
           .then(function (r) { if (!r.ok) cb.checked = !cb.checked; })
           .catch(function () { cb.checked = !cb.checked; });
       });
-      label.appendChild(span); label.appendChild(cb);
+      var track = document.createElement('span'); track.className = 'ds-switch__track';
+      label.appendChild(span); label.appendChild(cb); label.appendChild(track);
       box.appendChild(label);
     });
   }

@@ -38,9 +38,11 @@ test('no raw text: no details control', () => {
   const h = eventRowHtml({ type: 'dispatched', at: '2026-01-01T10:00:00Z', message: '' }, false);
   assert.ok(!h.includes('run-ev-toggle'));
 });
-test('missing ticket renders em-dash placeholder', () => {
+test('missing ticket renders cleanly with no placeholder', () => {
   assert.equal(eventTicket({ type: 'failure', message: 'no ticket' }), null);
-  assert.match(eventRowHtml({ type: 'failure', at: 'x', message: 'no ticket' }, false), /run-ev-ticket[^>]*>—</);
+  const h = eventRowHtml({ type: 'failure', at: 'x', message: 'no ticket' }, false);
+  assert.doesNotMatch(h, /run-ev-ticket/);
+  assert.doesNotMatch(h, /·—·|>—</);
 });
 test('click on details toggles expand then collapse (through the real handler)', async () => {
   let listener, html = '';

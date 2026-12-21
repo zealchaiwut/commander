@@ -6116,6 +6116,41 @@ ${log || ""}`;
       return row;
     });
   }
+  var SIZE_EST_S = { XS: 180, S: 300, M: 900, L: 1800, XL: 2700 };
+  function timingBarHtml(r) {
+    const actual = (r.steps || []).reduce((a, s) => a + (Number(s.duration) > 0 ? Number(s.duration) : 0), 0);
+    const est = SIZE_EST_S[String(r.size || "").toUpperCase()] || 0;
+    if (!est && !actual)
+      return "";
+    const max = Math.max(est, actual);
+    const estPct = est ? est / max * 100 : 0;
+    const actPct = actual / max * 100;
+    const over = est && actual > est;
+    return `<span class="run-tk-bar" data-ref="run.ticket-timing" data-est="${est}" data-actual="${Math.round(actual)}" style="position:relative;display:inline-block;width:96px;height:6px;flex:none">` + (est ? `<span class="run-tk-bar-est" style="position:absolute;left:0;top:0;height:100%;width:${estPct.toFixed(1)}%;background:var(--surface-2);border:1px solid var(--border);box-sizing:border-box;border-radius:3px"></span>` : "") + (actual ? `<span class="run-tk-bar-act" style="position:absolute;left:0;top:1px;height:4px;width:${actPct.toFixed(1)}%;background:${r.failed || over ? "var(--red)" : "var(--blue)"};border-radius:2px"></span>` : "") + `</span>`;
+  }
+  function deriveWrapUp(run) {
+    if (!run || !(run.ticket_statuses || []).length)
+      return null;
+    const outs = (run.outcomes || []).filter((o) => o.step === "reviewer" || o.step === "documentor");
+    const ticketsDone = run.ticket_statuses.every((t) => t.status === "done" || t.status === "skipped");
+    let status = "queued";
+    if (run.sprint_failure)
+      status = "failed";
+    else if (run.status === "done")
+      status = "done";
+    else if (ticketsDone && run.status === "running")
+      status = "running";
+    const dur = outs.reduce((a, o) => a + (Number(o.duration_s) > 0 ? Number(o.duration_s) : 0), 0);
+    return { status, duration: dur || null, message: run.sprint_failure ? String(run.sprint_failure.message || "") : "" };
+  }
+  function wrapUpRowHtml(w) {
+    if (!w)
+      return "";
+    const icon = w.status === "done" ? "\u2713" : w.status === "failed" ? "\u2715" : w.status === "running" ? "\u25CF" : "\u25CB";
+    const color = w.status === "done" ? "var(--green)" : w.status === "failed" ? "var(--red)" : w.status === "running" ? "var(--blue)" : "var(--text-sub)";
+    const d = fmtDuration(w.duration);
+    return `<div class="run-tk-wrapup" data-ref="run.wrapup-row" data-status="${_esc2(w.status)}" style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid var(--border)"><span style="color:${color};font-weight:700">${icon}</span><div style="flex:1;min-width:0"><span class="run-tk-title">Sprint wrap-up</span> <span style="color:var(--text-sub);font-size:12px">docs \xB7 review \xB7 full suite</span>` + (w.message ? `<div style="font-size:12px;color:var(--red)">${_esc2(w.message)}</div>` : "") + `</div><span class="run-tk-status">${_esc2(w.status)}${d ? ` \xB7 ${_esc2(d)}` : ""}</span></div>`;
+  }
   var CHIP = {
     ok: "background:var(--green-bg);color:var(--green)",
     failed: "background:var(--red-bg);color:var(--red)",
@@ -6146,12 +6181,12 @@ ${log || ""}`;
     const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc2(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
     let body;
     if (compact) {
-      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc2(r.retryQueued || r.status)}</span>${chips}`;
+      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc2(r.retryQueued || r.status)}</span>${chips}${timingBarHtml(r)}`;
     } else if (r.failed) {
-      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" title="${_esc2(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc2(r.summary)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc2(retry.error)}</div>` : "") + `</div>${chips}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc2(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" title="${_esc2(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc2(r.summary)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc2(retry.error)}</div>` : "") + `</div>${chips}${timingBarHtml(r)}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc2(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
       const rq = r.retryQueued ? `<span class="run-tk-status run-tk-retry-queued" data-ref="run.ticket-status">${_esc2(r.retryQueued)}</span>` : "";
-      body = `<div style="flex:1;min-width:0">${title}</div>${rq}${chips}`;
+      body = `<div style="flex:1;min-width:0">${title}</div>${rq}${chips}${timingBarHtml(r)}`;
     }
     const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
     return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc2(r.issue)}</span>${body}</div>`;
@@ -6209,7 +6244,7 @@ ${log || ""}`;
     }
     const pill = (key, label, n) => `<button class="btn sm run-tk-filter${filter === key ? " pri" : ""}" type="button" data-filter="${key}" aria-pressed="${filter === key}">${label}${n === null ? "" : ` <span class="run-tk-count">${n}</span>`}</button>`;
     const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc2(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
-    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
+    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}${filter === "all" ? wrapUpRowHtml(deriveWrapUp(run)) : ""}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
   }
   var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
   function _mount() {
@@ -10258,6 +10293,8 @@ ${log || ""}`;
     return `Overnight queue ${c}/${t}`;
   }
   function progressCount(run, c) {
+    if (run && (run.ticket_statuses || []).length)
+      return `${c.done}/${c.total}`;
     return progressText(run, c);
   }
   function summaryIssueHtml(run) {
@@ -10298,7 +10335,7 @@ ${log || ""}`;
     const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
     const label = run ? _esc6(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
   }
   var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {

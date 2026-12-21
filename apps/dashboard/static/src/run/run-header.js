@@ -153,6 +153,8 @@ export function overnightQueueLabel(q) {
 
 /** "done/total" from the server snapshot's `progress`; segment counts only as fallback (#2925). */
 export function progressCount(run, c) {
+  // Tickets only (#2996): wrap-up is never counted, so a 6-ticket sprint cannot read 1/7.
+  if (run && (run.ticket_statuses || []).length) return `${c.done}/${c.total}`;
   return progressText(run, c);
 }
 
@@ -215,7 +217,8 @@ export function runHeaderHtml(run, opts = {}) {
     btn("run.header.stop", "Stop", st.stop) +
     `</div></div>` +
     `<div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div>` +
-    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div>` +
+    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` +
+    (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div>` +
     `<div class="run-hdr-counters" data-ref="run.header.counters">${_esc(countsLine(run))}</div>` +
     (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` +
       (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") +

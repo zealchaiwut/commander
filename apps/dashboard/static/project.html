@@ -9691,8 +9691,7 @@
             <div id="run-tickets-mount"></div>
             <div id="run-log-mount"></div>
             <div id="run-events-mount"></div>
-            <!-- Running-pane Gantt timeline (issue #1147) -->
-            <div class="rp-timeline-wrap" id="smgmt-rp-timeline" hidden></div>
+            <!-- Timeline card removed (#2996): timing bars live on the ticket rows -->
             <!-- Running metrics strip (issue #803) — folded into run-head gauge; kept for tests -->
             <div class="metrics" id="smgmt-metrics" role="group" aria-label="Sprint metrics" hidden></div>
           </div>
@@ -15495,7 +15494,6 @@ function _smgmtRunningViewUpdate(label, live) {
   if (typeof runHeaderUpdate === 'function') runHeaderUpdate(snap);
   if (typeof runTicketsUpdate === 'function') runTicketsUpdate(snap);
   _smgmtMetricsUpdate(primary, snap);
-  _smgmtRpTimelineFetch(primary, _smgmtRepo(), snap);
 }
 
 /** Derive done/retrying/running/queued counts from a live snapshot. */

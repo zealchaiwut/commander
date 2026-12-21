@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>Commander — Run with autopilot</title>
+<!-- Static export of artboard AP-Run.dc.html (Autopilot page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-AP-Run
+     Objects are tagged with data-ref; see canvas-autopilot.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:13px}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.btn{font:500 13px Inter,sans-serif;height:32px;padding:0 12px;border-radius:7px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.chip{font:500 11px Inter,sans-serif;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.nav{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:#3F3F46}
+.nav.on{background:#E4E4E7;color:#18181B;font-weight:600}
+.tab{display:inline-flex;align-items:center;gap:6px;padding:10px 2px;color:#52525B;border-bottom:2px solid transparent}
+.tab.on{color:#18181B;font-weight:600;border-bottom-color:#18181B}
+.card{background:#fff;border:1px solid #E4E4E7;border-radius:10px}
+.tr{display:grid;grid-template-columns:18px 52px minmax(0,1fr) 150px minmax(0,1.1fr) 56px;gap:10px;align-items:center;padding:9px 16px;border-top:1px solid #F0F0F2}
+.bar{height:8px;border-radius:4px;background:#F4F4F5;position:relative}
+.bar i{position:absolute;top:0;bottom:0;border-radius:4px}
+.st{font:500 11px Inter,sans-serif;padding:2px 6px;border-radius:4px}
+.fx{display:flex;gap:10px;padding:6px 16px;font-size:12.5px;line-height:1.5}
+</style>
+</head>
+<body>
+<div style="display:flex;flex-wrap:wrap;min-height:980px">
+<nav data-ref="ap.sidebar" style="flex:1 0 220px;max-width:240px;background:#FAFAFA;border-right:1px solid #E4E4E7;padding:16px 12px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box">
+<div style="display:flex;align-items:center;gap:8px;padding:4px 10px 18px"><div style="width:24px;height:24px;border-radius:6px;background:#18181B;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><b style="font-size:14px">Commander</b></div>
+<a class="nav" href="#">Overview</a>
+<a class="nav" href="AP-Night.html" style="color:#3730A3;font-weight:600"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Autopilot<span class="chip" style="margin-left:auto;background:#E0E7FF;color:#3730A3">until 07:00</span></a>
+<div style="font-size:11px;font-weight:600;color:#71717A;padding:18px 10px 6px">Projects</div>
+<a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#3B82F6"></span>Commander<span class="chip" style="margin-left:auto;background:#E0E7FF;color:#3730A3">AP 1/2</span></a>
+<a class="nav on" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#8B5CF6"></span>Perf Coach<span class="chip" style="margin-left:auto;background:#E0E7FF;color:#3730A3">AP 2/2</span></a>
+<a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#F59E0B"></span>Lookout<span style="margin-left:auto;font-size:11px;color:#71717A">idle</span></a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+<header style="background:#fff;border-bottom:1px solid #E4E4E7;padding:16px 32px 0">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:14px;height:14px;border-radius:4px;background:#8B5CF6"></span><h1 style="margin:0;font-size:18px">Perf Coach</h1><a href="#" style="font-size:12px">Issues ↗</a><span class="chip mono" style="background:#F4F4F5;color:#3F3F46">PRD · master effd5d5</span>
+<div style="margin-left:auto;display:flex;gap:8px;align-items:center"><span style="display:flex;align-items:center;gap:6px;font-size:12px;color:#52525B"><span style="width:7px;height:7px;border-radius:50%;background:#16A34A"></span>Live</span><button class="btn" type="button">+ New ticket</button><button class="btn" type="button" aria-label="More actions">⋯</button></div></div>
+<div style="display:flex;gap:24px;margin-top:10px;align-items:center"><a class="tab" href="#">Plan</a><a class="tab on" href="#">Run</a><a class="tab" href="#">History</a><a class="tab" href="#">More ▾</a><button class="btn" type="button" style="margin-left:auto;margin-bottom:6px;background:#18181B;color:#fff;border-color:#18181B">+ New sprint</button></div>
+</header>
+
+<div data-ref="ap.banner" style="background:#1E1B4B;color:#E0E7FF;padding:12px 32px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#C7D2FE" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+<b style="color:#fff">Autopilot</b><span>Perf Coach queue · sprint 2 of 2</span><span style="opacity:.6">·</span><span>Sprint 182 merged into develop 23:41</span><span style="opacity:.6">·</span><span>stops starting new work at 07:00</span><span style="opacity:.6">·</span><span>4 repairs so far</span>
+<div style="margin-left:auto;display:flex;gap:8px"><a class="btn sm" href="AP-Night.html" style="background:transparent;color:#E0E7FF;border-color:#4338CA">Open night</a><button class="btn sm" type="button" style="background:transparent;color:#E0E7FF;border-color:#4338CA">Pause</button><button class="btn sm" type="button" style="background:transparent;color:#FCA5A5;border-color:#7F1D1D">Stop</button></div>
+</div>
+
+<main style="padding:18px 32px 40px;display:flex;flex-direction:column;gap:16px">
+<section class="card" style="padding:14px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+<span class="chip" style="background:#DBEAFE;color:#1E40AF"><span style="width:6px;height:6px;border-radius:50%;background:#2563EB"></span>Running</span><b style="font-size:16px">Sprint 183</b><span style="color:#52525B">Drafting v2 · started by Autopilot 23:46</span>
+<div style="flex:1;min-width:200px;height:8px;background:#E4E4E7;border-radius:4px;display:flex;overflow:hidden"><div style="width:40%;background:#16A34A"></div><div style="width:20%;background:#2563EB"></div></div>
+<span class="mono" style="font-weight:500">2/5 tickets</span><span class="chip" style="background:#F4F4F5;color:#52525B">+ wrap-up</span><span style="color:#52525B">1h 02m · ~1h 10m left</span>
+</section>
+
+<section data-ref="ap.ticket-list" class="card" style="overflow:hidden">
+<div style="display:flex;align-items:center;padding:12px 16px"><b>Tickets</b><span style="margin-left:8px;color:#71717A;font-size:12px">run order · one row per ticket, timing on the same row</span>
+<div class="mono" style="margin-left:auto;display:flex;gap:56px;font-size:11px;color:#71717A;padding-right:76px"><span>23:46</span><span>00:15</span><span>00:45</span><span>01:15</span></div></div>
+<div class="tr"><span style="color:#16A34A">✓</span><span class="mono" style="color:#71717A">#2275</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[D-1] Draft week by week from the season plan</span><span><span class="st" style="background:#DCFCE7;color:#166534">coder 14m</span> <span class="st" style="background:#DCFCE7;color:#166534">tester 9m</span></span><div class="bar"><i style="left:0;width:26%;background:#8B5CF6"></i><i style="left:26%;width:16%;background:#C2410C"></i></div><span class="mono" style="font-size:12px;color:#52525B;text-align:right">23m</span></div>
+<div class="tr" style="align-items:start"><span style="color:#16A34A">✓</span><span class="mono" style="color:#71717A">#2276</span><div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[D-2] Two quality days with doubles</div>
+<div data-ref="ap.inline-repair" style="margin-top:6px;display:flex;align-items:center;gap:8px;font-size:12px;background:#EEF2FF;border:1px solid #C7D2FE;color:#3730A3;border-radius:6px;padding:5px 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span style="flex:1">Autopilot quarantined 3 tests already failing on develop</span><a href="#">proof</a><a href="#">undo</a></div></div>
+<span><span class="st" style="background:#DCFCE7;color:#166534">coder 11m</span> <span class="st" style="background:#DCFCE7;color:#166534">tester 13m</span></span><div class="bar"><i style="left:42%;width:20%;background:#8B5CF6"></i><i style="left:62%;width:23%;background:#C2410C"></i></div><span class="mono" style="font-size:12px;color:#52525B;text-align:right">24m</span></div>
+<div class="tr" style="background:#EFF6FF;box-shadow:inset 3px 0 0 #2563EB"><span style="width:12px;height:12px;border-radius:50%;border:2px solid #2563EB;border-right-color:transparent;box-sizing:border-box"></span><span class="mono" style="color:#71717A">#2277</span><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[D-3] Minimum run days and rest rules</b><span><span class="st" style="background:#DCFCE7;color:#166534">coder 12m</span> <span class="st" style="background:#DBEAFE;color:#1E40AF">tester ● 6m</span></span><div class="bar"><i style="left:85%;width:15%;background:#2563EB"></i></div><span class="mono" style="font-size:12px;color:#1E40AF;text-align:right">18m</span></div>
+<div class="tr" style="color:#52525B"><span style="color:#A1A1AA">○</span><span class="mono" style="color:#71717A">#2278</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[D-4] Quality types per phase</span><span><span class="st" style="background:#F4F4F5;color:#52525B">L · ~30m</span></span><div class="bar"><i style="left:0;width:0"></i></div><span class="mono" style="font-size:12px;text-align:right">—</span></div>
+<div class="tr" style="color:#52525B"><span style="color:#A1A1AA">○</span><span class="mono" style="color:#71717A">#2279</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[D-5] AI switches in plan settings</span><span><span class="st" style="background:#F4F4F5;color:#52525B">M · ~15m</span></span><div class="bar"></div><span class="mono" style="font-size:12px;text-align:right">—</span></div>
+<div class="tr" style="color:#52525B;background:#FAFAFA"><span style="color:#A1A1AA">⚑</span><span style="font-size:12px">wrap-up</span><span>Review · docs · full suite</span><span><span class="st" style="background:#F4F4F5;color:#52525B">~25m</span></span><div class="bar"></div><span class="mono" style="font-size:12px;text-align:right">—</span></div>
+</section>
+
+<section data-ref="ap.activity" class="card" style="overflow:hidden">
+<div style="display:flex;align-items:center;padding:12px 16px;gap:8px"><b>Now</b><span class="mono" style="color:#71717A">#2277</span><span class="st" style="background:#DBEAFE;color:#1E40AF">tester</span><div style="margin-left:auto;display:flex;gap:6px"><button class="btn sm" type="button" style="background:#18181B;color:#fff;border-color:#18181B">Activity</button><button class="btn sm" type="button">Raw</button><button class="btn sm" type="button">Full log</button></div></div>
+<div style="border-top:1px solid #F0F0F2;padding:6px 0 10px">
+<div class="fx"><span class="mono" style="color:#A1A1AA">00:52</span><span>Read the AC and the coder's diff (4 files)</span></div>
+<div class="fx"><span class="mono" style="color:#A1A1AA">00:53</span><span>Wrote 5 AC tests in <span class="mono">tests/test_2277_min_run_days.py</span></span></div>
+<div class="fx"><span class="mono" style="color:#A1A1AA">00:55</span><span>Ran affected tests → <b style="color:#166534">38 passed</b>, <b style="color:#B91C1C">1 failed</b> (test_rest_after_long_run)</span></div>
+<div class="fx"><span class="mono" style="color:#A1A1AA">00:56</span><span>Checking whether the failure is in the ticket or the test setup…</span></div>
+</div>
+</section>
+</main>
+</div>
+</div>
+</body>
+</html>

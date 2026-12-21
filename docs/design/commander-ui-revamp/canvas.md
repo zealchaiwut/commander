@@ -75,3 +75,70 @@ tickets as `Run.html › run.failure-row`.
 
 Sprint 1031 at 7/17, the two failures, log lines, Perf Coach numbers and
 Sprints 1022/1023 are illustrative. Ticket titles/numbers are real.
+
+## Autopilot
+
+| | |
+|---|---|
+| Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc — page "Autopilot" |
+| Status | approved for ticketing — 2026-12-21 |
+| Viewports | Desktop 1440 wide (AP-Sheet, AP-Run, AP-Night). Mobile 390 × 844 (AP-M-Now, AP-M-Dispatch) |
+| Scope | Start an overnight autopilot, watch it while it runs, review the night in the morning |
+
+### Decisions
+- Autopilot is **off by default**. It starts only from "Run overnight" (desktop), the "Autopilot (overnight)" checkbox in a dispatch sheet (desktop and mobile), or `cmdr autopilot start`. No schedule, no remembered "on" state.
+- **One queue per project**, queues run in parallel and share the ICA slots. A project's queue stops if a sprint merges nothing, its develop merge fails, or it is still not ready after one auto-fix. Other queues continue.
+- A sprint **already running** when autopilot starts joins its project's queue as sprint 1 (no waiting, no 409).
+- Green sprints **merge into develop** overnight. **No UAT deploy.** UAT sign-off stays with the operator in the morning.
+- Stops starting new work at the stop time (default 07:00, current step finishes). Also pauses at 90% usage.
+- **Autopilot has its own sidebar entry** above Projects (chip "until 07:00" while running). Route `/autopilot` = the active run, or the latest finished one; `/autopilot/{id}` for a specific night.
+- The night page leads with the **morning report**, then **Waiting for UAT sign-off** and **Parked · need you** side by side, then the night timeline, then the repairs table.
+- Every automatic repair is logged with evidence. Quarantine, revert, park and fixer commits have **Undo**; infra retries, gate re-runs and ticket retries have no undo (nothing to reverse).
+- Mobile: dispatch only builds the queue for **the project being dispatched** (that sprint + the following ready sprints). Adding other projects is desktop only.
+- AP-Run also shows the merged ticket list with timing bars and the activity feed; those belong to the "Run & logs" sprint. Autopilot tickets only add the banner, the sidebar entry and the inline repair rows.
+- No canvas board for the Overview chip; follow the existing Overview header chip style.
+
+### Artboards and objects (data-ref)
+
+#### AP-Sheet.html — "Run overnight" sheet (desktop, opened from Plan)
+| data-ref | What it is |
+|---|---|
+| `ap.sheet` | Modal: moon icon, title, one-sentence explanation (develop yes, master/prd never) |
+| `ap.queues` | One group per project (checkbox, colour, sprint count, est. duration, ends ~). Rows: drag handle, checkbox, order, sprint, title, ticket count, readiness chip (Ready / "N missing AC · fix first" / "Running · joins as first"), estimate. Not-ready projects show as excluded with the reason |
+| `ap.estimate` | "Estimated night": time axis start → stop time, one lane per project, sprints as blocks; note that queues share ICA slots |
+| `ap.stop` | "Stop starting new work at" time input, helper text (current step finishes, 90% usage pause, queue stops if nothing merges) |
+| `ap.repair-switches` | Four switches, all on: infra/held gates (L0) · quarantine pre-existing/flaky (L1) · retry tickets + revert culprit (L2) · fixer agent ≤ 200 lines (L3) |
+| `ap.limits` | Collapsed "Limits" summary: attempts per ticket, quarantines per queue, reverts per sprint |
+| `ap.footer` | "Merges into develop: yes · UAT deploy: no · Sign-off: you, in the morning", notify line, Cancel, **Start autopilot · N sprints** |
+
+#### AP-Run.html — Run tab while autopilot runs
+| data-ref | What it is |
+|---|---|
+| `ap.sidebar` | Sidebar with **Autopilot** entry + "until 07:00" chip; project rows show "AP 2/2" pills |
+| `ap.banner` | Indigo banner above the sprint: queue + position, last merge, stop time, repairs so far; Open night · Pause · Stop |
+| `ap.ticket-list` | (Run & logs sprint) one ticket list with timing bars; "started by Autopilot" in the header |
+| `ap.inline-repair` | Repair row inside the affected ticket: icon, what happened, proof, undo |
+| `ap.activity` | (Run & logs sprint) activity feed with Activity / Raw / Full log |
+
+#### AP-Night.html — Autopilot night / morning report
+| data-ref | What it is |
+|---|---|
+| `ap.report` | Header "Finished 03:12 · every queue empty" (or stop reason), Copy report, Run overnight again; one-sentence summary; 5 figures: sprints merged, tickets merged, parked, repairs, duration + usage |
+| `ap.signoff` | "Waiting for your UAT sign-off": sprint, tickets merged, PR; Open UAT · Sign off |
+| `ap.parked` | "Parked · need you": ticket, title, why (sprint, reason); Retry or Open |
+| `ap.timeline` | "The night": time axis, one lane per project, sprint blocks (x/y), dots = repairs |
+| `ap.repairs` | Repairs table: time, where (project · sprint · ticket), level chip (Infra/Quarantine/Revert/Retry/Gate/Fixer), what happened, evidence link, Undo where reversible; "Showing 7 of N · show all" |
+
+#### AP-M-Now.html — Mobile Now with autopilot
+| data-ref | What it is |
+|---|---|
+| `ap.m-card` | Indigo card on top of Now: "Autopilot", until/ends; bar + x/y per project; current step; repairs + parked counts; Open night · Pause · Stop |
+
+#### AP-M-Dispatch.html — Mobile dispatch sheet with autopilot
+| data-ref | What it is |
+|---|---|
+| `ap.m-dispatch` | Existing dispatch sheet (M-Dispatch) |
+| `ap.m-checkbox` | "Autopilot (overnight)" checkbox, **unchecked by default** (checked in the mock), with one-line explanation |
+| `ap.m-queue` | Shown only when checked: this project's queue (order, sprint, readiness, estimate), stop time, fixer on/off; confirm becomes **Start autopilot · N sprints** |
+
+Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative, not a requirement.

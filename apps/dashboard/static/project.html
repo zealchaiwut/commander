@@ -6947,6 +6947,9 @@
     /* ── Global Settings screen (issue #641) ── */
     .notif-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 0; cursor: pointer; }
     .notif-row input[type=checkbox] { width: 24px; height: 24px; flex: none; margin: 0; }
+    .notif-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; min-width: 0; }
+    .notif-field input { min-height: 44px; box-sizing: border-box; max-width: 100%; }
+    #notif-settings-section .settings-btn { min-height: 44px; min-width: 44px; }
     .notif-row span { min-width: 0; overflow-wrap: anywhere; }
     .gss-page-body { display: flex; flex-direction: column; gap: 16px; }
     .gss-grid { display: flex; flex-direction: column; gap: 16px; }
@@ -10184,8 +10187,19 @@
 
             <div class="settings-section" id="notif-settings-section" data-ref="m.notif-toggles">
               <div class="settings-section-title">Phone notifications</div>
-              <div class="settings-hint" style="margin-bottom:8px">Sent via ntfy (<code>COMMANDER_NTFY_URL</code>). All four are on by default.</div>
+              <div class="settings-hint" style="margin-bottom:8px">All four are on by default.</div>
               <div id="notif-toggle-list"></div>
+              <div class="settings-hint" id="notif-channel" style="margin:8px 0">Channel: checking…</div>
+              <div id="notif-push-box" hidden>
+                <button class="settings-btn" type="button" id="notif-push-subscribe">Enable Web Push</button>
+              </div>
+              <div id="notif-ntfy-box" hidden>
+                <label class="notif-field">ntfy topic<input type="text" id="notif-ntfy-topic" autocomplete="off" autocapitalize="none"></label>
+                <label class="notif-field">ntfy server (optional)<input type="url" id="notif-ntfy-server" placeholder="https://ntfy.sh" autocomplete="off"></label>
+                <button class="settings-btn" type="button" id="notif-ntfy-save">Save ntfy</button>
+              </div>
+              <button class="settings-btn" type="button" id="notif-test-btn">Send test notification</button>
+              <div class="settings-hint" id="notif-status" role="status" aria-live="polite"></div>
             </div>
 
             <div class="settings-section" id="gss-gh-auth-section">
@@ -28685,8 +28699,59 @@ async function scaffoldApplyConfirm() {
       box.appendChild(label);
     });
   }
+  var $ = function (id) { return document.getElementById(id); };
+  var secure = !!window.isSecureContext;
+  var canPush = secure && 'serviceWorker' in navigator && 'PushManager' in window;
+  function hdrs() {
+    var h = { 'Content-Type': 'application/json' };
+    if (tok()) h['Authorization'] = 'Bearer ' + tok();
+    return h;
+  }
+  function say(t) { var e = $('notif-status'); if (e) e.textContent = t; }
+  function b64(s) {
+    var p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(r, function (c) { return c.charCodeAt(0); });
+  }
+  function loadChannel() {
+    fetch('/api/notifications/channel?secure_context=' + (canPush ? 'true' : 'false'))
+      .then(function (r) { return r.json(); }).then(function (c) {
+        var label = { web_push: 'Web Push', ntfy: 'ntfy', none: 'none' }[c.active] || 'none';
+        $('notif-channel').textContent = 'Channel: ' + label + (c.web_push_available ? '' : ' (Web Push unavailable)');
+        $('notif-push-box').hidden = !(canPush && c.web_push_available);
+        $('notif-ntfy-box').hidden = !!(canPush && c.web_push_available);
+        $('notif-ntfy-topic').value = (c.ntfy && c.ntfy.topic) || '';
+        $('notif-ntfy-server').value = (c.ntfy && c.ntfy.server) || '';
+        $('notif-push-subscribe').dataset.key = c.vapid_public_key || '';
+      }).catch(function () {});
+  }
+  function wire() {
+    $('notif-ntfy-save').addEventListener('click', function () {
+      fetch('/api/notifications/ntfy', { method: 'PUT', headers: hdrs(), body: JSON.stringify({
+        topic: $('notif-ntfy-topic').value, server: $('notif-ntfy-server').value }) })
+        .then(function (r) { say(r.ok ? 'ntfy saved' : 'Could not save ntfy settings'); loadChannel(); })
+        .catch(function () { say('Could not save ntfy settings'); });
+    });
+    $('notif-test-btn').addEventListener('click', function () {
+      say('Sending…');
+      fetch('/api/notifications/test', { method: 'POST', headers: hdrs(), body: JSON.stringify({ secure_context: canPush }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { say(j.ok ? 'Test sent via ' + j.channel : 'Test failed: ' + (j.detail || 'unknown error')); })
+        .catch(function () { say('Test failed'); });
+    });
+    $('notif-push-subscribe').addEventListener('click', function () {
+      var key = $('notif-push-subscribe').dataset.key;
+      navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+      }).then(function (sub) {
+        return fetch('/api/notifications/push-subscription', { method: 'POST', headers: hdrs(),
+          body: JSON.stringify({ subscription: sub.toJSON(), secure_context: true }) });
+      }).then(function (r) { say(r.ok ? 'Web Push enabled' : 'Could not enable Web Push'); loadChannel(); })
+        .catch(function () { say('Could not enable Web Push'); });
+    });
+  }
   function load() {
     fetch('/api/notifications/settings').then(function (r) { return r.json(); }).then(render).catch(function () {});
+    wire(); loadChannel();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
 })();

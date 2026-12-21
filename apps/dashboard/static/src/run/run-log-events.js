@@ -6,6 +6,8 @@
  * GET /api/run/idle. Desktop (>=1280px), light theme apart from the dark log.
  */
 
+import { hasStreamJson, feedBodyHtml, feedToggleHtml, isRaw, feedInit } from "./activity-feed.js";
+
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -122,15 +124,20 @@ export function logTailShellHtml(target) {
   return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b>` +
     `<span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc(target.issue)} · ${_esc(target.agent)}</span>` +
-    `<a class="btn sm run-log-full" style="margin-left:auto" href="${_esc(fullLogUrl(target))}" data-fd-log="${_esc(target.issue)}" data-fd-sprint="${_esc(target.sprint)}" data-fd-project="${_esc(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div>` +
+    `<span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span>` +
+    `<a class="btn sm run-log-full" href="${_esc(fullLogUrl(target))}" data-fd-log="${_esc(target.issue)}" data-fd-sprint="${_esc(target.sprint)}" data-fd-project="${_esc(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div>` +
     `<pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);` +
     `font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
 }
 
-/** Write text into the log body honouring auto-follow. Returns the message state. */
+let _lastLog = null;
+
+/** Write the log into the body (activity feed, or raw lines) honouring auto-follow. */
 export function applyLogText(body, text) {
   const was = isAtBottom(body);
-  body.textContent = text;
+  _lastLog = text;
+  if (isRaw() || !hasStreamJson(text)) body.textContent = text; // plain logs show verbatim
+  else body.innerHTML = feedBodyHtml(text, false);
   const top = nextScrollTop(was, body.scrollHeight);
   if (top !== null) body.scrollTop = top;
 }
@@ -277,6 +284,13 @@ export async function runIdleUpdate(project, f = globalThis.fetch) {
 export function runLogEventsInit(doc = globalThis.document) {
   if (!doc || doc.__runLogEventsInit) return;
   doc.__runLogEventsInit = true;
+  feedInit(doc, () => {
+    const body = _el("run-log-mount") && _el("run-log-mount").querySelector(".run-log-body");
+    const btn = _el("run-log-mount") && _el("run-log-mount").querySelector(".run-log-toggle");
+    if (btn) btn.innerHTML = feedToggleHtml(isRaw());
+    if (body && _lastLog != null) applyLogText(body, _lastLog);
+    if (typeof globalThis.__fdRepaint === "function") globalThis.__fdRepaint();
+  });
   doc.addEventListener("click", (e) => {
     const t = e.target.closest && e.target.closest(".run-ev-toggle");
     if (t) {

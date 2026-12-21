@@ -1769,6 +1769,92 @@
   function _psCleanupPaneConfirm() {
   }
 
+  // apps/dashboard/static/src/run/run-dates.js
+  var TZ = "Asia/Bangkok";
+  var _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function parseTs(v) {
+    if (v === null || v === void 0 || v === "")
+      return null;
+    let s = v;
+    if (typeof s === "string") {
+      s = s.trim();
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s))
+        s += "Z";
+    }
+    const t = v instanceof Date ? v.getTime() : typeof s === "number" ? s : Date.parse(s);
+    return Number.isFinite(t) ? t : null;
+  }
+  function _parts(t) {
+    const out = {};
+    for (const p of new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "2-digit", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t)))
+      out[p.type] = p.value;
+    return out;
+  }
+  function fmtClock(v) {
+    const t = parseTs(v);
+    if (t === null)
+      return "";
+    const p = _parts(t);
+    return `${p.hour}:${p.minute}`;
+  }
+  function fmtDate(v, now = Date.now()) {
+    const t = parseTs(v);
+    if (t === null)
+      return "";
+    const diff = now - t;
+    if (diff < 0 || diff < 6e4)
+      return "just now";
+    if (diff < 36e5)
+      return `${Math.floor(diff / 6e4)} min ago`;
+    if (diff < 864e5)
+      return `${Math.floor(diff / 36e5)} h ago`;
+    const p = _parts(t);
+    return `${Number(p.day)} ${_MON[Number(p.month) - 1]} ${p.hour}:${p.minute}`;
+  }
+
+  // apps/dashboard/static/src/design/components.js
+  var CHIP_STATES = ["running", "done", "failed", "waiting", "idle"];
+  function esc(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  function sentenceCase(s) {
+    const t = String(s ?? "").trim();
+    return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : "";
+  }
+  function Chip({ state = "idle", label } = {}) {
+    const s = CHIP_STATES.includes(state) ? state : "idle";
+    return `<span class="ds-chip ds-chip--${s}">${esc(sentenceCase(label ?? s))}</span>`;
+  }
+
+  // apps/dashboard/static/src/deploy/deploy-ui.js
+  function deployChipState(status) {
+    const s = String(status ?? "").toLowerCase();
+    if (s === "running" || s === "building" || s === "queued" || s === "deploying")
+      return "running";
+    if (s === "live" || s === "success" || s === "done")
+      return "done";
+    if (s === "failed" || s === "failure" || s === "error")
+      return "failed";
+    if (s === "waiting" || s === "pending")
+      return "waiting";
+    return "idle";
+  }
+  function deployChipHtml(status, id) {
+    const html = Chip({ state: deployChipState(status), label: status || "idle" });
+    return html.replace("<span ", `<span${id ? ` id="${id}"` : ""} role="status" aria-live="polite" `);
+  }
+  function deployDate(ts, now) {
+    if (!ts)
+      return "\u2014";
+    return fmtDate(ts, now) || String(ts);
+  }
+  function confirmThen(confirmFn, message, action) {
+    if (!confirmFn(message))
+      return false;
+    action();
+    return true;
+  }
+
   // apps/dashboard/static/src/settings/estimation.js
   var SUGGEST_THRESHOLD = 0.2;
   function shouldShowSuggestion(suggested, current) {
@@ -6519,9 +6605,9 @@ ${log || ""}`;
       _planExpanded.add(label);
     const open = _planExpanded.has(label);
     const q = (sel) => root2 && root2.querySelector ? [...root2.querySelectorAll(sel)] : [];
-    const esc2 = (v) => String(v).replace(/"/g, '\\"');
-    q(`[data-expand-toggle="${esc2(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
-    q(`[data-ref="plan.running-tickets"][data-label="${esc2(label)}"]`).forEach((m) => {
+    const esc3 = (v) => String(v).replace(/"/g, '\\"');
+    q(`[data-expand-toggle="${esc3(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+    q(`[data-ref="plan.running-tickets"][data-label="${esc3(label)}"]`).forEach((m) => {
       m.hidden = !open;
     });
     if (open)
@@ -9829,49 +9915,6 @@ ${log || ""}`;
   globalThis.planLastScrollAt = planLastScrollAt;
   planRefreshInit();
 
-  // apps/dashboard/static/src/run/run-dates.js
-  var TZ = "Asia/Bangkok";
-  var _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  function parseTs(v) {
-    if (v === null || v === void 0 || v === "")
-      return null;
-    let s = v;
-    if (typeof s === "string") {
-      s = s.trim();
-      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s))
-        s += "Z";
-    }
-    const t = v instanceof Date ? v.getTime() : typeof s === "number" ? s : Date.parse(s);
-    return Number.isFinite(t) ? t : null;
-  }
-  function _parts(t) {
-    const out = {};
-    for (const p of new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "2-digit", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t)))
-      out[p.type] = p.value;
-    return out;
-  }
-  function fmtClock(v) {
-    const t = parseTs(v);
-    if (t === null)
-      return "";
-    const p = _parts(t);
-    return `${p.hour}:${p.minute}`;
-  }
-  function fmtDate(v, now = Date.now()) {
-    const t = parseTs(v);
-    if (t === null)
-      return "";
-    const diff = now - t;
-    if (diff < 0 || diff < 6e4)
-      return "just now";
-    if (diff < 36e5)
-      return `${Math.floor(diff / 6e4)} min ago`;
-    if (diff < 864e5)
-      return `${Math.floor(diff / 36e5)} h ago`;
-    const p = _parts(t);
-    return `${Number(p.day)} ${_MON[Number(p.month) - 1]} ${p.hour}:${p.minute}`;
-  }
-
   // apps/dashboard/static/src/failures/failures.js
   async function fetchFailures(project, category) {
     let url = "/api/failures?project=" + encodeURIComponent(project);
@@ -11463,7 +11506,7 @@ ${log || ""}`;
     KIND_ORDER: () => KIND_ORDER,
     TYPE_LABEL: () => TYPE_LABEL,
     ageText: () => ageText,
-    esc: () => esc,
+    esc: () => esc2,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
     listHtml: () => listHtml,
@@ -11487,7 +11530,7 @@ ${log || ""}`;
     uat_waiting: "UAT waiting",
     not_ready: "Not ready"
   };
-  function esc(s) {
+  function esc2(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
   function orderRows(rows) {
@@ -11540,16 +11583,16 @@ ${log || ""}`;
   function actionHtml(a, rowId, primary) {
     const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
     if (a.href) {
-      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a>";
+      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc2(a.type) + '" href="' + esc2(a.href) + '">' + esc2(a.label) + "</a>";
     }
-    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
+    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc2(a.type) + '" data-row="' + esc2(rowId) + '">' + esc2(a.label) + "</button>";
   }
   function rowHtml2(row, now) {
     const type = rowType(row);
     const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
     const title = row.reason ? what + " \u2014 " + row.reason : what;
     const acts = row.actions || [];
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) + '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) + '</span><span class="ov-meta">' + esc(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc2(row.kind) + '" data-type="' + esc2(type) + '" data-id="' + esc2(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc2(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc2(rowHref(row)) + '"><span class="ov-what">' + esc2(title) + '</span><span class="ov-meta">' + esc2(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
   function lastRunLine(r) {
     const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
@@ -11565,7 +11608,7 @@ ${log || ""}`;
     const ordered = orderRows(rows);
     if (!ordered.length) {
       const last = (lastResults || []).filter((r) => r && r.project).map(lastRunLine);
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc(last.join("; ")) : "") + "</p>";
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc2(last.join("; ")) : "") + "</p>";
     }
     return '<ul class="ov-list">' + ordered.map((r) => rowHtml2(r, now)).join("") + "</ul>";
   }
@@ -11609,7 +11652,7 @@ ${log || ""}`;
       const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
       const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
       const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
-      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) + '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";
+      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc2(n) + '" data-level="' + level + '" title="' + esc2(tip) + '"' + style + ">" + esc2(text) + "</span>";
     }).join("");
   }
   async function _json2(url, init) {
@@ -11719,7 +11762,7 @@ ${log || ""}`;
     if (globalThis.commanderOverviewEnv)
       globalThis.commanderOverviewEnv.loadEnvironments(root2);
     return loadAttention(root2).catch((e) => {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc2(e.message) + "</p>";
     });
   }
 
@@ -11834,20 +11877,20 @@ ${log || ""}`;
     if (p.status === "uat-pending" && (p.uat_sprint || p.sprint)) {
       const label = p.uat_sprint || p.sprint;
       const href = sprintHref(p, label);
-      const t = esc(sprintName(label)) + " \xB7 awaiting sign-off";
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc(href) + '">' + t + "</a>" : t;
+      const t = esc2(sprintName(label)) + " \xB7 awaiting sign-off";
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc2(href) + '">' + t + "</a>" : t;
     }
     if (p.status === "idle" && p.last_sprint) {
-      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc(p.last_sprint.status) + '">Last sprint ' + esc(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc(sprintName(p.last_sprint.label)) + "</div>";
+      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc2(p.last_sprint.status) + '">Last sprint ' + esc2(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc2(sprintName(p.last_sprint.label)) + "</div>";
     }
-    return esc(val(p.sprint));
+    return esc2(val(p.sprint));
   }
   function progressHtml(counts, opts) {
     const o = opts || {};
     const legend = legendText(counts);
     const s = progressSegments(counts);
-    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
+    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc2(label) + '" aria-label="' + esc2(label) + '"></div>' : "";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc2(legend) + "</div>" : "");
   }
   function shownCounts(p) {
     const c = p.counts || {};
@@ -11866,11 +11909,11 @@ ${log || ""}`;
   function rowHtml3(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc2(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc2(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc2(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc2(p.status) + '">' + esc2(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc2(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc2(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc2(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc2(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc2(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
-    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml3).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
+    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc2(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml3).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
   }
   async function loadProjects(root2, fetcher) {
     const host = root2.querySelector('[data-ref="overview.projects-table"]');
@@ -11887,7 +11930,7 @@ ${log || ""}`;
       host.innerHTML = tableHtml(data.projects);
       return data;
     } catch (e) {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc(e.message) + "</p>";
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc2(e.message) + "</p>";
       return null;
     }
   }
@@ -11934,8 +11977,8 @@ ${log || ""}`;
     const d = driftInfo(card.commits_behind);
     const stale = card.drift_stale === true && typeof card.commits_behind === "number";
     const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
-    const driftCell = (d.behind ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc(d.text) + "</span>" : esc(d.text)) + (stale ? '<span class="ov-stale" title="Drift is older than 5 minutes' + esc(age) + '"> stale</span>' : "");
-    return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '"><td style="font-weight:600">' + esc(card.env) + '</td><td class="ovt-mono">' + esc(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    const driftCell = (d.behind ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc2(d.text) + "</span>" : esc2(d.text)) + (stale ? '<span class="ov-stale" title="Drift is older than 5 minutes' + esc2(age) + '"> stale</span>' : "");
+    return '<tr data-ref="overview.environments.row" data-project="' + esc2(card.project) + '" data-env="' + esc2(card.env) + '"><td style="font-weight:600">' + esc2(card.env) + '</td><td class="ovt-mono">' + esc2(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc2(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc2(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc2(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
@@ -11954,11 +11997,11 @@ ${log || ""}`;
     rows.forEach((c) => {
       if (c.project !== last) {
         last = c.project;
-        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc(c.repo) + "</span>" : "") + "</th></tr>";
+        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc2(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc2(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc2(c.repo) + "</span>" : "") + "</th></tr>";
       }
       body += rowHtml4(c, st[c.project + "/" + c.env]);
     });
-    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
+    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc2(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
   }
   function manageLink(project) {
     return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + `/deploy" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Manage in More \u203A Deploy</a></div>`;
@@ -12003,7 +12046,7 @@ ${log || ""}`;
       host.innerHTML = tableHtml2(cards, states);
       return data;
     } catch (e) {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc(e.message) + "</p>";
+      host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc2(e.message) + "</p>";
       return null;
     }
   }
@@ -12057,6 +12100,9 @@ ${log || ""}`;
   root.psPruneMergedBranches = psPruneMergedBranches;
   root.psCleanupLogClear = psCleanupLogClear;
   root.shouldShowSuggestion = shouldShowSuggestion;
+  root.deployChipHtml = deployChipHtml;
+  root.deployDate = deployDate;
+  root.confirmThen = confirmThen;
   root.psCleanupModalConfirm = psCleanupModalConfirm;
   root._psCleanupModalClose = _psCleanupModalClose;
   root._psCleanupPaneClose = _psCleanupPaneClose;

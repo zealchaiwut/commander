@@ -24,14 +24,11 @@ def test_environments_container_served():
     assert 'data-ref="overview.environments"' in _page()
 
 
-def test_remote_dispatch_disabled_button_with_later_marker():
+def test_remote_dispatch_placeholder_removed():
+    """#3008: the disabled Remote dispatch placeholder is gone until it is built."""
     html = _page()
-    m = re.search(r"<button[^>]*data-ref=\"overview\.remote-dispatch\"[^>]*>(.*?)</button>", html, re.S)
-    assert m, "remote-dispatch must be a real button"
-    tag = m.group(0)
-    assert re.search(r"\sdisabled[\s>]", tag) and 'aria-disabled="true"' in tag
-    assert "Remote dispatch" in m.group(1) and "later" in m.group(1)
-    assert "onclick" not in tag.lower() and "href" not in tag.lower()
+    assert 'data-ref="overview.remote-dispatch"' not in html
+    assert not re.search(r"Remote dispatch", html)
 
 
 def test_environment_table_behaviour_node():

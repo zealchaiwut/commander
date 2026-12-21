@@ -100,6 +100,7 @@ from startup import (  # noqa: E402
     _check_gh_auth,
     _mark_inflight_jobs_failed,
     _mirror_sync_repos,
+    _lifecycle_sweep_loop,
     _periodic_orphan_sweep_loop,
     _restore_sprint_statuses_on_startup,
     _status_md_sync_loop,
@@ -223,8 +224,14 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("snapshot warm-up failed", exc_info=True)
     task8 = asyncio.create_task(snapshot_cache.run_loop())
+    task9 = asyncio.create_task(_lifecycle_sweep_loop())
     yield
+    task9.cancel()
     task8.cancel()
+    try:
+        await task9
+    except asyncio.CancelledError:
+        pass
     try:
         await task8
     except asyncio.CancelledError:

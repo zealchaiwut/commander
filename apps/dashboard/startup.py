@@ -838,6 +838,27 @@ async def _periodic_orphan_sweep_loop() -> None:
             print(f"[periodic-sweep] db-running sweep error: {exc}")
 
 
+_LIFECYCLE_SWEEP_INTERVAL = 24 * 3600
+
+
+def run_lifecycle_sweep_once() -> dict:
+    """One nightly lifecycle pass over every tracked project (#2992)."""
+    from routers.sprint_lifecycle_sweep import sweep_all_projects  # noqa: PLC0415
+    return sweep_all_projects()
+
+
+async def _lifecycle_sweep_loop() -> None:
+    """Mark finished sprints completed once a day (local DB only)."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            res = await asyncio.to_thread(run_lifecycle_sweep_once)
+            logger.info("[lifecycle-sweep] %s", res)
+        except Exception as exc:
+            logger.warning("[lifecycle-sweep] unexpected error: %s", exc)
+        await asyncio.sleep(_LIFECYCLE_SWEEP_INTERVAL)
+
+
 _STATUS_SYNC_INTERVAL = 30  # seconds
 
 

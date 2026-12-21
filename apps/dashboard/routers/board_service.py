@@ -774,6 +774,9 @@ def assemble_board(project: str) -> dict[str, Any]:
             active_members = [m for m in members_sorted if m not in finished_set]
             if not active_members:
                 continue  # whole chain merged, History only
+            # Lineage lists only chains that still have an open ticket (#2992).
+            if not any(issues_by_sprint.get(m) for m in members_sorted):
+                continue
 
             # Use the latest non-finished member as the card's data source
             latest = active_members[-1]

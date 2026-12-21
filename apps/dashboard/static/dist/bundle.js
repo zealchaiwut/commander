@@ -796,15 +796,15 @@
     el.classList.toggle("is-live", st === "live");
     const t = el.querySelector(".proj-live-text");
     if (t)
-      t.textContent = st === "live" ? "Live" : st === "offline" ? "Offline" : "";
+      t.textContent = st === "live" ? "Live" : st === "offline" ? "Paused" : "";
     el.hidden = st === "pending";
     const skel = document.getElementById("proj-live-skel");
     if (skel)
       skel.hidden = st !== "pending";
     const hint = document.getElementById("shell-stale-hint");
-    if (hint && st === "live")
+    if (hint && st !== "offline")
       hint.hidden = true;
-    else if (hint && st !== "live" && hint.textContent)
+    else if (hint && hint.textContent)
       hint.hidden = false;
   }
   if (typeof document !== "undefined" && document.addEventListener) {
@@ -9950,7 +9950,8 @@ ${log || ""}`;
   // apps/dashboard/static/src/shell/refresh-state.js
   function headerFreshness(liveState2, staleText) {
     const live = liveState2 === "live";
-    return { showLive: live, staleText: live ? "" : staleText || "" };
+    const paused = liveState2 === "offline" || liveState2 === "paused";
+    return { showLive: live, staleText: paused ? staleText || "" : "" };
   }
 
   // apps/dashboard/static/src/shell/shell-cache.js
@@ -10019,8 +10020,8 @@ ${log || ""}`;
     if (!el)
       return;
     const live = document.getElementById("proj-live");
-    const isLive = !!live && live.getAttribute("data-state") === "live";
-    const shown = headerFreshness(isLive ? "live" : "other", _lastStaleText).staleText;
+    const state = live ? live.getAttribute("data-state") : "pending";
+    const shown = headerFreshness(state, _lastStaleText).staleText;
     el.textContent = shown;
     el.hidden = !shown;
   }
@@ -10152,7 +10153,7 @@ ${log || ""}`;
     if (!el)
       return;
     const stale = isStale(iso, now);
-    el.textContent = stale ? "Showing data from " + Math.floor(((now == null ? Date.now() : now) - Date.parse(iso)) / 6e4) + " min ago" : lastSyncedText(iso, now);
+    el.textContent = lastSyncedText(iso, now);
     el.classList.toggle("is-stale", stale);
     el.hidden = !el.textContent;
   }

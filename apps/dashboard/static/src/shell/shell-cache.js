@@ -76,8 +76,8 @@ export function setStaleHint(text) {
   if (!el) return;
   // #2908: never show the stale label while the Live chip is showing.
   const live = document.getElementById("proj-live");
-  const isLive = !!live && live.getAttribute("data-state") === "live";
-  const shown = headerFreshness(isLive ? "live" : "other", _lastStaleText).staleText;
+  const state = live ? live.getAttribute("data-state") : "pending";
+  const shown = headerFreshness(state, _lastStaleText).staleText;
   el.textContent = shown;
   el.hidden = !shown;
 }

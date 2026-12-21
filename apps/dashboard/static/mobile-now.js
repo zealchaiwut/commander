@@ -81,14 +81,16 @@
       '</b><a class="mn-btn" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '?view=plan">Plan</a></div>';
   }
 
+  function setHtml(el, html) { if (el.innerHTML !== html) el.innerHTML = html; } // no-op when unchanged: no flash on refresh
+
   function render(host, status, attention) {
     var g = groupStatus(status), ny = needsYou(attention && attention.rows);
-    host.querySelector('[data-ref="m.running"]').innerHTML = '<div class="mn-h">RUNNING · ' + g.running.length + "</div>" +
-      (g.running.length ? g.running.map(runningHtml).join("") : '<div class="mn-empty" data-ref="m.running.empty">Nothing running</div>');
-    host.querySelector('[data-ref="m.needs-you"]').innerHTML = '<div class="mn-h">NEEDS YOU · ' + ny.length + "</div>" +
-      (ny.length ? '<div class="mn-card" style="overflow:hidden">' + ny.map(needsHtml).join("") + "</div>" : '<div class="mn-empty">All clear</div>');
-    host.querySelector('[data-ref="m.idle-projects"]').innerHTML = '<div class="mn-h">IDLE</div>' +
-      (g.idle.length ? g.idle.map(idleHtml).join("") : '<div class="mn-empty">No idle projects</div>');
+    setHtml(host.querySelector('[data-ref="m.running"]'), '<div class="mn-h">RUNNING · ' + g.running.length + "</div>" +
+      (g.running.length ? g.running.map(runningHtml).join("") : '<div class="mn-empty" data-ref="m.running.empty">Nothing running</div>'));
+    setHtml(host.querySelector('[data-ref="m.needs-you"]'), '<div class="mn-h">NEEDS YOU · ' + ny.length + "</div>" +
+      (ny.length ? '<div class="mn-card" style="overflow:hidden">' + ny.map(needsHtml).join("") + "</div>" : '<div class="mn-empty">All clear</div>'));
+    setHtml(host.querySelector('[data-ref="m.idle-projects"]'), '<div class="mn-h">IDLE</div>' +
+      (g.idle.length ? g.idle.map(idleHtml).join("") : '<div class="mn-empty">No idle projects</div>'));
     host._needs = ny;
   }
 
@@ -107,6 +109,7 @@
     ".mn-what{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".mn-btn{display:inline-flex;align-items:center;justify-content:center;min-width:64px;min-height:44px;padding:0 14px;box-sizing:border-box;border:1px solid var(--text,#18181b);border-radius:10px;background:var(--text,#18181b);color:var(--bg,#fff);font:600 14px Inter,system-ui,sans-serif;text-decoration:none;cursor:pointer}" +
     ".mn-btn[disabled]{opacity:.5}.mn-err{color:#b91c1c;font-size:12px;padding:0 14px 10px}.mn-err[hidden]{display:none}" +
+    ".mn-stale{position:fixed;left:16px;right:16px;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-size:12px;text-align:center;pointer-events:none;z-index:5}.mn-stale[hidden]{display:none}" +
     ".mn-empty{padding:14px;border:1px dashed var(--border,#e4e4e7);border-radius:12px;text-align:center;color:var(--text-sub,#71717a);min-height:44px;box-sizing:border-box}}";
 
   function readCache() {
@@ -122,6 +125,10 @@
     host.className = "mn-root";
     host.setAttribute("data-ref", "m.now");
     host.innerHTML = '<section data-ref="m.running"></section><section data-ref="m.needs-you"></section><section data-ref="m.idle-projects"></section>';
+    var stale = doc.createElement("div");
+    stale.className = "mn-stale"; stale.setAttribute("role", "status"); stale.setAttribute("data-ref", "m.now.error"); stale.hidden = true;
+    stale.textContent = "Can't refresh · showing last snapshot";
+    host.appendChild(stale);
     var anchor = doc.querySelector('[data-ref="overview.root"]');
     anchor.parentNode.insertBefore(host, anchor);
 
@@ -139,12 +146,13 @@
     var sig = null;
     function onStatus(st) {
       state.status = st;
+      stale.hidden = true;
       var s = JSON.stringify((st.projects || []).map(function (p) { return [p.project, p.needs_attention && p.needs_attention.count]; }));
       paint();
       if (s !== sig) { sig = s; loadAttention(); }
     }
     var cs = window.commanderStatus;
-    if (cs) { cs.subscribe(onStatus); cs.start(); }
+    if (cs) { cs.subscribe(onStatus); if (cs.onError) cs.onError(function () { stale.hidden = false; }); cs.start(); }
     loadAttention();
 
     host.addEventListener("click", function (ev) {

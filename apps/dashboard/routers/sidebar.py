@@ -56,6 +56,15 @@ def _progress(repo: str, label: str) -> dict | None:
     return counts_service.sprint_progress(rows, label)  # same helper as Overview (#2856)
 
 
+def _sprint_view_running(label: str, repo: str, live: list[dict]) -> bool:
+    """Running status comes from the shared sprint view (#2991)."""
+    from services.sprint_manager import sprint_view  # noqa: PLC0415
+    try:
+        return sprint_view.build_sprint_view(label, repo, issues=[], live=live, runs=[])["running"]
+    except Exception:
+        return True
+
+
 def _uat_pending_repos(projs: list[dict]) -> set[str]:
     """Repos with an open UAT-labelled ticket, read from the local issues mirror (no GH calls)."""
     import db  # noqa: PLC0415
@@ -105,7 +114,7 @@ def _build_sidebar():
             "last_synced_at": last_synced_at(repo),
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
-        if r0:
+        if r0 and _sprint_view_running(r0["sprint_label"], repo, running):
             label = r0["sprint_label"]
             entry["sprint_running"] = {"label": label, "progress": _progress(repo, label)}
             entry["status"] = "running"

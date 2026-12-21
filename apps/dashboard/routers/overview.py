@@ -174,6 +174,7 @@ def _project_rows(proj: dict) -> list[dict]:
     sprints.sort(key=_sprint_sort_key)
     # Completed / hidden sprints are never actionable; the resolver decides (#2853).
     from services.sprint_manager import sprint_state as _resolver  # noqa: PLC0415
+    from services.sprint_manager import sprint_view as _sprint_view  # noqa: PLC0415
     try:
         live = _resolver.running_sprints(repo)
         merged = github_client.peek_merged_sprint_branches(repo)
@@ -183,8 +184,8 @@ def _project_rows(proj: dict) -> list[dict]:
                      if r.get("project") == repo and r.get("label")}
     inactive = {
         s for s in sprints
-        if _resolver.resolve_sprint_state(
-            s, repo, open_issues=issues, live=live,
+        if _sprint_view.build_sprint_view(
+            s, repo, issues=issues, live=live, runs=[],
             lifecycle=(rows_by_label.get(s) or {}).get("state"),
             merged_branches=merged, row=rows_by_label.get(s))["state"]
         in ("completed", "hidden")
@@ -194,8 +195,8 @@ def _project_rows(proj: dict) -> list[dict]:
     inactive |= {s for s in sprints if s not in by_sprint and lifecycle.get(s) != "ready_to_merge"}
     # Failed tickets retried into a child sprint that finished are resolved (#2904).
     inactive |= {s for s in sprints if _child_finished(s, rows_by_label, merged, issues)}
-    running_now = {s for s in sprints if _resolver.resolve_sprint_state(
-        s, repo, open_issues=issues, live=live,
+    running_now = {s for s in sprints if _sprint_view.build_sprint_view(
+        s, repo, issues=issues, live=live, runs=[],
         lifecycle=(rows_by_label.get(s) or {}).get("state"),
         merged_branches=merged, row=rows_by_label.get(s))["state"] == "running"}
     sprints = [s for s in sprints if s not in inactive]
@@ -396,7 +397,16 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
     last_done = _last_sprint_summary(issues, run)
     last_sprint = home.get("last_sprint") or {}
     first_pass, rework = _quality(srv, repo)
+    view_running = False
+    if sprint:
+        try:  # running status from the shared sprint view (#2991)
+            from services.sprint_manager import sprint_view  # noqa: PLC0415
+            view_running = sprint_view.build_sprint_view(
+                sprint, repo, issues=issues, live=running, runs=[])["running"]
+        except Exception:
+            view_running = bool(live)
     return {
+        "sprint_running": view_running,
         "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
         "color": home.get("color"), "status": home.get("status"),
         "uat_sprint": uat_sprint, "last_sprint": last_done,

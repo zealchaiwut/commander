@@ -88,8 +88,28 @@ def test_ac9_viewport_fit_cover_injected_on_pages():
 
 
 def test_ac9_mobile_shell_header_respects_safe_area():
-    js = (ROOT / "apps/dashboard/static/mobile-shell.js").read_text()
-    assert "env(safe-area-inset-top" in js and "env(safe-area-inset-bottom" in js
+    # Behavioural: load the shell module in node, inject it into a fake document,
+    # and inspect the <style> it actually appends to <head>.
+    script = (
+        "const el=t=>({tag:t,children:[],attrs:{},classList:{add(){}},setAttribute(){},"
+        "appendChild(c){this.children.push(c);return c},insertBefore(c){this.children.push(c);return c},"
+        "querySelector(){return el('x')},get firstChild(){return null},get nextSibling(){return null}});"
+        "const doc={body:el('body'),head:el('head'),readyState:'complete',createElement:el,addEventListener(){}};"
+        "globalThis.document=doc;"
+        "globalThis.window={location:new URL('http://x/project/commander'),addEventListener(){},"
+        "commanderStatus:{subscribe(){},onError(){}}};"
+        "globalThis.setInterval=()=>{};globalThis.setTimeout=()=>{};"
+        "require(process.argv[1]);"
+        "process.stdout.write(doc.head.children.map(c=>c.textContent||'').join('\\n'));"
+    )
+    r = subprocess.run(["node", "-e", script, str(ROOT / "apps/dashboard/static/mobile-shell.js")],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-1000:]
+    css = r.stdout
+    head_rule = re.search(r"\.ms-head\{[^}]*\}", css).group(0)
+    bar_rule = re.search(r"\.ms-bar\{[^}]*\}", css).group(0)
+    assert "env(safe-area-inset-top" in head_rule
+    assert "env(safe-area-inset-bottom" in bar_rule
 
 
 def test_ac11_sw_fetch_and_cache_versioning_suite():

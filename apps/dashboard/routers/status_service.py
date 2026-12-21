@@ -110,8 +110,19 @@ def _running_sprint_entry(srv, repo: str, running: dict) -> dict:
         status = {}
     issues = status.get("issues") or []
     done = sum(1 for i in issues if i.get("status") in _DONE_STATUSES)
-    return {"project": _project_display(repo), "state": "running",
-            "label": label, "done": done, "total": len(issues)}
+    total = len(issues)
+    state = "running"
+    try:  # tickets + status from the shared sprint view (#2991)
+        from services.sprint_manager import sprint_view  # noqa: PLC0415
+        v = sprint_view.build_sprint_view(label, repo, live=[running])
+        if v["tickets"]:
+            done = sum(1 for t in v["tickets"] if t["status"] == "done")
+            total = len(v["tickets"])
+        state = "running" if v["running"] else v["status"]
+    except Exception:
+        pass
+    return {"project": _project_display(repo), "state": state,
+            "label": label, "done": done, "total": total}
 
 
 def _latest_sprint_entry(srv, repo: str) -> Optional[dict]:

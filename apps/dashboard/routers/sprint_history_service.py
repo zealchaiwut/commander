@@ -1505,23 +1505,41 @@ def _label_rest_key(rec: dict) -> tuple[int, ...]:
 
 
 def _apply_live_running(records: list[dict], project: str | None) -> None:
-    """Mark records with a live run as ``running`` via the shared resolver."""
+    """Mark records with a live run as ``running`` and complete their ticket list.
+
+    Status and tickets come from :mod:`sprint_view` (#2991) so History agrees
+    with the sidebar, Overview and Plan; a sprint re-dispatched for a subset of
+    its tickets still lists every ticket carrying the label.
+    """
     try:
-        from services.sprint_manager.sprint_state import (  # noqa: PLC0415
-            resolve_sprint_state, running_sprints)
+        from services.sprint_manager import sprint_view  # noqa: PLC0415
+        from services.sprint_manager.sprint_state import running_sprints  # noqa: PLC0415
         live = running_sprints(project)
     except Exception:
         return
-    if not live:
-        return
+    issues_by_proj: dict[str, list[dict]] = {}
     for rec in records:
         proj = (rec.get("project") or project or "").strip()
         if not proj or not rec.get("label"):
             continue
-        res = resolve_sprint_state(rec["label"], proj, open_issues=[], live=live,
-                                   lifecycle=rec.get("lifecycle_state"))
-        if res["running"]:
+        if proj not in issues_by_proj:
+            try:
+                issues_by_proj[proj] = _db().get_mirrored_issues(proj)
+            except Exception:
+                issues_by_proj[proj] = []
+        try:
+            view = sprint_view.build_sprint_view(
+                rec["label"], proj, issues=issues_by_proj[proj], live=live,
+                lifecycle=rec.get("lifecycle_state"))
+        except Exception:
+            continue
+        if view["running"]:
             rec["lifecycle_state"] = "running"
+        have = {i.get("ticket_id") for i in rec.get("issues") or []}
+        for t in view["tickets"]:
+            if t["number"] not in have:
+                rec.setdefault("issues", []).append(_normalize_issue(
+                    {"number": t["number"], "title": t["title"], "status": t["status"]}))
 
 
 def _collect_records(sprints_dir, project, active_only, include_deleted):

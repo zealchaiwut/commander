@@ -33,7 +33,8 @@ export function childSprintLabel(sprintLabel) {
 
 function _failureReason(run, issue) {
   const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
-  const text = String((o && o.detail) || run.error || "").trim();
+  // A sprint-level failure (#2994) is not this ticket's reason.
+  const text = String((o && o.detail) || (run.sprint_failure ? "" : run.error) || "").trim();
   return text || "Step failed";
 }
 
@@ -79,7 +80,8 @@ export function deriveRows(run) {
     }
     if (row.failed) {
       row.reason = _failureReason(run, t.issue);
-      row.failedStep = run.failed_step ||
+      // run.failed_step is the sprint's wrap-up step when sprint_failure is set (#2994).
+      row.failedStep = (run.sprint_failure ? null : run.failed_step) ||
         ((steps.find((x) => x.state === "failed") || {}).name) || "coder";
       const s = steps.find((x) => x.name === row.failedStep);
       if (s) s.state = "failed";

@@ -42,6 +42,21 @@ def client(env):
     return TestClient(app)
 
 
+def _fake_pywebpush(monkeypatch):
+    """Stand-in for the optional pywebpush package so tests need no install."""
+    import types
+    mod = types.ModuleType("pywebpush")
+
+    class WebPushException(Exception):
+        def __init__(self, msg, response=None):
+            super().__init__(msg)
+            self.response = response
+    mod.WebPushException = WebPushException
+    mod.webpush = MagicMock()
+    monkeypatch.setitem(sys.modules, "pywebpush", mod)
+    return mod
+
+
 def _emit(db):
     db.record_dispatch_event("ticket_failed", project="o/a", run_id="r1", ticket=7, step="coder", payload={"detail": "boom"})
     db.record_dispatch_event("run_stopped", project="o/a", run_id="r1", payload={"stop_reason": "stalled"})
@@ -164,12 +179,13 @@ def test_ac8_delivery_failure_is_logged_not_raised_and_expired_removed(env, monk
     monkeypatch.setenv("COMMANDER_VAPID_PRIVATE_KEY", "priv")
     notifier.register_push_subscription({"endpoint": "gone"}, True)
     notifier.register_push_subscription({"endpoint": "alive"}, True)
-    import pywebpush
+    pywebpush = _fake_pywebpush(monkeypatch)
 
     def fake(sub, *a, **k):
         if sub["endpoint"] == "gone":
             raise pywebpush.WebPushException("x", response=SimpleNamespace(status_code=410))
-    with patch("pywebpush.webpush", side_effect=fake):
+    pywebpush.webpush = fake
+    if True:
         notifier.WebPushNotifier().send("t", "b", "l")
     assert [s["endpoint"] for s in notifier.get_push_subscriptions()] == ["alive"]
 
@@ -178,7 +194,8 @@ def test_ac8_non_gone_webpush_error_keeps_subscription(env, monkeypatch):
     _, notifier, _ = env
     monkeypatch.setenv("COMMANDER_VAPID_PRIVATE_KEY", "priv")
     notifier.register_push_subscription({"endpoint": "keep"}, True)
-    import pywebpush
-    with patch("pywebpush.webpush", side_effect=pywebpush.WebPushException("x", response=SimpleNamespace(status_code=500))):
+    pywebpush = _fake_pywebpush(monkeypatch)
+    pywebpush.webpush = MagicMock(side_effect=pywebpush.WebPushException("x", response=SimpleNamespace(status_code=500)))
+    if True:
         notifier.WebPushNotifier().send("t", "b", "l")
     assert len(notifier.get_push_subscriptions()) == 1

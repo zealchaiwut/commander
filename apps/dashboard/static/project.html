@@ -1062,8 +1062,8 @@
     .deploy-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--text-sub); }
     .deploy-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
     .deploy-btn:disabled { opacity: .5; cursor: default; }
-    .deploy-btn--primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-    .deploy-btn--primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--blue); }
+    .deploy-btn--primary, .deploy-btn.ds-btn--primary { background: #000; border-color: #000; color: #fff; }
+    .deploy-btn--primary:hover:not(:disabled), .deploy-btn.ds-btn--primary:hover:not(:disabled) { filter: brightness(1.25); background: #000; }
     .deploy-btn--danger { color: var(--error, #ef4444); }
     .deploy-startstop-na {
       display: inline-flex; align-items: center; padding: 7px 0;
@@ -27635,7 +27635,7 @@ function _deployCardHtml(c, i) {
     : '<div class="deploy-card__meta-row"><span class="deploy-card__meta-label">Branch</span>'
       + '<span class="deploy-card__meta-val">' + _deployEsc(c.branch || '—') + '</span></div>';
   return ''
-    + '<article class="deploy-card" id="deploy-card-' + i + '" aria-label="'
+    + '<article class="deploy-card ds-card" id="deploy-card-' + i + '" aria-label="'
       + _deployEsc(c.project + ' ' + c.env) + ' deployment">'
     + '  <div class="deploy-card__head">'
     + '    <span class="deploy-card__title">' + _deployEsc(c.env) + '</span>'
@@ -27643,10 +27643,9 @@ function _deployCardHtml(c, i) {
     + '    <span class="deploy-card__badge ' + hostClass + '">' + _deployEsc(hostLabel) + '</span>'
     // issue #771 — run-state pill (running / stopped / idle) reads the real
     // service state so the user knows what they're acting on before clicking.
-    + '    <span class="runstate-pill runstate-pill--idle" id="deploy-card-runstate-' + i + '"'
-    + '          role="status" aria-live="polite" title="Run state">idle</span>'
+    + window.deployChipHtml('idle', 'deploy-card-runstate-' + i)
     + (c.host === 'render'
-        ? '    <span class="status-pill status-pill--idle" id="deploy-card-status-' + i + '">idle</span>'
+        ? window.deployChipHtml('idle', 'deploy-card-status-' + i)
         : '')
     + '  </div>'
     +      _deployReadinessAlertHtml(c)
@@ -27694,7 +27693,7 @@ function _deployBtnDisabled(state, action, card) {
 
 function _deployActionBtn(i, onclickExpr, label, icon, cls, disabled) {
   return ''
-    + '<button class="deploy-btn' + (cls ? ' ' + cls : '') + '" type="button"'
+    + '<button class="deploy-btn ds-btn' + (cls ? ' ' + cls : '') + '" type="button"'
     + ' aria-label="' + _deployEsc(label + ' ' + _deployCards[i].env) + '"'
     + (disabled ? ' disabled' : '')
     + ' onclick="' + onclickExpr + '">'
@@ -27709,14 +27708,14 @@ function _deployIdleActionsHtml(i) {
   var state = _deployRunState[i] || 'idle';
   var html = ''
     + _deployActionBtn(i, 'deployCardDeploy(' + i + ')', 'Deploy', 'ti-rocket',
-        'deploy-btn--primary', _deployBtnDisabled(state, 'deploy', c))
+        'ds-btn--primary', _deployBtnDisabled(state, 'deploy', c))
     + _deployActionBtn(i, 'deployCardRestart(' + i + ')', 'Restart', 'ti-refresh',
         '', _deployBtnDisabled(state, 'restart', c));
   if (c.start_stop_supported) {
     html += _deployActionBtn(i, 'deployCardStart(' + i + ')', 'Start', 'ti-player-play',
               '', _deployBtnDisabled(state, 'start', c))
           + _deployActionBtn(i, 'deployCardStop(' + i + ')', 'Stop', 'ti-player-stop',
-              'deploy-btn--danger', _deployBtnDisabled(state, 'stop', c));
+              '', _deployBtnDisabled(state, 'stop', c));
   } else {
     html += '<span class="deploy-startstop-na"'
           + ' title="Render does not support stop/start through this dashboard">'
@@ -27726,7 +27725,7 @@ function _deployIdleActionsHtml(i) {
   // only for projects with a registered copy strategy.
   if (c.copy_from_prd_supported) {
     html += _deployActionBtn(i, 'deployCardCopyPrdToUat(' + i + ')', 'Copy PRD → UAT',
-              'ti-database-import', 'deploy-btn--danger', false);
+              'ti-database-import', '', false);
   }
   return html;
 }
@@ -27867,8 +27866,7 @@ function deploySaveField(i, field) {
 function _deploySetStatus(i, status) {
   var el = document.getElementById('deploy-card-status-' + i);
   if (!el) return;
-  el.textContent = status;
-  el.className = 'status-pill status-pill--' + status;
+  el.outerHTML = window.deployChipHtml(status, 'deploy-card-status-' + i);
 }
 
 function _deploySetSha(i, sha) {
@@ -27888,8 +27886,7 @@ function _deploySetRunState(i, state) {
   _deployRunState[i] = state;
   var el = document.getElementById('deploy-card-runstate-' + i);
   if (el) {
-    el.textContent = state;
-    el.className = 'runstate-pill runstate-pill--' + state;
+    el.outerHTML = window.deployChipHtml(state, 'deploy-card-runstate-' + i);
   }
   var actions = _deployActionsEl(i);
   if (actions) actions.innerHTML = _deployIdleActionsHtml(i);
@@ -27912,16 +27909,14 @@ function _deploySetTime(i, ts) {
   var el = document.getElementById('deploy-card-time-' + i);
   if (!el) return;
   if (!ts) { el.textContent = '—'; return; }
-  var d = new Date(ts);
-  el.textContent = isNaN(d.getTime()) ? String(ts) : d.toLocaleString();
+  el.textContent = window.deployDate(ts);
 }
 
 function _deploySetStarted(i, ts) {
   var el = document.getElementById('deploy-card-started-' + i);
   if (!el) return;
   if (!ts) { el.textContent = '—'; return; }
-  var d = new Date(ts);
-  el.textContent = isNaN(d.getTime()) ? String(ts) : d.toLocaleString();
+  el.textContent = window.deployDate(ts);
 }
 
 // Load the commit SHA + status for a card. AC4: local SHA from /api/version
@@ -28274,12 +28269,11 @@ function _deployExecRestart(i) {
 // (operator sees what's about to be overwritten before it runs).
 function deployCardCopyPrdToUat(i) {
   var c = _deployCards[i];
-  if (!confirm('Copy PRD data over ' + c.project + ' UAT?\n\n'
+  window.confirmThen(window.confirm.bind(window),
+    'Copy PRD data over ' + c.project + ' UAT?\n\n'
     + 'This overwrites UAT\'s current data with a fresh copy of PRD\'s. '
-    + 'UAT\'s existing data is backed up first, but this cannot be undone from here.')) {
-    return;
-  }
-  _deployExecViaStream(i, 'copy-prd', 'Copying PRD → UAT');
+    + 'UAT\'s existing data is backed up first, but this cannot be undone from here.',
+    function() { _deployExecViaStream(i, 'copy-prd', 'Copying PRD → UAT'); });
 }
 
 // Unchanged original synchronous flow, kept for host=render only (Render
@@ -28359,7 +28353,11 @@ function _deployResetActions(i) {
 // live run state so the pill + button enable/disable update with no page refresh.
 
 function deployCardStart(i) { _deployExecStart(i); }
-function deployCardStop(i) { _deployExecStop(i); }
+function deployCardStop(i) {
+  window.confirmThen(window.confirm.bind(window),
+    'Stop ' + _deployCards[i].env + '? The service will go down until started again.',
+    function() { _deployExecStop(i); });
+}
 
 function _deployExecStart(i) {
   _deployExecViaStream(i, 'start', 'Starting');

@@ -6,6 +6,8 @@
  * edit-spec-then-retry, and move-to-backlog. Vanilla JS, light theme.
  */
 
+import { feedBodyHtml, feedToggleHtml, isRaw } from "../run/activity-feed.js";
+
 const _esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -110,7 +112,7 @@ export function drawerHtml(st) {
     : '<div class="fd-empty">No failure reason recorded.</div>';
   const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc(st.issue)}">Open full log</a>`;
   const log = st.log
-    ? `<pre class="fd-log">${_esc(st.log)}</pre>`
+    ? `<div class="fd-log-wrap"><div class="af-bar">${feedToggleHtml(isRaw())}</div><pre class="fd-log">${feedBodyHtml(st.log, isRaw())}</pre></div>`
     : '<div class="fd-empty">No log excerpt available.</div>';
   const target = retryTargetLabel(st.sprint);
   const dis = st.pending ? " disabled" : "";
@@ -153,6 +155,9 @@ function _root() {
   }
   return el;
 }
+
+// Raw/Feed toggle (activity-feed.js) asks the open drawer to repaint.
+globalThis.__fdRepaint = () => { if (_st.open && _doc) _paint(); };
 
 function _paint() {
   const root = _root();

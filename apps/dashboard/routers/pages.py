@@ -63,8 +63,9 @@ def _inject_version_into_html(html: str) -> str:
 _PWA_HEAD = (
     '<link rel="manifest" href="/manifest.webmanifest">'
     '<meta name="theme-color" content="#F4F4F5">'  # M-Now.html > m.header background
-    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">'
+    '<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">'
     '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-title" content="Commander">'
     '<meta name="mobile-web-app-capable" content="yes">'
     '<script src="/static/pwa-register.js" defer></script>'
 )
@@ -73,6 +74,10 @@ _PWA_HEAD = (
 def _inject_pwa_head(html: str) -> str:
     if 'rel="manifest"' in html:
         return html
+    # Standalone safe-area insets need viewport-fit=cover on every page (#2983).
+    html = re.sub(
+        r'(<meta[^>]*name="viewport"[^>]*content="(?![^"]*viewport-fit))([^"]*)"',
+        lambda m: f'{m.group(1)}{m.group(2)}, viewport-fit=cover"', html, count=1, flags=re.I)
     return re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + _PWA_HEAD, html, count=1, flags=re.I)
 
 

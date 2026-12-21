@@ -704,8 +704,9 @@ def assemble_board(project: str) -> dict[str, Any]:
     sprint_lifecycle: dict[str, str] = {}
     for label in list(all_sprint_labels):
         row = lifecycle_by_label.get(label) or {}
-        res = _resolver.resolve_sprint_state(
-            label, project, open_issues=all_issues, live=live_runs,
+        from services.sprint_manager import sprint_view as _sv  # noqa: PLC0415
+        res = _sv.build_sprint_view(  # one sprint model (#2991)
+            label, project, issues=all_issues, live=live_runs, runs=[],
             lifecycle=row.get("state"), merged_branches=merged_branches,
             row=row or None)
         resolved[label] = res

@@ -73,13 +73,21 @@ def _running(repo: str, project_root: Path) -> Optional[dict]:
         return None
     runs.sort(key=lambda r: r.get("started_at") or "", reverse=True)
     run = runs[0]
+    from services.sprint_manager import sprint_view  # noqa: PLC0415
     done, failed, remaining = _dispatch_counts(run)
+    try:  # status from the shared sprint view (#2991)
+        view = sprint_view.build_sprint_view(
+            run.get("sprint_label"), repo, issues=[],
+            live=[{"sprint_label": run.get("sprint_label"), "project": repo}], runs=[run])
+        view_status = "running" if view["running"] else run.get("status")
+    except Exception:
+        view_status = run.get("status")
     is_running = 1 if run.get("current_issue") is not None and run.get("status") == "running" else 0
     return {
         "label": run.get("sprint_label"),
         "run_id": run.get("run_id"),
         "kind": "dispatch",
-        "status": run.get("status"),
+        "status": view_status,
         "done": done,
         "failed": failed,
         "running": is_running,
@@ -116,6 +124,20 @@ def _uat_sprints(issues: list[dict]) -> list[dict]:
             if n.startswith("sprint-") and "sprint-summary" not in names:
                 by.setdefault(n, []).append("uat" in names)
     return [{"label": k} for k, v in sorted(by.items()) if v and all(v)]
+
+
+def _uat_sprints_viewed(repo: str, open_issues: list[dict]) -> list[dict]:
+    """UAT sprints, each annotated from the shared sprint view (#2991)."""
+    from services.sprint_manager import sprint_view  # noqa: PLC0415
+    out = []
+    for s in _uat_sprints(open_issues):
+        try:
+            v = sprint_view.build_sprint_view(s["label"], repo, issues=open_issues, runs=[])
+            s = {**s, "status": v["status"], "ticket_count": len(v["tickets"])}
+        except Exception:
+            pass
+        out.append(s)
+    return out
 
 
 def _stalled_runs(repo: str, project_root: Path) -> list[dict]:
@@ -177,7 +199,7 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
         "waiting_uat": sorted(waiting_uat, key=key),
         "needs_human": sorted(needs_human, key=key),
         "not_ready_drafts": drafts,
-        "uat_sprints": _uat_sprints(open_issues),
+        "uat_sprints": _uat_sprints_viewed(repo, open_issues),
     }
 
 

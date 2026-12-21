@@ -46,3 +46,17 @@ export function runPlaceholderHtml(state, kind) {
   if (state === "error") return kind === "header" ? runErrorHtml() : "";
   return kind === "header" ? runHeaderSkeletonHtml() : runTicketsSkeletonHtml();
 }
+
+const _e = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+export const BASELINE_RECORD_URL =
+  "https://github.com/zealchaiwut/commander/blob/develop/docs/features/sprint-manager.md";
+
+/** Amber chip when no test baseline exists (#3001); "" otherwise. Never shows the file path. */
+export function baselineChipHtml(status) {
+  if (!status || status.exists !== false) return "";
+  return `<a class="chip run-baseline-chip" data-ref="running.baseline.chip" href="${BASELINE_RECORD_URL}" ` +
+    `target="_blank" rel="noopener" style="background:var(--amber-bg,rgba(245,158,11,.18));` +
+    `color:var(--amber,#d97706);text-decoration:none">No test baseline: record one</a>`;
+}

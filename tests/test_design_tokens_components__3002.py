@@ -35,8 +35,8 @@ def test_ac2_ac3_ac4_node_render():
 
 
 def test_ac4_design_route_returns_200_html():
-    with TestClient(server.app) as c:
-        r = c.get("/design")
+    c = TestClient(server.app)
+    r = c.get("/design")
     assert r.status_code == 200
     assert "design-root" in r.text
     assert "/static/src/design/page.js" in r.text

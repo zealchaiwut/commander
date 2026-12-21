@@ -54,10 +54,15 @@ b58953d3 (develop, prd)
 
 Exit codes: 0, 5.
 
-### `cmdr status [--watch MIN]`
+### `cmdr status [--brief] [--watch MIN] [--project X]`
 
 Show what is running. `--watch MIN` re-polls every MIN minutes (MIN > 0)
 until interrupted; a refresh with no change prints only the header line.
+`--brief` prints the commander-status skill's fixed block instead: one block
+per project, `Commander · HH:MM · <project> running <label>` (or `idle`), then
+bar, current ticket, failures with reasons, `Needs you`, and a closing
+`Usage:` line. It is deterministic for a given `/api/status` snapshot.
+`--project X` may follow the subcommand (same as the global flag).
 Needs the server `status` capability. Built from the sprint-state data in
 `/api/status`; `--json` prints that data unchanged.
 

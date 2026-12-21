@@ -347,10 +347,84 @@ def fmt_status(d: dict, now=None) -> str:
     return "\n".join(lines)
 
 
+BAR_WIDTH = 15
+REASON_MAX = 80
+
+
+def _reason(f: dict) -> str:
+    """First line of a failure reason, capped so one ticket stays on one line."""
+    text = (str(f.get("reason") or "failed").strip().splitlines() or ["failed"])[0]
+    return text if len(text) <= REASON_MAX else text[:REASON_MAX - 1] + "…"
+
+
+def _usage_line(d: dict) -> str | None:
+    parts = []
+    provs = (d.get("usage") or {}).get("providers") or {}
+    window = (d.get("usage") or {}).get("window") or "today"
+    for name, label in (("subscription", "subscription"), ("ica", "ICA")):
+        p = provs.get(name)
+        if isinstance(p, dict) and p.get("pct") is not None:
+            parts.append(f"{label} {p['pct']:g}% {window}")
+    slots = d.get("ica_slots")
+    if isinstance(slots, dict) and slots.get("provider") == "ica" and slots.get("cap"):
+        parts.append(f"cap {len(slots.get('in_use') or [])}/{slots['cap']} slots busy")
+    return "Usage: " + " · ".join(parts) if parts else None
+
+
+def fmt_brief(d: dict, now=None) -> str:
+    """The commander-status SKILL.md "Output format" block, from /api/status.
+
+    Deterministic: same snapshot and *now* give the same text. One block per
+    project (blank line between); the Usage line closes the last block.
+    """
+    t = time.strftime("%H:%M", now or time.localtime())
+    oq = d.get("overnight_queue")
+    tail = f" · overnight {oq.get('completed', 0)}/{oq.get('total', 0)}" if oq else ""
+    blocks: list[list[str]] = []
+    for p in d.get("projects") or []:
+        name = str(p.get("project") or "?").split("/")[-1]
+        na = p.get("needs_attention") or {}
+        r = p.get("running")
+        lines = []
+        if r:
+            lines.append(f"Commander · {t} · {name} running {r.get('label')}")
+            total = int(r.get("total") or 0)
+            done, failed = int(r.get("done") or 0), int(r.get("failed") or 0)
+            run, queued = int(r.get("running") or 0), int(r.get("queued") or 0)
+            filled = round(BAR_WIDTH * done / total) if total else 0
+            el = r.get("elapsed")
+            eta = f" · ~{_dur(el / done * (queued + run))} left" if done and el is not None else ""
+            lines.append(f"{'█' * filled}{'░' * (BAR_WIDTH - filled)} {done}/{total}  "
+                         f"✓{done} ✕{failed} ●{run} ○{queued}   elapsed {_dur(el)}{eta}")
+            if r.get("current_issue") is not None:
+                lines.append(f"● #{r['current_issue']} {r.get('current_step') or ''} "
+                             f"{_dur(r.get('step_elapsed'))}  {r.get('current_title') or ''}".rstrip())
+        else:
+            lines.append(f"Commander · {t} · {name} idle")
+        fails = [f"✕ #{f.get('issue')} {_reason(f)}" for f in na.get("failed") or []]
+        fails += [f"✕ {s.get('label')} run {s.get('stop_reason')}" for s in na.get("stalled") or []]
+        if fails:
+            lines.append(" · ".join(fails))
+        needs = [f"{u.get('label')} ready to merge" for u in na.get("ready_to_merge") or []]
+        needs += [f"{u.get('label')} UAT sign-off" for u in na.get("uat_sprints") or []
+                  if not (r and r.get("label") == u.get("label"))]
+        needs += [f"#{e.get('issue')} needs-human" for e in na.get("needs_human") or []]
+        if needs:
+            lines.append("Needs you: " + " · ".join(needs))
+        blocks.append(lines)
+    if not blocks:
+        blocks.append([f"Commander · {t} · no projects"])
+    blocks[0][0] += tail
+    usage = _usage_line(d)
+    if usage:
+        blocks[-1].append(usage)
+    return "\n\n".join("\n".join(b) for b in blocks)
+
+
 def cmd_status(c: Client, a):
     c.require("status")
     d = c.get("/api/status", {"project": c.cfg.get("project")})
-    return d, fmt_status(d)
+    return d, (fmt_brief(d) if getattr(a, "brief", False) else fmt_status(d))
 
 
 def cmd_board(c: Client, a):
@@ -573,6 +647,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("version", parents=[common])
     s = sub.add_parser("status", parents=[common])
     s.add_argument("--watch", type=float, metavar="MIN", help="re-poll every MIN minutes")
+    s.add_argument("--brief", action="store_true",
+                   help="the commander-status skill's fixed block, one per project")
+    s.add_argument("--project", dest="status_project", metavar="X",
+                   help="owner/repo (same as the global --project)")
     sub.add_parser("board", parents=[common])
     s = sub.add_parser("runs", parents=[common]); s.add_argument("label")
     s = sub.add_parser("run", parents=[common]); s.add_argument("run_id")
@@ -618,7 +696,7 @@ def main(argv=None, env=None, out=None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return EXIT_BAD_INPUT if e.code else EXIT_OK
-    cfg = load_config(args.url, args.project, env)
+    cfg = load_config(args.url, getattr(args, "status_project", None) or args.project, env)
     cfg["verbose"] = bool(getattr(args, "verbose", False))
     client = Client(cfg)
     try:

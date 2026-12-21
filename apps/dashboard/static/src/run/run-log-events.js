@@ -125,7 +125,7 @@ export function logTailShellHtml(target) {
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b>` +
     `<span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc(target.issue)} · ${_esc(target.agent)}</span>` +
     `<span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span>` +
-    `<a class="btn sm run-log-full" href="${_esc(fullLogUrl(target))}" data-fd-log="${_esc(target.issue)}" data-fd-sprint="${_esc(target.sprint)}" data-fd-project="${_esc(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div>` +
+    `<a class="btn sm run-log-full" href="${_esc(fullLogUrl(target))}" data-lv-open="${_esc(target.issue)}" data-lv-run="${_esc(target.runId)}" data-lv-step="${_esc(target.agent)}">Full log</a></div>` +
     `<pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);` +
     `font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
 }

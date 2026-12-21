@@ -282,7 +282,7 @@ function _paint() {
     logAttrs: (r) => {
       const run = _s.run || {};
       return `data-fd-log="${_esc(r.issue)}" data-fd-sprint="${_esc(run.sprint_label || "")}" ` +
-        `data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
+        `data-fd-status="${_esc(r.status)}" data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
     },
   });
   _syncTimer();

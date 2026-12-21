@@ -36,6 +36,8 @@ EVENT_TYPES = ("ticket_failed", "run_finished", "run_stalled", "sprint_awaiting_
 DEFAULT_SETTINGS = {t: True for t in EVENT_TYPES}  # documented defaults: all on
 SETTINGS_KEY = "notifications"
 PUSH_SUBS_KEY = "notifications_push_subscriptions"
+NTFY_KEY = "notifications_ntfy"  # {"topic": str, "server": str}
+DEFAULT_NTFY_SERVER = "https://ntfy.sh"
 _NTFY_TIMEOUT = 5.0
 
 
@@ -52,8 +54,12 @@ class NtfyNotifier(Notifier):
 
     @property
     def url(self) -> str:
-        raw = self._url if self._url is not None else os.environ.get("COMMANDER_NTFY_URL", "")
-        return (raw or "").strip()
+        if self._url is not None:
+            return (self._url or "").strip()
+        stored = ntfy_url_from_settings()
+        if stored:
+            return stored
+        return (os.environ.get("COMMANDER_NTFY_URL", "") or "").strip()
 
     def send(self, title: str, body: str, link: str = "") -> None:
         url = self.url
@@ -77,15 +83,100 @@ class WebPushNotifier(Notifier):
             return
         try:
             import json as _json  # noqa: PLC0415
-            from pywebpush import webpush  # type: ignore  # noqa: PLC0415
-            import settings_repo  # noqa: PLC0415
-            subs = settings_repo.get_setting_scoped("global", PUSH_SUBS_KEY) or {}
-            for sub in (subs.get("subscriptions") or []):
+            from pywebpush import webpush, WebPushException  # type: ignore  # noqa: PLC0415
+        except Exception:  # noqa: BLE001
+            logger.warning("pywebpush unavailable; web push skipped")
+            return
+        for sub in list(get_push_subscriptions()):
+            try:
                 webpush(sub, _json.dumps({"title": title, "body": body, "url": link}),
                         vapid_private_key=key,
                         vapid_claims={"sub": os.environ.get("COMMANDER_VAPID_SUBJECT", "mailto:ops@localhost")})
-        except Exception:  # noqa: BLE001
-            logger.warning("web push notification failed", exc_info=True)
+            except WebPushException as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if status in (404, 410):
+                    remove_push_subscription(sub.get("endpoint"))
+                    logger.info("removed expired push subscription (%s)", status)
+                else:
+                    logger.warning("web push delivery failed: %s", exc)
+            except Exception:  # noqa: BLE001
+                logger.warning("web push notification failed", exc_info=True)
+
+
+def vapid_configured() -> bool:
+    return bool(os.environ.get("COMMANDER_VAPID_PRIVATE_KEY") and os.environ.get("COMMANDER_VAPID_PUBLIC_KEY"))
+
+
+def get_push_subscriptions() -> list:
+    import settings_repo  # noqa: PLC0415
+    cur = settings_repo.get_setting_scoped("global", PUSH_SUBS_KEY) or {}
+    return list(cur.get("subscriptions") or [])
+
+
+def remove_push_subscription(endpoint) -> None:
+    import settings_repo  # noqa: PLC0415
+    subs = [s for s in get_push_subscriptions() if s.get("endpoint") != endpoint]
+    settings_repo.set_setting("global", PUSH_SUBS_KEY, {"subscriptions": subs})
+
+
+def get_ntfy_config() -> dict:
+    import settings_repo  # noqa: PLC0415
+    cur = settings_repo.get_setting_scoped("global", NTFY_KEY) or {}
+    return {"topic": str(cur.get("topic") or ""), "server": str(cur.get("server") or "")}
+
+
+def put_ntfy_config(body: dict) -> dict:
+    import settings_repo  # noqa: PLC0415
+    topic = str(body.get("topic") or "").strip().strip("/")
+    server = str(body.get("server") or "").strip().rstrip("/")
+    if server and not server.lower().startswith(("http://", "https://")):
+        raise ValueError("server must start with http:// or https://")
+    if "/" in topic:
+        raise ValueError("topic must not contain '/'")
+    cfg = {"topic": topic, "server": server}
+    settings_repo.set_setting("global", NTFY_KEY, cfg)
+    return cfg
+
+
+def ntfy_url_from_settings() -> str:
+    try:
+        cfg = get_ntfy_config()
+    except Exception:  # noqa: BLE001
+        return ""
+    if not cfg["topic"]:
+        return ""
+    return f"{cfg['server'] or DEFAULT_NTFY_SERVER}/{cfg['topic']}"
+
+
+def channel_status(secure_context: bool = False) -> dict:
+    """Active channel: web_push (secure + VAPID + a subscription) > ntfy > none."""
+    push_ok = bool(secure_context) and vapid_configured()
+    has_sub = bool(push_ok and get_push_subscriptions())
+    ntfy_on = bool(NtfyNotifier().url)
+    active = "web_push" if has_sub else ("ntfy" if ntfy_on else "none")
+    return {"active": active, "web_push_available": push_ok,
+            "vapid_public_key": os.environ.get("COMMANDER_VAPID_PUBLIC_KEY", "") if push_ok else "",
+            "ntfy": get_ntfy_config(), "ntfy_configured": ntfy_on}
+
+
+def send_test(secure_context: bool = False) -> dict:
+    """Send one test notification on the active channel only."""
+    st = channel_status(secure_context)
+    title, body, link = "Test notification", "Commander notifications are working.", _base_url()
+    if st["active"] == "web_push":
+        WebPushNotifier().send(title, body, link)
+    elif st["active"] == "ntfy":
+        url = NtfyNotifier().url
+        try:
+            r = httpx.post(url, content=body.encode(), headers={"Title": title, "Click": link}, timeout=_NTFY_TIMEOUT)
+            if r.status_code >= 400:
+                return {"ok": False, "channel": "ntfy", "detail": f"ntfy returned HTTP {r.status_code}"}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ntfy test failed", exc_info=True)
+            return {"ok": False, "channel": "ntfy", "detail": str(exc)}
+    else:
+        return {"ok": False, "channel": "none", "detail": "No notification channel configured"}
+    return {"ok": True, "channel": st["active"]}
 
 
 def build_channels(secure_context: bool = False) -> list[Notifier]:

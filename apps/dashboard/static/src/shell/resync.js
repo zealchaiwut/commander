@@ -67,7 +67,7 @@ export async function runResync({ project, button, fetchFn, toast, reload, onSyn
 export function renderSyncedLine(el, iso, now) {
   if (!el) return;
   const stale = isStale(iso, now);
-  el.textContent = stale ? "Showing data from " + Math.floor(((now == null ? Date.now() : now) - Date.parse(iso)) / 60000) + " min ago" : lastSyncedText(iso, now);
+  el.textContent = lastSyncedText(iso, now);
   el.classList.toggle("is-stale", stale);
   el.hidden = !el.textContent;
 }

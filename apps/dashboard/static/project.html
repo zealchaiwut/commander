@@ -8540,7 +8540,8 @@
     .proj-header-issues-link:hover { text-decoration: underline; }
     .proj-header-issues-link.hidden { display: none; }
     .sub-tabs-actions { margin-left: auto; display: flex; align-items: center; padding-bottom: 6px; }
-    .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
+    .proj-ar-current { padding: 4px 12px; font-size: 12px; color: var(--text-muted); }
+    .proj-ar-item.is-active { font-weight: 600; }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
     .shell-stale-hint { font-size: 12px; color: var(--text-muted); margin-right: 6px; }
@@ -9434,61 +9435,21 @@
           <select id="proj-mobile-switcher" class="proj-mobile-switcher" aria-label="Switch project"
                   onchange="projMobileSwitch(this.value)"></select>
           <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
-          <span class="proj-header-repo" id="proj-header-repo" data-ref="project.header.repo"></span>
           <a class="proj-header-issues-link hidden" id="proj-header-issues-link" data-ref="project.header.issues"
              href="#" target="_blank" rel="noopener noreferrer"
              title="Open GitHub issues for this repository">Issues ↗</a>
           <span class="env-chip" id="env-chip" data-ref="project.header.env-chip" hidden></span>
-          <a class="proj-header-gh-link hidden" id="proj-header-gh-link"
-             href="#" target="_blank" rel="noopener noreferrer"
-             title="Open repository on GitHub" aria-label="Open repository on GitHub">
-            <i class="ti ti-brand-github"></i>
-          </a>
         </div>
-        <span id="proj-header-pill" class="hidden" aria-hidden="true"></span>
         <div class="proj-header-row-spacer" aria-hidden="true"></div>
         <div class="proj-header-actions">
-          <!-- Auto-refresh pill (issue #275) — project-wide, left of Create -->
-          <div class="smgmt-ar-pill-wrap" id="smgmt-ar-pill-wrap">
-            <div class="smgmt-ar-pill is-on" id="smgmt-ar-pill">
-              <button type="button" class="smgmt-ar-pill-refresh" id="smgmt-ar-pill-refresh"
-                      onclick="_smgmtArRefreshNow(event)" aria-label="Refresh now" title="Refresh now">
-                <i class="ti ti-refresh"></i>
-              </button>
-              <span class="smgmt-ar-pill-sep" aria-hidden="true"></span>
-              <button type="button" class="smgmt-ar-pill-trigger" id="smgmt-ar-pill-trigger"
-                      onclick="_smgmtArPillClick(event)" aria-haspopup="true" aria-expanded="false"
-                      aria-label="Auto-refresh interval" title="Auto-refresh interval">
-                <span id="smgmt-ar-pill-label">30s</span>
-                <i class="ti ti-chevron-down smgmt-ar-chevron"></i>
-              </button>
-            </div>
-            <div class="smgmt-ar-menu hidden" id="smgmt-ar-menu" role="menu">
-              <button class="smgmt-ar-menu-item" data-interval="5"  onclick="_smgmtArSelect(5)">5s</button>
-              <button class="smgmt-ar-menu-item" data-interval="15" onclick="_smgmtArSelect(15)">15s</button>
-              <button class="smgmt-ar-menu-item" data-interval="30" onclick="_smgmtArSelect(30)">30s</button>
-              <button class="smgmt-ar-menu-item" data-interval="60" onclick="_smgmtArSelect(60)">1m</button>
-              <div class="smgmt-ar-menu-divider"></div>
-              <button class="smgmt-ar-menu-item smgmt-ar-turn-off" onclick="_smgmtArTurnOff()">Turn off</button>
-            </div>
-          </div>
           <span class="proj-skel proj-live-skel" id="proj-live-skel" aria-hidden="true"></span>
           <span class="shell-stale-hint" id="shell-stale-hint" role="status" hidden></span>
-          <span class="shell-synced-line" id="shell-synced-line" role="status" hidden></span>
-          <button class="btn-ghost shell-resync-btn" id="shell-resync-btn" data-ref="project.header.resync" type="button"
-                  aria-label="Resync board from GitHub" title="Fetch the latest issues from GitHub now">
-            <i class="ti ti-refresh" aria-hidden="true"></i> Resync from GitHub
-          </button>
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
           <button class="btn-primary" id="proj-new-ticket-btn" data-ref="project.header.new-ticket" type="button"
                   onclick="openNewTicket()" title="Draft one issue with the BA">
             <i class="ti ti-plus"></i> New ticket
-          </button>
-          <button class="btn-ghost" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
-                  onclick="openBulkCreate()" title="Draft many issues at once">
-            <i class="ti ti-stack-2"></i> Bulk create
           </button>
           <div class="proj-create-wrap" id="proj-create-wrap">
             <button class="btn-ghost" id="proj-create-btn" data-ref="project.header.menu-trigger" type="button"
@@ -9497,11 +9458,20 @@
               <i class="ti ti-dots"></i>
             </button>
             <div class="proj-create-menu hidden" id="proj-create-menu" data-ref="project.header.menu" role="menu">
+              <button class="proj-create-item" id="shell-resync-btn" data-ref="project.header.resync" role="menuitem" type="button"
+                      title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
+              <span class="shell-synced-line" id="shell-synced-line" role="status" hidden></span>
+              <button class="proj-create-item" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" role="menuitem" type="button"
+                      onclick="closeCreateMenu();openBulkCreate()" title="Draft many issues at once">Bulk create</button>
               <button class="proj-create-item" role="menuitem" type="button"
-                      onclick="closeCreateMenu();_smgmtArRefreshNow(event)">
-                <i class="ti ti-refresh"></i>
-                <span><strong>Refresh now</strong><small>Reload the board and history</small></span>
-              </button>
+                      onclick="closeCreateMenu();_smgmtArRefreshNow(event)">Refresh now</button>
+              <div class="smgmt-ar-menu-divider"></div>
+              <div class="proj-ar-current" role="presentation">Auto-refresh: <span id="smgmt-ar-pill-label">30s</span></div>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="5"  onclick="_smgmtArSelect(5)">Refresh every 5s</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="15" onclick="_smgmtArSelect(15)">Refresh every 15s</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="30" onclick="_smgmtArSelect(30)">Refresh every 30s</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="60" onclick="_smgmtArSelect(60)">Refresh every 1m</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="0" onclick="_smgmtArTurnOff()">Auto-refresh off</button>
             </div>
           </div>
         </div>
@@ -11480,7 +11450,6 @@ function updateProjectHeader(proj) {
 
   const iconEl = document.getElementById('proj-header-icon');
   const nameEl = document.getElementById('proj-header-name');
-  const ghLink = document.getElementById('proj-header-gh-link');
   // Recalculate toolbar sticky top after header content changes
   requestAnimationFrame(_smgmtUpdateToolbarTop);
 
@@ -11494,8 +11463,6 @@ function updateProjectHeader(proj) {
   if (nameEl) nameEl.textContent = proj.name || _slug;
 
   const repo = proj.repo || _cachedFullRepo[_slug];
-  const repoEl = document.getElementById('proj-header-repo');
-  if (repoEl) repoEl.textContent = repo || '';
   if (typeof refreshFailedBadge === 'function') refreshFailedBadge();
   const issuesLink = document.getElementById('proj-header-issues-link');
   if (issuesLink) {
@@ -11504,14 +11471,6 @@ function updateProjectHeader(proj) {
       issuesLink.classList.remove('hidden');
     } else {
       issuesLink.classList.add('hidden');
-    }
-  }
-  if (ghLink) {
-    if (repo) {
-      ghLink.href = `https://github.com/${repo}`;
-      ghLink.classList.remove('hidden');
-    } else {
-      ghLink.classList.add('hidden');
     }
   }
 
@@ -21467,10 +21426,9 @@ function _smgmtArStopTicker() {
 function _smgmtArUpdatePill() {
   const pill  = document.getElementById('smgmt-ar-pill');
   const label = document.getElementById('smgmt-ar-pill-label');
-  if (!pill || !label) return;
+  if (!label) return;
   if (_arInterval > 0) {
-    pill.classList.replace('is-off', 'is-on');
-    pill.classList.add('is-on');
+    if (pill) { pill.classList.replace('is-off', 'is-on'); pill.classList.add('is-on'); }
     const next = `${_arRemaining}s`;
     if (label.textContent !== next) {
       label.textContent = next;
@@ -21480,14 +21438,14 @@ function _smgmtArUpdatePill() {
       label.classList.add('is-counting');
     }
   } else {
-    pill.classList.replace('is-on', 'is-off');
-    pill.classList.add('is-off');
+    if (pill) { pill.classList.replace('is-on', 'is-off'); pill.classList.add('is-off'); }
     label.classList.remove('is-counting');
     label.textContent = 'off';
   }
-  document.querySelectorAll('.smgmt-ar-menu-item[data-interval]').forEach(item => {
+  document.querySelectorAll('.smgmt-ar-menu-item[data-interval], .proj-ar-item[data-interval]').forEach(item => {
     const iv = parseInt(item.dataset.interval, 10);
-    item.classList.toggle('is-active', _arInterval > 0 && iv === _arInterval);
+    item.classList.toggle('is-active', iv === _arInterval);
+    item.setAttribute('aria-checked', String(iv === _arInterval));
   });
 }
 

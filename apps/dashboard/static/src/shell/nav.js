@@ -137,15 +137,16 @@ export function setLiveState(connected) {
   el.setAttribute("data-state", st);
   el.classList.toggle("is-live", st === "live");
   const t = el.querySelector(".proj-live-text");
-  if (t) t.textContent = st === "live" ? "Live" : st === "offline" ? "Offline" : "";
-  // No Offline chip before the first connection result: skeleton until then.
+  if (t) t.textContent = st === "live" ? "Live" : st === "offline" ? "Paused" : "";
+  // No Paused chip before the first connection result: skeleton until then.
   el.hidden = st === "pending";
   const skel = document.getElementById("proj-live-skel");
   if (skel) skel.hidden = st !== "pending";
   // #2908: Live and the stale-data label are never shown together.
   const hint = document.getElementById("shell-stale-hint");
-  if (hint && st === "live") hint.hidden = true;
-  else if (hint && st !== "live" && hint.textContent) hint.hidden = false;
+  // Stale text only while Paused (offline).
+  if (hint && st !== "offline") hint.hidden = true;
+  else if (hint && hint.textContent) hint.hidden = false;
 }
 
 if (typeof document !== "undefined" && document.addEventListener) {

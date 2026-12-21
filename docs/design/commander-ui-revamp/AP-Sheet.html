@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>Commander — Run overnight sheet</title>
+<!-- Static export of artboard AP-Sheet.dc.html (Autopilot page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-AP-Sheet
+     Objects are tagged with data-ref; see canvas-autopilot.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:13px}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.btn{font:500 13px Inter,sans-serif;height:34px;padding:0 14px;border-radius:7px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.chip{font:500 11px Inter,sans-serif;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.sec{font-size:12px;font-weight:600;color:#52525B;margin:0 0 8px}
+.srow{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #F0F0F2}
+.sw{width:34px;height:20px;border-radius:999px;background:#18181B;position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.lane{height:10px;border-radius:5px;background:#E4E4E7;position:relative;overflow:hidden}
+</style>
+</head>
+<body>
+<div style="position:relative;min-height:980px;background:#F4F4F5">
+<div aria-hidden="true" style="display:flex;min-height:980px">
+<div style="width:220px;background:#FAFAFA;border-right:1px solid #E4E4E7"></div>
+<div style="flex:1;padding:18px 32px"><div style="height:30px;width:320px;background:#fff;border-radius:6px"></div><div style="height:60px;background:#fff;border-radius:10px;margin-top:24px"></div><div style="height:220px;background:#fff;border-radius:10px;margin-top:16px"></div></div>
+</div>
+<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(24,24,27,.42)"></div>
+
+<section data-ref="ap.sheet" role="dialog" aria-label="Run overnight" style="position:absolute;left:50%;top:40px;transform:translateX(-50%);width:min(760px,calc(100% - 32px));background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,0,.25);display:flex;flex-direction:column;max-height:900px">
+<header style="padding:20px 24px 14px;border-bottom:1px solid #E4E4E7;display:flex;align-items:flex-start;gap:12px">
+<div style="width:36px;height:36px;border-radius:9px;background:#1E1B4B;display:grid;place-items:center;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#C7D2FE" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></div>
+<div style="flex:1"><h2 style="margin:0;font-size:19px">Run overnight</h2><p style="margin:4px 0 0;color:#52525B;font-size:13px;line-height:1.5">Autopilot runs each project's sprints in order, repairs small failures, merges green sprints into develop and leaves UAT sign-off for the morning. Nothing touches master or prd.</p></div>
+<button class="btn" type="button" aria-label="Close" style="border:0;padding:0 8px">✕</button>
+</header>
+
+<div style="padding:16px 24px;overflow:auto;display:flex;flex-direction:column;gap:18px">
+<div data-ref="ap.queues">
+<div class="sec">Queues · one per project, run in parallel</div>
+<div style="border:1px solid #E4E4E7;border-radius:10px;overflow:hidden">
+<div class="srow" style="border-top:0;background:#FAFAFA"><input type="checkbox" checked aria-label="Include Commander" style="width:16px;height:16px;accent-color:#18181B"><span style="width:9px;height:9px;border-radius:2px;background:#3B82F6"></span><b>Commander</b><span style="color:#71717A">2 sprints · ~1h 50m</span><span style="margin-left:auto;font-size:12px;color:#52525B">ends ~22:50</span></div>
+<div class="srow"><span style="color:#A1A1AA;cursor:grab" aria-hidden="true">⋮⋮</span><input type="checkbox" checked aria-label="Include Sprint 1045" style="width:16px;height:16px;accent-color:#18181B"><span class="mono" style="color:#71717A;width:14px">1</span><b>Sprint 1045</b><span style="color:#52525B">One truth · 5 tickets</span><span class="chip" style="background:#DCFCE7;color:#166534;margin-left:auto">Ready</span><span class="mono" style="font-size:12px;color:#52525B;width:52px;text-align:right">~1h 10m</span></div>
+<div class="srow"><span style="color:#A1A1AA;cursor:grab" aria-hidden="true">⋮⋮</span><input type="checkbox" checked aria-label="Include Sprint 1046" style="width:16px;height:16px;accent-color:#18181B"><span class="mono" style="color:#71717A;width:14px">2</span><b>Sprint 1046</b><span style="color:#52525B">Run &amp; logs · 6 tickets</span><span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:auto">2 missing AC · fix first</span><span class="mono" style="font-size:12px;color:#52525B;width:52px;text-align:right">~40m</span></div>
+<div class="srow" style="background:#FAFAFA"><input type="checkbox" checked aria-label="Include Perf Coach" style="width:16px;height:16px;accent-color:#18181B"><span style="width:9px;height:9px;border-radius:2px;background:#8B5CF6"></span><b>Perf Coach</b><span style="color:#71717A">2 sprints · ~3h 20m</span><span style="margin-left:auto;font-size:12px;color:#52525B">ends ~02:30</span></div>
+<div class="srow"><span style="color:#A1A1AA" aria-hidden="true">⋮⋮</span><input type="checkbox" checked disabled aria-label="Sprint 182 already running" style="width:16px;height:16px"><span class="mono" style="color:#71717A;width:14px">1</span><b>Sprint 182</b><span style="color:#52525B">6 tickets</span><span class="chip" style="background:#DBEAFE;color:#1E40AF;margin-left:auto">Running · joins as first</span><span class="mono" style="font-size:12px;color:#52525B;width:52px;text-align:right">~1h 30m</span></div>
+<div class="srow"><span style="color:#A1A1AA;cursor:grab" aria-hidden="true">⋮⋮</span><input type="checkbox" checked aria-label="Include Sprint 183" style="width:16px;height:16px;accent-color:#18181B"><span class="mono" style="color:#71717A;width:14px">2</span><b>Sprint 183</b><span style="color:#52525B">Drafting v2 · 5 tickets</span><span class="chip" style="background:#DCFCE7;color:#166534;margin-left:auto">Ready</span><span class="mono" style="font-size:12px;color:#52525B;width:52px;text-align:right">~1h 50m</span></div>
+<div class="srow" style="background:#FAFAFA;color:#71717A"><input type="checkbox" aria-label="Include Lookout" style="width:16px;height:16px;accent-color:#18181B"><span style="width:9px;height:9px;border-radius:2px;background:#F59E0B"></span><b style="color:#52525B">Lookout</b><span>Sprint 40 · not ready: dependency cycle</span><span style="margin-left:auto;font-size:12px">excluded</span></div>
+</div>
+</div>
+
+<div data-ref="ap.estimate">
+<div class="sec">Estimated night</div>
+<div style="display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px 12px;align-items:center;font-size:12px">
+<span></span><div style="display:flex;justify-content:space-between;color:#71717A" class="mono"><span>21:00</span><span>23:00</span><span>01:00</span><span>03:00</span><span>05:00</span><span>07:00</span></div>
+<span style="font-weight:600">Commander</span><div class="lane"><div style="position:absolute;left:0;width:20%;top:0;bottom:0;background:#3B82F6"></div><div style="position:absolute;left:20.5%;width:9%;top:0;bottom:0;background:#93C5FD"></div></div>
+<span style="font-weight:600">Perf Coach</span><div class="lane"><div style="position:absolute;left:0;width:15%;top:0;bottom:0;background:#8B5CF6"></div><div style="position:absolute;left:15.5%;width:18%;top:0;bottom:0;background:#C4B5FD"></div></div>
+</div>
+<div style="font-size:12px;color:#52525B;margin-top:8px">Both queues share 2 ICA slots, so some steps wait for a free slot. Estimates include that.</div>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px">
+<div data-ref="ap.stop">
+<div class="sec">Stop</div>
+<label style="display:flex;align-items:center;gap:10px;border:1px solid #E4E4E7;border-radius:10px;padding:10px 12px">Stop starting new work at <input type="time" value="07:00" style="font:600 14px Inter,sans-serif;border:1px solid #D4D4D8;border-radius:6px;padding:4px 6px"></label>
+<div style="font-size:12px;color:#52525B;margin-top:6px;line-height:1.5">The current step always finishes. Also pauses at 90% usage. A project's queue stops if a sprint merges nothing.</div>
+</div>
+<div data-ref="ap.repair-switches">
+<div class="sec">Automatic repairs</div>
+<div style="border:1px solid #E4E4E7;border-radius:10px">
+<div class="srow" style="border-top:0"><span style="flex:1">Retry infra failures, re-run held gates</span><span class="sw" role="switch" aria-checked="true" aria-label="Infra retries"></span></div>
+<div class="srow"><span style="flex:1">Quarantine tests already failing on develop, or flaky</span><span class="sw" role="switch" aria-checked="true" aria-label="Quarantine with proof"></span></div>
+<div class="srow"><span style="flex:1">Retry tickets, revert the ticket that broke the suite</span><span class="sw" role="switch" aria-checked="true" aria-label="Retry and revert"></span></div>
+<div class="srow"><span style="flex:1">Fixer agent for small fixes <span style="color:#71717A">(≤ 200 lines)</span></span><span class="sw" role="switch" aria-checked="true" aria-label="Fixer agent"></span></div>
+</div>
+</div>
+</div>
+
+<details data-ref="ap.limits" style="border:1px solid #E4E4E7;border-radius:10px;padding:10px 12px"><summary style="cursor:pointer;font-weight:600">Limits <span style="font-weight:400;color:#71717A">· 3 attempts per ticket · 20 quarantines per queue · 2 reverts per sprint</span></summary></details>
+</div>
+
+<footer data-ref="ap.footer" style="padding:14px 24px;border-top:1px solid #E4E4E7;display:flex;align-items:center;gap:12px;background:#FAFAFA;border-radius:0 0 14px 14px">
+<div style="font-size:12px;color:#52525B;line-height:1.5">Merges into develop: yes · UAT deploy: no · Sign-off: you, in the morning<br>Notifies you on stop, parked tickets and the morning report.</div>
+<button class="btn" type="button" style="margin-left:auto">Cancel</button>
+<button class="btn pri" type="button">Start autopilot · 4 sprints</button>
+</footer>
+</section>
+</div>
+</body>
+</html>

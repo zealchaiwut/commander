@@ -24,7 +24,8 @@ test("drawer html: refs, modes, actions, default mode, empty states", () => {
   assert.ok(h.includes("Edit spec &amp; retry") && h.includes("Move to backlog"));
   assert.match(h, /value="tester" checked/);
   assert.ok(!/value="whole" checked/.test(h));
-  assert.ok(h.includes("No failure reason recorded") && h.includes("No log excerpt") && h.includes("No run record was kept"));
+  // #3000: the three stacked empty lines collapse into one empty state.
+  assert.ok(h.includes("No run record was kept") && !h.includes("No failure reason recorded") && !h.includes("No log excerpt"));
 });
 
 test("retry label for child sprint and body shape", () => {

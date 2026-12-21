@@ -39,6 +39,8 @@ function _escHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
+import { fmtDate } from "../run/run-dates.js";
+
 /**
  * Normalize a stored ISO timestamp to one that JS will parse as UTC.
  * Bare ISO strings (no offset) are stored as UTC but parsed as local
@@ -58,17 +60,7 @@ export function _normalizeTs(ts) {
 
 function _fmtTs(ts) {
   if (!ts) return "";
-  try {
-    const d = new Date(_normalizeTs(ts));
-    return d.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch (_) {
-    return String(ts);
-  }
+  return fmtDate(_normalizeTs(String(ts))) || String(ts);
 }
 
 function _renderRows(rows) {

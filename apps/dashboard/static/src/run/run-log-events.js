@@ -6,6 +6,9 @@
  * GET /api/run/idle. Desktop (>=1280px), light theme apart from the dark log.
  */
 
+import { hasStreamJson, feedBodyHtml, feedToggleHtml, isRaw, feedInit } from "./activity-feed.js";
+import { fmtClock, fmtDate } from "./run-dates.js";
+
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -53,13 +56,7 @@ const EVENT_STYLE = {
   failure: "background:var(--red-bg);color:var(--red)",
 };
 
-export function fmtEventTime(iso) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  const d = new Date(t);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
+export function fmtEventTime(iso) { return fmtClock(iso); }
 
 const REASON_MAX = 120;
 
@@ -101,11 +98,17 @@ export function eventRowHtml(e, isOpen = _open.has(eventKey(e))) {
     ? `<pre class="run-ev-raw mono" style="margin:0;padding:6px 16px 8px 16px;white-space:pre-wrap;font-size:12px;color:var(--text-sub)">${_esc(raw)}</pre>`
     : "";
   const sep = `<span style="color:var(--text-sub)">\u00b7</span>`;
-  return `<div class="run-ev-item" data-event-type="${_esc(type)}">` +
-    `<div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden">` +
-    `<span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc(fmtEventTime(e.at))}</span>${sep}` +
+  const time = fmtEventTime(e.at);
+  const timeHtml = time ? `<span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc(time)}</span>${sep}` : "";
+  const open = `<div class="run-ev-item" data-event-type="${_esc(type)}">` +
+    `<div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden">`;
+  if (type === "dispatched") {
+    return open + timeHtml +
+      `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)">${_esc(EVENT_LABEL[type])} ${_esc(eventReason(e))}</span>${btn}</div>${panel}</div>`;
+  }
+  return open + timeHtml +
     `<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc(EVENT_LABEL[type])}</span>${sep}` +
-    `<span class="mono run-ev-ticket" style="flex:none">${tk != null ? "#" + _esc(tk) : "\u2014"}</span>${sep}` +
+    (tk != null ? `<span class="mono run-ev-ticket" style="flex:none">#${_esc(tk)}</span>${sep}` : "") +
     `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc(eventReason(e))}</span>${btn}</div>${panel}</div>`;
 }
 
@@ -122,30 +125,26 @@ export function logTailShellHtml(target) {
   return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b>` +
     `<span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc(target.issue)} · ${_esc(target.agent)}</span>` +
-    `<a class="btn sm run-log-full" style="margin-left:auto" href="${_esc(fullLogUrl(target))}" data-fd-log="${_esc(target.issue)}" data-fd-sprint="${_esc(target.sprint)}" data-fd-project="${_esc(target.project || "")}" data-fd-title="" data-fd-reason="">Full log</a></div>` +
+    `<span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span>` +
+    `<a class="btn sm run-log-full" href="${_esc(fullLogUrl(target))}" data-lv-open="${_esc(target.issue)}" data-lv-run="${_esc(target.runId)}" data-lv-step="${_esc(target.agent)}">Full log</a></div>` +
     `<pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);` +
     `font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
 }
 
-/** Write text into the log body honouring auto-follow. Returns the message state. */
+let _lastLog = null;
+
+/** Write the log into the body (activity feed, or raw lines) honouring auto-follow. */
 export function applyLogText(body, text) {
   const was = isAtBottom(body);
-  body.textContent = text;
+  _lastLog = text;
+  if (isRaw() || !hasStreamJson(text)) body.textContent = text; // plain logs show verbatim
+  else body.innerHTML = feedBodyHtml(text, false);
   const top = nextScrollTop(was, body.scrollHeight);
   if (top !== null) body.scrollTop = top;
 }
 
-const _MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-
-/** "30 Nov 12:25, 13 days ago" (UTC); "" when unparseable. */
-export function fmtLastRun(iso, now = Date.now()) {
-  const t = Date.parse(iso || "");
-  if (!Number.isFinite(t)) return "";
-  const d = new Date(t), p2 = (n) => String(n).padStart(2, "0");
-  const days = Math.floor(Math.max(0, now - t) / 86400000);
-  const ago = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
-  return `${d.getUTCDate()} ${_MON[d.getUTCMonth()]} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}, ${ago}`;
-}
+/** "21 Dec 05:49" or relative under 24 h (Asia/Bangkok); "" when unparseable. */
+export function fmtLastRun(iso, now = Date.now()) { return fmtDate(iso, now); }
 
 export function idleHtml(idle, now = Date.now()) {
   const last = idle && idle.last_run;
@@ -155,6 +154,7 @@ export function idleHtml(idle, now = Date.now()) {
     const when = fmtLastRun(last.finished_at, now);
     lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc(last.status)}">${_esc(last.status)}</span> ` +
       `<span class="mono">${_esc(last.sprint_label || "")}</span> ` +
+      (last.reason ? `<span data-ref="run.idle.reason">: ${_esc(last.reason)}</span> ` : "") +
       `<span style="color:var(--text-sub)">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
       `<a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc(last.sprint_label || "")}">View in History</a></div>`;
   }
@@ -277,6 +277,13 @@ export async function runIdleUpdate(project, f = globalThis.fetch) {
 export function runLogEventsInit(doc = globalThis.document) {
   if (!doc || doc.__runLogEventsInit) return;
   doc.__runLogEventsInit = true;
+  feedInit(doc, () => {
+    const body = _el("run-log-mount") && _el("run-log-mount").querySelector(".run-log-body");
+    const btn = _el("run-log-mount") && _el("run-log-mount").querySelector(".run-log-toggle");
+    if (btn) btn.innerHTML = feedToggleHtml(isRaw());
+    if (body && _lastLog != null) applyLogText(body, _lastLog);
+    if (typeof globalThis.__fdRepaint === "function") globalThis.__fdRepaint();
+  });
   doc.addEventListener("click", (e) => {
     const t = e.target.closest && e.target.closest(".run-ev-toggle");
     if (t) {

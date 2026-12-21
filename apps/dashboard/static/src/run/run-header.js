@@ -8,6 +8,7 @@
 import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
+import { fmtClock } from "./run-dates.js";
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -105,13 +106,8 @@ export function remainingSeconds(run) {
   return (vals.reduce((a, b) => a + b, 0) / vals.length) * (c.running + c.queued);
 }
 
-/** "09:41" (UTC, matching the other run timestamps); "" when unparseable. */
-export function clockTime(iso) {
-  const t = _ms(iso);
-  if (t === null) return "";
-  const d = new Date(t);
-  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-}
+/** "09:41" (Asia/Bangkok); "" when missing or unparseable. */
+export function clockTime(iso) { return fmtClock(iso); }
 
 /** Skip button text; names the running ticket. */
 export function skipLabel(run) {
@@ -153,6 +149,8 @@ export function overnightQueueLabel(q) {
 
 /** "done/total" from the server snapshot's `progress`; segment counts only as fallback (#2925). */
 export function progressCount(run, c) {
+  // Tickets only (#2996): wrap-up is never counted, so a 6-ticket sprint cannot read 1/7.
+  if (run && (run.ticket_statuses || []).length) return `${c.done}/${c.total}`;
   return progressText(run, c);
 }
 
@@ -215,7 +213,8 @@ export function runHeaderHtml(run, opts = {}) {
     btn("run.header.stop", "Stop", st.stop) +
     `</div></div>` +
     `<div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div>` +
-    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div>` +
+    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` +
+    (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div>` +
     `<div class="run-hdr-counters" data-ref="run.header.counters">${_esc(countsLine(run))}</div>` +
     (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` +
       (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") +

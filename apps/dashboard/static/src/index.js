@@ -212,6 +212,10 @@ globalThis.runLogEventsUpdate = runLogEventsUpdate;
 globalThis.runLogEventsStop = runLogEventsStop;
 globalThis.runIdleUpdate = runIdleUpdate;
 runLogEventsInit();
+import { baselineChipHtml } from "./run/run-first-paint.js";
+globalThis.baselineChipHtml = baselineChipHtml;
+import { logViewerInit } from "./run/log-viewer.js";
+logViewerInit();
 
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";

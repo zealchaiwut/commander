@@ -9674,7 +9674,11 @@
                   .then(function (d) {
                     var el = document.getElementById('baseline-status-line');
                     if (!d || !el) return;
-                    el.textContent = 'Test baseline: ' + d.summary + ' — ' + d.path;
+                    if (d.exists === false && typeof baselineChipHtml === 'function') {
+                      el.innerHTML = baselineChipHtml(d);
+                    } else {
+                      el.textContent = 'Test baseline: ' + d.summary;
+                    }
                     el.hidden = false;
                   }).catch(function () {});
               }

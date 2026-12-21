@@ -5642,6 +5642,12 @@ ${listing}`
       return kind === "header" ? runErrorHtml() : "";
     return kind === "header" ? runHeaderSkeletonHtml() : runTicketsSkeletonHtml();
   }
+  var BASELINE_RECORD_URL = "https://github.com/zealchaiwut/commander/blob/develop/docs/features/sprint-manager.md";
+  function baselineChipHtml(status) {
+    if (!status || status.exists !== false)
+      return "";
+    return `<a class="chip run-baseline-chip" data-ref="running.baseline.chip" href="${BASELINE_RECORD_URL}" target="_blank" rel="noopener" style="background:var(--amber-bg,rgba(245,158,11,.18));color:var(--amber,#d97706);text-decoration:none">No test baseline: record one</a>`;
+  }
 
   // apps/dashboard/static/src/run/activity-feed.js
   var _esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -10732,7 +10738,7 @@ ${log || ""}`;
     let lastHtml = "";
     if (last) {
       const when = fmtLastRun(last.finished_at, now);
-      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc8(last.status)}">${_esc8(last.status)}</span> <span class="mono">${_esc8(last.sprint_label || "")}</span> <span style="color:var(--text-sub)">${when ? `finished ${_esc8(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc8(last.sprint_label || "")}">View in History</a></div>`;
+      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc8(last.status)}">${_esc8(last.status)}</span> <span class="mono">${_esc8(last.sprint_label || "")}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc8(last.reason)}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc8(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc8(last.sprint_label || "")}">View in History</a></div>`;
     }
     const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc8(next.label)}</span> <span style="color:var(--text-sub)">${_esc8(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc8(next.label)}">Run</button></div>` : "";
     return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
@@ -12092,6 +12098,7 @@ ${log || ""}`;
   globalThis.runLogEventsStop = runLogEventsStop;
   globalThis.runIdleUpdate = runIdleUpdate;
   runLogEventsInit();
+  globalThis.baselineChipHtml = baselineChipHtml;
   logViewerInit();
   root.fetchRunReasoning = fetchRunReasoning;
   globalThis.fetchRunReasoning = fetchRunReasoning;

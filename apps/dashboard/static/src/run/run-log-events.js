@@ -154,6 +154,7 @@ export function idleHtml(idle, now = Date.now()) {
     const when = fmtLastRun(last.finished_at, now);
     lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc(last.status)}">${_esc(last.status)}</span> ` +
       `<span class="mono">${_esc(last.sprint_label || "")}</span> ` +
+      (last.reason ? `<span data-ref="run.idle.reason">: ${_esc(last.reason)}</span> ` : "") +
       `<span style="color:var(--text-sub)">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
       `<a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc(last.sprint_label || "")}">View in History</a></div>`;
   }

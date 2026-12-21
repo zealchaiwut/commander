@@ -43,6 +43,26 @@ def _failure_reasons(repo: str, project_root: Path) -> dict[int, str]:
     return reasons
 
 
+def _sprint_failures(repo: str, project_root: Path) -> list[dict]:
+    """Sprint-level (wrap-up) failures, one per sprint — newest run wins (#2994)."""
+    from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+
+    runs = list_dispatch_runs(project_root, statuses=frozenset({"failed"}), repo=repo)
+    runs.sort(key=lambda r: r.get("started_at") or "")
+    latest: dict[str, dict] = {}
+    for run in runs:
+        latest[run.get("sprint_label")] = run
+    out = []
+    for label, run in latest.items():
+        sf = run.get("sprint_failure")
+        if sf:
+            out.append({"issue": None, "kind": "sprint", "sprint": label,
+                        "run_id": run.get("run_id"), "step": sf.get("step"),
+                        "title": sf.get("message"), "reason": sf.get("message"),
+                        "log_path": sf.get("log_path")})
+    return out
+
+
 def _running(repo: str, project_root: Path) -> Optional[dict]:
     from routers.brief_service import _elapsed_since  # noqa: PLC0415
     from services.sprint_manager.dispatch_runner import (  # noqa: PLC0415
@@ -131,6 +151,7 @@ def _needs_attention(repo: str, project_root: Path) -> dict:
         elif "uat" in names:
             waiting_uat.append(entry)
     stalled = _stalled_runs(repo, project_root)
+    failed.extend(_sprint_failures(repo, project_root))
     import github_client  # noqa: PLC0415
     # Only sprints whose branch PR is open, unmerged and ahead of develop (#2969).
     ready = [{"label": s.get("label")}

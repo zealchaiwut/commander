@@ -8,7 +8,7 @@
 /* global _deepLinkView, _deepLinkFilter, _slug, _activeTab, _smgmtSubView, _projectData, _cachedFullRepo,
           switchTab, _smgmtShowSubView, histFilterChange */
 
-export const MORE_TABS = ["tickets", "deploy", "bulk-create", "settings"];
+export const MORE_TABS = ["tickets", "deploy", "settings"];
 const SUBVIEW_TO_TOP = { board: "plan", running: "run", history: "history" };
 const TOP_TO_SUBVIEW = { plan: "board", run: "running", history: "history" };
 export const TOP_TABS = ["plan", "run", "history", "more"];
@@ -17,6 +17,7 @@ export const TOP_TABS = ["plan", "run", "history", "more"];
 export function topTabFor(tab, subView) {
   if (tab === "global-settings") return null;
   if (tab === "sprint-mgmt") return SUBVIEW_TO_TOP[subView || "board"] || "plan";
+  if (tab === "bulk-create") return null; // Create is its own screen; More is not highlighted (#3007)
   if (MORE_TABS.includes(tab)) return "more";
   return "plan";
 }

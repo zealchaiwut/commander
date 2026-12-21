@@ -11925,7 +11925,9 @@ ${log || ""}`;
   function lastRunText(p) {
     const base = fmtLastRun2(p.last_run);
     const d = fmtDuration2(p.last_run_duration_sec);
-    return d && base !== EMPTY ? base + ", " + d : base;
+    const text = d && base !== EMPTY ? base + ", " + d : base;
+    const result = p.status === "idle" && p.last_sprint && p.last_sprint.status;
+    return result && text !== EMPTY ? text + " \xB7 " + result : text;
   }
   function rowHtml3(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
@@ -11990,7 +11992,7 @@ ${log || ""}`;
       return { text: EMPTY2, behind: false };
     if (n === 0)
       return { text: "In sync", behind: false };
-    return { text: n + (n === 1 ? " commit behind" : " commits behind"), behind: true };
+    return { text: n + " behind", behind: true };
   }
   function rowHtml4(card, state) {
     const k = statusKey(state);
@@ -11998,7 +12000,8 @@ ${log || ""}`;
     const d = driftInfo(card.commits_behind);
     const stale = card.drift_stale === true && typeof card.commits_behind === "number";
     const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
-    const driftCell = (d.behind ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc2(d.text) + "</span>" : esc2(d.text)) + (stale ? '<span class="ov-stale" title="Drift is older than 5 minutes' + esc2(age) + '"> stale</span>' : "");
+    const tip = stale ? ' title="Drift is older than 5 minutes' + esc2(age) + '"' : "";
+    const driftCell = d.text === EMPTY2 ? esc2(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc2(d.text) + "</span>";
     return '<tr data-ref="overview.environments.row" data-project="' + esc2(card.project) + '" data-env="' + esc2(card.env) + '"><td style="font-weight:600">' + esc2(card.env) + '</td><td class="ovt-mono">' + esc2(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc2(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc2(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc2(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {

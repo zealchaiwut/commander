@@ -117,7 +117,9 @@ function shownCounts(p) {
 function lastRunText(p) {
   const base = fmtLastRun(p.last_run);
   const d = fmtDuration(p.last_run_duration_sec);
-  return d && base !== EMPTY ? base + ", " + d : base;
+  const text = d && base !== EMPTY ? base + ", " + d : base;
+  const result = p.status === "idle" && p.last_sprint && p.last_sprint.status;
+  return result && text !== EMPTY ? text + " · " + result : text;
 }
 
 export function rowHtml(p) {

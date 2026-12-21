@@ -13,7 +13,7 @@
     "body{padding-left:0!important;padding-bottom:calc(56px + env(safe-area-inset-bottom,0px))!important}" +
     "nav[data-ref=\"shell.sidebar\"]{display:none!important}" +
     ".proj-header-actions,.proj-mobile-switcher{display:none!important}" +
-    ".ms-head{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;background:var(--bg,#f4f4f5);color:var(--text,#18181b)}" +
+    ".ms-head{display:flex;align-items:center;gap:10px;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--bg,#f4f4f5);color:var(--text,#18181b)}" +
     ".ms-title{flex:1;min-width:0;font:700 18px/1.2 Inter,system-ui,sans-serif}" +
     ".ms-live{display:inline-flex;align-items:center;gap:6px;font:12px Inter,system-ui,sans-serif;color:var(--text-sub,#52525b)}" +
     ".ms-dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa}" +

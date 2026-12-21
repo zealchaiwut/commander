@@ -11216,9 +11216,11 @@ ${log || ""}`;
     const snap = snapshot || {};
     const rows = snapshotRows(snap);
     sinks.list(listHtml(rows, snap.last_results, now), rows);
+    const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
+    const total = apiCount != null ? apiCount : rows.length;
     if (sinks.summary)
-      sinks.summary(summaryText({ ...snap.summary || {}, attention: rows.length }));
-    sinks.badge(String(rows.length));
+      sinks.summary(summaryText({ ...snap.summary || {}, attention: total }));
+    sinks.badge(String(total));
     return rows;
   }
   async function loadAttention(root2, fetcher) {

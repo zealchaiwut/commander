@@ -9478,6 +9478,15 @@
                       onclick="closeCreateMenu();openBulkCreate()" title="Draft many issues at once">Bulk create</button>
               <button class="proj-create-item" role="menuitem" type="button"
                       onclick="closeCreateMenu();_smgmtArRefreshNow(event)">Refresh now</button>
+              <div class="smgmt-ar-menu-divider"></div>
+              <div class="proj-ar-current" role="presentation">Auto-refresh: <span id="smgmt-ar-pill-label">30s</span></div>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="5"  onclick="_smgmtArSelect(5)">Refresh every 5s</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="15" onclick="_smgmtArSelect(15)">Refresh every 15s</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="30" onclick="_smgmtArSelect(30)">Refresh every 30s</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="60" onclick="_smgmtArSelect(60)">Refresh every 1m</button>
+              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="0" onclick="_smgmtArTurnOff()">Auto-refresh off</button>
+              <div class="smgmt-ar-menu-divider"></div>
+              <div class="proj-ar-current" id="proj-menu-repo" data-ref="project.header.repo" role="presentation"></div>
             </div>
           </div>
         </div>
@@ -11476,6 +11485,8 @@ function updateProjectHeader(proj) {
   if (nameEl) nameEl.textContent = proj.name || _slug;
 
   const repo = proj.repo || _cachedFullRepo[_slug];
+  const repoEl = document.getElementById('proj-menu-repo');
+  if (repoEl) repoEl.textContent = repo || '';
   if (typeof refreshFailedBadge === 'function') refreshFailedBadge();
   const issuesLink = document.getElementById('proj-header-issues-link');
   if (issuesLink) {

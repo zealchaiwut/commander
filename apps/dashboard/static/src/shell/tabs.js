@@ -72,6 +72,7 @@ export function switchTab(tab, pushHistory) {
   }
 
   _activeTab = tab;
+  if (typeof globalThis._smgmtSyncRunVisible === "function") globalThis._smgmtSyncRunVisible();
 
   const onGlobalSettings = tab === "global-settings";
   _globalSettingsLinkActive(onGlobalSettings);

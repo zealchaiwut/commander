@@ -1513,23 +1513,29 @@ def _apply_live_running(records: list[dict], project: str | None) -> None:
     """
     try:
         from services.sprint_manager import sprint_view  # noqa: PLC0415
-        from services.sprint_manager.sprint_state import running_sprints  # noqa: PLC0415
-        live = running_sprints(project)
+        from services.sprint_manager import sprint_state  # noqa: PLC0415
+        live = sprint_state.running_sprints(project)
     except Exception:
         return
-    issues_by_proj: dict[str, list[dict]] = {}
+    issues_by_proj: dict[str, dict[str, list[dict]]] = {}
     for rec in records:
         proj = (rec.get("project") or project or "").strip()
         if not proj or not rec.get("label"):
             continue
         if proj not in issues_by_proj:
+            # Index once per project: label -> issues carrying it. Scanning the
+            # whole mirror per record was O(sprints x issues) (#2995).
+            by_label: dict[str, list[dict]] = {}
             try:
-                issues_by_proj[proj] = _db().get_mirrored_issues(proj)
+                for iss in _db().get_mirrored_issues(proj):
+                    for name in sprint_state._label_names(iss):
+                        by_label.setdefault(name, []).append(iss)
             except Exception:
-                issues_by_proj[proj] = []
+                by_label = {}
+            issues_by_proj[proj] = by_label
         try:
             view = sprint_view.build_sprint_view(
-                rec["label"], proj, issues=issues_by_proj[proj], live=live,
+                rec["label"], proj, issues=issues_by_proj[proj].get(rec["label"], []), live=live,
                 lifecycle=rec.get("lifecycle_state"))
         except Exception:
             continue

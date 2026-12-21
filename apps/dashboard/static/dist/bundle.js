@@ -891,6 +891,8 @@
       deployTabDestroy();
     }
     _activeTab = tab;
+    if (typeof globalThis._smgmtSyncRunVisible === "function")
+      globalThis._smgmtSyncRunVisible();
     const onGlobalSettings = tab === "global-settings";
     _globalSettingsLinkActive(onGlobalSettings);
     const projHeader = document.getElementById("proj-header");
@@ -5614,6 +5616,31 @@ ${listing}`
     _smgmtBoardFinish2({ ok: false, message, onDone });
   }
 
+  // apps/dashboard/static/src/run/run-visibility.js
+  var _tabVisible;
+  var _listeners = /* @__PURE__ */ new Set();
+  function isRunVisible(doc = globalThis.document) {
+    if (doc && doc.visibilityState === "hidden")
+      return false;
+    return _tabVisible !== false;
+  }
+  function setRunVisible(v) {
+    const next = !!v;
+    if (_tabVisible === next)
+      return;
+    _tabVisible = next;
+    for (const fn of [..._listeners]) {
+      try {
+        fn(next);
+      } catch (_) {
+      }
+    }
+  }
+  function onRunVisibleChange(fn) {
+    _listeners.add(fn);
+    return () => _listeners.delete(fn);
+  }
+
   // apps/dashboard/static/src/run/run-first-paint.js
   function runLoadState(poller = globalThis.commanderStatus) {
     if (!poller || typeof poller.getLatest !== "function")
@@ -6256,6 +6283,8 @@ ${log || ""}`;
     }
   }
   async function runTicketsUpdate(live, f = globalThis.fetch) {
+    if (!isRunVisible())
+      return;
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (runLoadState() !== "ready") {
       _paint2();
@@ -10317,6 +10346,8 @@ ${log || ""}`;
     return r.json();
   }
   async function runHeaderUpdate(live, f = globalThis.fetch) {
+    if (!isRunVisible())
+      return;
     const cs = globalThis.commanderStatus;
     const st = cs && cs.getLatest ? cs.getLatest() : null;
     _s2.queue = st && st.overnight_queue || null;
@@ -10511,6 +10542,8 @@ ${log || ""}`;
     }
   }
   async function pollTail(f = globalThis.fetch) {
+    if (!isRunVisible())
+      return;
     const t = _s3.target;
     const mount2 = _el("run-log-mount");
     const body = mount2 && mount2.querySelector(".run-log-body");
@@ -10541,6 +10574,8 @@ ${log || ""}`;
     body.textContent = msg;
   }
   async function _refreshEvents(runId, f) {
+    if (!isRunVisible())
+      return;
     try {
       const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}/events`);
       if (r.ok)
@@ -10557,6 +10592,10 @@ ${log || ""}`;
     }
   }
   async function runLogEventsUpdate(live, f = globalThis.fetch) {
+    if (!isRunVisible()) {
+      runLogEventsStop();
+      return;
+    }
     const runId = live && live.dispatch && live.dispatch.run_id;
     const logM = _el("run-log-mount");
     const evM = _el("run-events-mount");
@@ -10677,6 +10716,10 @@ ${log || ""}`;
     });
     doc.addEventListener("visibilitychange", () => {
       if (doc.hidden)
+        runLogEventsStop();
+    });
+    onRunVisibleChange((v) => {
+      if (!v)
         runLogEventsStop();
     });
   }
@@ -11692,6 +11735,7 @@ ${log || ""}`;
   globalThis.runTicketsUpdate = runTicketsUpdate;
   globalThis.runTicketsInit = runTicketsInit;
   runTicketsInit();
+  globalThis.setRunVisible = setRunVisible;
   globalThis.runLogEventsUpdate = runLogEventsUpdate;
   globalThis.runLogEventsStop = runLogEventsStop;
   globalThis.runIdleUpdate = runIdleUpdate;

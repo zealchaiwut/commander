@@ -12869,8 +12869,13 @@ function _smgmtSubViewStorageKey() { return 'smgmt-subview-' + _slug; }
 function _smgmtSavedSubView() {
   try { return sessionStorage.getItem(_smgmtSubViewStorageKey()); } catch (_) { return null; }
 }
+// Issue #2995: run/timeline/events/log fetches run only while the Run sub-view is on screen.
+function _smgmtSyncRunVisible() {
+  if (typeof setRunVisible === 'function') setRunVisible(_activeTab === 'sprint-mgmt' && _smgmtSubView === 'running');
+}
 function _smgmtShowSubView(view) {
   _smgmtSubView = view;
+  _smgmtSyncRunVisible();
   try { sessionStorage.setItem(_smgmtSubViewStorageKey(), view); } catch (_) {}
   ['board', 'running', 'history'].forEach(v => {
     const btn = document.getElementById('smgmt-subtab-' + v);
@@ -17151,6 +17156,7 @@ function _smgmtRpTimelineHtml(data, live) {
 /** Fetch timeline data and update the running-pane timeline widget. */
 const _rpTimelineFetchedAt = {};
 function _smgmtRpTimelineFetch(label, project, live) {
+  if (_activeTab !== 'sprint-mgmt' || _smgmtSubView !== 'running' || document.hidden) return;  // #2995
   const el = document.getElementById('smgmt-rp-timeline');
   if (!el || !label || !project) return;
   // Issue #2922: no recurring timeline requests — fetch on pane entry, then at most

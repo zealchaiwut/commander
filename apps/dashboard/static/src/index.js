@@ -207,6 +207,8 @@ import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
 globalThis.runTicketsUpdate = runTicketsUpdate;
 globalThis.runTicketsInit = runTicketsInit;
 runTicketsInit();
+import { setRunVisible } from "./run/run-visibility.js";
+globalThis.setRunVisible = setRunVisible;
 import { runLogEventsUpdate, runLogEventsStop, runIdleUpdate, runLogEventsInit } from "./run/run-log-events.js";
 globalThis.runLogEventsUpdate = runLogEventsUpdate;
 globalThis.runLogEventsStop = runLogEventsStop;

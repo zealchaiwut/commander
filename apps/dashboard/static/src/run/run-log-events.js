@@ -10,6 +10,8 @@ const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+import { isRunVisible, onRunVisibleChange } from "./run-visibility.js";
+
 const ACTIVE = new Set(["queued", "running"]);
 const POLL_MS = 3000;
 const BOTTOM_SLACK_PX = 8;
@@ -176,6 +178,7 @@ function _stopPolling() {
 }
 
 export async function pollTail(f = globalThis.fetch) {
+  if (!isRunVisible()) return;
   const t = _s.target;
   const mount = _el("run-log-mount");
   const body = mount && mount.querySelector(".run-log-body");
@@ -199,6 +202,7 @@ export async function pollTail(f = globalThis.fetch) {
 }
 
 async function _refreshEvents(runId, f) {
+  if (!isRunVisible()) return;
   try {
     const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}/events`);
     if (r.ok) _s.events = (await r.json()).events || [];
@@ -211,6 +215,7 @@ async function _refreshEvents(runId, f) {
 
 /** Called on every Run-view refresh with the live snapshot (carries dispatch.run_id). */
 export async function runLogEventsUpdate(live, f = globalThis.fetch) {
+  if (!isRunVisible()) { runLogEventsStop(); return; }
   const runId = live && live.dispatch && live.dispatch.run_id;
   const logM = _el("run-log-mount");
   const evM = _el("run-events-mount");
@@ -305,4 +310,5 @@ export function runLogEventsInit(doc = globalThis.document) {
   doc.addEventListener("visibilitychange", () => {
     if (doc.hidden) runLogEventsStop();
   });
+  onRunVisibleChange((v) => { if (!v) runLogEventsStop(); });
 }

@@ -4,6 +4,7 @@
  * GET /api/sprints/dispatch/{run_id}; Stop uses the existing stop endpoint,
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
+import { isRunVisible } from "./run-visibility.js";
 
 import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
@@ -251,6 +252,7 @@ async function _fetchRun(runId, f = globalThis.fetch) {
 
 /** Called on every Run-view refresh with the live snapshot (carries dispatch.run_id). */
 export async function runHeaderUpdate(live, f = globalThis.fetch) {
+  if (!isRunVisible()) return;
   const cs = globalThis.commanderStatus;
   const st = cs && cs.getLatest ? cs.getLatest() : null;
   _s.queue = (st && st.overnight_queue) || null;

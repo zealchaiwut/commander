@@ -4,6 +4,7 @@
  * GET /api/sprints/dispatch/{run_id} (same snapshot as the run header);
  * Retry posts to /api/sprints/{label}/retry-child. Desktop, light theme.
  */
+import { isRunVisible } from "./run-visibility.js";
 
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { parseFailure } from "../sprint-board/failure-drawer.js";
@@ -261,6 +262,7 @@ function _syncTimer() {
 }
 
 export async function runTicketsUpdate(live, f = globalThis.fetch) {
+  if (!isRunVisible()) return;
   const runId = live && live.dispatch && live.dispatch.run_id;
   if (runLoadState() !== "ready") { _paint(); return; }
   if (!runId) { _s.run = null; _paint(); return; }

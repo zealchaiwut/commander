@@ -75,6 +75,7 @@ import {
   _psCleanupPaneClose,
   _psCleanupPaneConfirm,
 } from "./settings/cleanup.js";
+import { shouldShowSuggestion } from "./settings/estimation.js";
 import "./sprint-board/index.js";
 import { failureDrawerInit } from "./sprint-board/failure-drawer.js";
 failureDrawerInit();
@@ -132,6 +133,7 @@ root.testFilesCleanupConfirm = testFilesCleanupConfirm;
 root.psStaleBranchesScan = psStaleBranchesScan;
 root.psPruneMergedBranches = psPruneMergedBranches;
 root.psCleanupLogClear = psCleanupLogClear;
+root.shouldShowSuggestion = shouldShowSuggestion;
 root.psCleanupModalConfirm = psCleanupModalConfirm;
 root._psCleanupModalClose = _psCleanupModalClose;
 root._psCleanupPaneClose = _psCleanupPaneClose;

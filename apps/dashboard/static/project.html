@@ -10272,81 +10272,53 @@
       <div class="tab-pane" id="pane-settings" role="tabpanel" aria-labelledby="stab-settings">
         <div class="proj-settings-wrap">
 
-          <!-- Sprint / repo cleanup card (issue #735) — pinned first -->
-          <div class="proj-settings-card" id="ps-sprint-cleanup-card">
+          <!-- Project identity card -->
+          <div class="proj-settings-card">
             <div class="proj-settings-card-head">
-              <i class="ti ti-archive proj-settings-card-icon"></i>
-              <div>
-                <div class="proj-settings-card-title">Sprint file cleanup</div>
-                <div class="proj-settings-card-sub">Archive stale sprint runtime files, prune old test files, and delete merged feature branches</div>
-              </div>
+              <i class="ti ti-folder-cog proj-settings-card-icon"></i>
+              <div class="proj-settings-card-title">Project</div>
             </div>
-            <div class="proj-settings-card-body" id="ps-cleanup-body">
-              <div class="ps-scaffold-actions">
-                <button class="ps-btn" id="ps-cleanup-preview-btn" onclick="sprintCleanupPreview()">
-                  <i class="ti ti-search"></i> Preview cleanup
-                </button>
-                <button class="ps-btn" id="ps-tests-preview-btn" onclick="testFilesCleanupPreview()"
-                        title="Keep the 100 most recently committed tests/test_*.py files; remove the rest">
-                  <i class="ti ti-file-minus"></i> Clean old test files
-                </button>
-                <button class="ps-btn" id="ps-stale-scan-btn" onclick="psStaleBranchesScan()" title="Scan remote for leftover feature branches and flag them on sprint history rows">
-                  <i class="ti ti-git-branch"></i> Scan stale branches
-                </button>
-                <button class="ps-btn" id="ps-stale-prune-btn" onclick="psPruneMergedBranches()"
-                        title="Delete all merged feature branches found by the last scan">
-                  <i class="ti ti-git-branch-deleted"></i> Prune merged branches
-                </button>
-                <span id="ps-cleanup-status" style="font-size:12px;color:var(--text-muted);"></span>
-              </div>
-              <div id="ps-cleanup-log" class="ps-cleanup-log" hidden>
-                <div class="ps-cleanup-log-head">
-                  <span>Cleanup log</span>
-                  <button type="button" class="ps-cleanup-log-clear" onclick="psCleanupLogClear()">Clear</button>
-                </div>
-                <div id="ps-cleanup-log-body" class="ps-cleanup-log-body" aria-live="polite"></div>
-              </div>
-              <!-- Shared review pane (#6): every cleanup button populates this one
-                   collapsed pane with a list + Confirm. Hidden until a button runs. -->
-              <div id="ps-cleanup-pane" class="ps-cleanup-pane" style="display:none">
-                <div class="ps-cleanup-pane-head">
-                  <strong id="ps-cleanup-pane-title">Review</strong>
-                  <span id="ps-cleanup-pane-summary" class="ps-cleanup-pane-sum"></span>
-                  <button class="ps-cleanup-pane-x" onclick="_psCleanupPaneClose()" aria-label="Close">&times;</button>
-                </div>
-                <ul id="ps-cleanup-pane-list" class="ps-scaffold-list ps-cleanup-pane-list"></ul>
-                <div class="ps-cleanup-pane-foot">
-                  <button class="ps-btn" onclick="_psCleanupPaneClose()">Cancel</button>
-                  <button class="ps-btn ps-btn-danger" id="ps-cleanup-pane-confirm" onclick="_psCleanupPaneConfirm(this)">Confirm</button>
+            <div class="proj-settings-card-body">
+              <div class="ps-row">
+                <div class="ps-row-label">Repo</div>
+                <div class="ps-row-control">
+                  <span class="ps-ro" id="ps-repo-display">—</span>
+                  <span class="ps-ro-badge">read-only</span>
                 </div>
               </div>
-              <div id="ps-cleanup-preview" style="display:none;margin-top:12px">
-                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
-                  Files to archive
-                </div>
-                <ul id="ps-cleanup-list" class="ps-scaffold-list"></ul>
-                <div id="ps-cleanup-empty" style="display:none;font-size:13px;color:var(--text-muted)">
-                  Nothing to archive: no finished sprints have stale files.
-                </div>
-                <div id="ps-cleanup-confirm-wrap" style="display:none;margin-top:12px">
-                  <button class="ps-btn ps-btn-primary" id="ps-cleanup-confirm-btn" onclick="sprintCleanupConfirm()">
-                    <i class="ti ti-archive"></i> Archive these files
-                  </button>
+              <div class="ps-row">
+                <div class="ps-row-label">Display name</div>
+                <div class="ps-row-control">
+                  <input class="ps-inp" id="ps-display-name" type="text" style="width:220px" placeholder="Project display name">
                 </div>
               </div>
-              <div id="ps-tests-preview" style="display:none;margin-top:12px">
-                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
-                  Test files to remove
+              <div class="ps-row">
+                <div class="ps-row-label">Icon &amp; color</div>
+                <div class="ps-row-control ps-identity-control">
+                  <div class="ps-identity-preview">
+                    <span class="ps-identity-avatar" id="ps-identity-avatar" aria-hidden="true">
+                      <i class="ti ti-folder" id="ps-preview-icon"></i>
+                    </span>
+                    <span class="ps-identity-preview-label">Preview</span>
+                  </div>
+                  <div class="ps-picker-group">
+                    <div class="ps-picker-title" id="ps-icon-picker-label">Icon</div>
+                    <div class="ps-icon-grid" id="ps-icon-grid" role="radiogroup" aria-labelledby="ps-icon-picker-label" onkeydown="_psIconGridKeydown(event)"></div>
+                    <button type="button" class="ps-icons-see-more hidden" id="ps-icons-see-more"
+                            onclick="_psToggleIconGrid()">See more</button>
+                  </div>
+                  <div class="ps-picker-group">
+                    <div class="ps-picker-title" id="ps-color-picker-label">Color</div>
+                    <div class="ps-color-grid" id="ps-color-grid" role="radiogroup" aria-labelledby="ps-color-picker-label" onkeydown="_psColorGridKeydown(event)"></div>
+                  </div>
+                  <div class="ps-identity-error hidden" id="ps-identity-error" role="alert"></div>
                 </div>
-                <div id="ps-tests-summary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px"></div>
-                <ul id="ps-tests-list" class="ps-scaffold-list"></ul>
-                <div id="ps-tests-empty" style="display:none;font-size:13px;color:var(--text-muted)">
-                  Nothing to remove: at most 100 test files, or none found.
-                </div>
-                <div id="ps-tests-confirm-wrap" style="display:none;margin-top:12px">
-                  <button class="ps-btn ps-btn-primary" id="ps-tests-confirm-btn" onclick="testFilesCleanupConfirm()">
-                    <i class="ti ti-trash"></i> Delete these test files
-                  </button>
+              </div>
+              <div class="ps-row">
+                <div class="ps-row-label">Show on Projects tab<span class="ps-hint">tracked</span></div>
+                <div class="ps-row-control">
+                  <button class="ps-toggle" id="ps-tracked-toggle" role="switch" aria-checked="true"
+                          onclick="projSettingsToggleTracked()" title="Toggle project visibility"></button>
                 </div>
               </div>
             </div>
@@ -10411,58 +10383,6 @@
                 <a class="ps-link" onclick="projSettingsResetEstimation()" title="Clear estimation override and revert to global defaults">
                   <i class="ti ti-rotate" style="font-size:13px"></i> Reset to global defaults
                 </a>
-              </div>
-            </div>
-          </div>
-
-          <!-- Project identity card -->
-          <div class="proj-settings-card">
-            <div class="proj-settings-card-head">
-              <i class="ti ti-folder-cog proj-settings-card-icon"></i>
-              <div class="proj-settings-card-title">Project</div>
-            </div>
-            <div class="proj-settings-card-body">
-              <div class="ps-row">
-                <div class="ps-row-label">Repo</div>
-                <div class="ps-row-control">
-                  <span class="ps-ro" id="ps-repo-display">—</span>
-                  <span class="ps-ro-badge">read-only</span>
-                </div>
-              </div>
-              <div class="ps-row">
-                <div class="ps-row-label">Display name</div>
-                <div class="ps-row-control">
-                  <input class="ps-inp" id="ps-display-name" type="text" style="width:220px" placeholder="Project display name">
-                </div>
-              </div>
-              <div class="ps-row">
-                <div class="ps-row-label">Icon &amp; color</div>
-                <div class="ps-row-control ps-identity-control">
-                  <div class="ps-identity-preview">
-                    <span class="ps-identity-avatar" id="ps-identity-avatar" aria-hidden="true">
-                      <i class="ti ti-folder" id="ps-preview-icon"></i>
-                    </span>
-                    <span class="ps-identity-preview-label">Preview</span>
-                  </div>
-                  <div class="ps-picker-group">
-                    <div class="ps-picker-title" id="ps-icon-picker-label">Icon</div>
-                    <div class="ps-icon-grid" id="ps-icon-grid" role="radiogroup" aria-labelledby="ps-icon-picker-label" onkeydown="_psIconGridKeydown(event)"></div>
-                    <button type="button" class="ps-icons-see-more hidden" id="ps-icons-see-more"
-                            onclick="_psToggleIconGrid()">See more</button>
-                  </div>
-                  <div class="ps-picker-group">
-                    <div class="ps-picker-title" id="ps-color-picker-label">Color</div>
-                    <div class="ps-color-grid" id="ps-color-grid" role="radiogroup" aria-labelledby="ps-color-picker-label" onkeydown="_psColorGridKeydown(event)"></div>
-                  </div>
-                  <div class="ps-identity-error hidden" id="ps-identity-error" role="alert"></div>
-                </div>
-              </div>
-              <div class="ps-row">
-                <div class="ps-row-label">Show on Projects tab<span class="ps-hint">tracked</span></div>
-                <div class="ps-row-control">
-                  <button class="ps-toggle" id="ps-tracked-toggle" role="switch" aria-checked="true"
-                          onclick="projSettingsToggleTracked()" title="Toggle project visibility"></button>
-                </div>
               </div>
             </div>
           </div>
@@ -10597,6 +10517,86 @@
               <div class="ps-scaffold-dialog-btns">
                 <button class="ps-scaffold-cancel-btn" onclick="scaffoldConfirmClose()">Cancel</button>
                 <button class="ps-scaffold-confirm-btn" onclick="scaffoldApplyConfirm()">Create files</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sprint / repo cleanup card (issue #735) — Maintenance card, pinned last (#3005) -->
+          <div class="proj-settings-card" id="ps-sprint-cleanup-card">
+            <div class="proj-settings-card-head">
+              <i class="ti ti-archive proj-settings-card-icon"></i>
+              <div>
+                <div class="proj-settings-card-title">Maintenance</div>
+                <div class="proj-settings-card-sub">Archive stale sprint runtime files, prune old test files, and delete merged feature branches</div>
+              </div>
+            </div>
+            <div class="proj-settings-card-body" id="ps-cleanup-body">
+              <div class="ps-scaffold-actions">
+                <button class="ps-btn" id="ps-cleanup-preview-btn" onclick="sprintCleanupPreview()">
+                  <i class="ti ti-search"></i> Preview cleanup
+                </button>
+                <button class="ps-btn" id="ps-tests-preview-btn" onclick="testFilesCleanupPreview()"
+                        title="Keep the 100 most recently committed tests/test_*.py files; remove the rest">
+                  <i class="ti ti-file-minus"></i> Clean old test files
+                </button>
+                <button class="ps-btn" id="ps-stale-scan-btn" onclick="psStaleBranchesScan()" title="Scan remote for leftover feature branches and flag them on sprint history rows">
+                  <i class="ti ti-git-branch"></i> Scan stale branches
+                </button>
+                <button class="ps-btn" id="ps-stale-prune-btn" onclick="psPruneMergedBranches()"
+                        title="Delete all merged feature branches found by the last scan">
+                  <i class="ti ti-git-branch-deleted"></i> Prune merged branches
+                </button>
+                <span id="ps-cleanup-status" style="font-size:12px;color:var(--text-muted);"></span>
+              </div>
+              <div id="ps-cleanup-log" class="ps-cleanup-log" hidden>
+                <div class="ps-cleanup-log-head">
+                  <span>Cleanup log</span>
+                  <button type="button" class="ps-cleanup-log-clear" onclick="psCleanupLogClear()">Clear</button>
+                </div>
+                <div id="ps-cleanup-log-body" class="ps-cleanup-log-body" aria-live="polite"></div>
+              </div>
+              <!-- Shared review pane (#6): every cleanup button populates this one
+                   collapsed pane with a list + Confirm. Hidden until a button runs. -->
+              <div id="ps-cleanup-pane" class="ps-cleanup-pane" style="display:none">
+                <div class="ps-cleanup-pane-head">
+                  <strong id="ps-cleanup-pane-title">Review</strong>
+                  <span id="ps-cleanup-pane-summary" class="ps-cleanup-pane-sum"></span>
+                  <button class="ps-cleanup-pane-x" onclick="_psCleanupPaneClose()" aria-label="Close">&times;</button>
+                </div>
+                <ul id="ps-cleanup-pane-list" class="ps-scaffold-list ps-cleanup-pane-list"></ul>
+                <div class="ps-cleanup-pane-foot">
+                  <button class="ps-btn" onclick="_psCleanupPaneClose()">Cancel</button>
+                  <button class="ps-btn ps-btn-danger" id="ps-cleanup-pane-confirm" onclick="_psCleanupPaneConfirm(this)">Confirm</button>
+                </div>
+              </div>
+              <div id="ps-cleanup-preview" style="display:none;margin-top:12px">
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
+                  Files to archive
+                </div>
+                <ul id="ps-cleanup-list" class="ps-scaffold-list"></ul>
+                <div id="ps-cleanup-empty" style="display:none;font-size:13px;color:var(--text-muted)">
+                  Nothing to archive: no finished sprints have stale files.
+                </div>
+                <div id="ps-cleanup-confirm-wrap" style="display:none;margin-top:12px">
+                  <button class="ps-btn ps-btn-primary" id="ps-cleanup-confirm-btn" onclick="sprintCleanupConfirm()">
+                    <i class="ti ti-archive"></i> Archive these files
+                  </button>
+                </div>
+              </div>
+              <div id="ps-tests-preview" style="display:none;margin-top:12px">
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
+                  Test files to remove
+                </div>
+                <div id="ps-tests-summary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px"></div>
+                <ul id="ps-tests-list" class="ps-scaffold-list"></ul>
+                <div id="ps-tests-empty" style="display:none;font-size:13px;color:var(--text-muted)">
+                  Nothing to remove: at most 100 test files, or none found.
+                </div>
+                <div id="ps-tests-confirm-wrap" style="display:none;margin-top:12px">
+                  <button class="ps-btn ps-btn-primary" id="ps-tests-confirm-btn" onclick="testFilesCleanupConfirm()">
+                    <i class="ti ti-trash"></i> Delete these test files
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -26916,8 +26916,9 @@ function _psRenderEstSuggestions(bySize) {
     const cfg = row.configured_minutes;
     const guard = sizeSuggestion(bySize, sz);
     const v = count > 0 && !guard.insufficient ? _estVerdict(avg, cfg) : 'on-target';
-    let html = '<span class="ps-suggest">' + (guard.insufficient ? 'insufficient data' : count > 0 ? _estFmtMinutes(avg) : '—');
-    if (count > 0 && !guard.insufficient && avg !== null && avg !== undefined && v !== 'on-target') {
+    const show = count > 0 && !guard.insufficient && shouldShowSuggestion(avg, cfg);
+    let html = '<span class="ps-suggest">' + (guard.insufficient ? 'insufficient data' : show ? _estFmtMinutes(avg) : '—');
+    if (show && v !== 'on-target') {
       html += ' <button type="button" class="btn-apply ps-est-apply" data-size="' + sz + '" data-avg="' + avg + '">apply ' + Math.round(avg) + 'm</button>';
     }
     html += '</span>';

@@ -1769,6 +1769,16 @@
   function _psCleanupPaneConfirm() {
   }
 
+  // apps/dashboard/static/src/settings/estimation.js
+  var SUGGEST_THRESHOLD = 0.2;
+  function shouldShowSuggestion(suggested, current) {
+    if (typeof suggested !== "number" || typeof current !== "number")
+      return false;
+    if (!Number.isFinite(suggested) || !Number.isFinite(current) || current <= 0)
+      return false;
+    return Math.abs(suggested - current) / current > SUGGEST_THRESHOLD;
+  }
+
   // apps/dashboard/static/src/sprint-board/state.js
   globalThis._rrLabel ??= null;
   globalThis._rrVersionedLabel ??= null;
@@ -12046,6 +12056,7 @@ ${log || ""}`;
   root.psStaleBranchesScan = psStaleBranchesScan;
   root.psPruneMergedBranches = psPruneMergedBranches;
   root.psCleanupLogClear = psCleanupLogClear;
+  root.shouldShowSuggestion = shouldShowSuggestion;
   root.psCleanupModalConfirm = psCleanupModalConfirm;
   root._psCleanupModalClose = _psCleanupModalClose;
   root._psCleanupPaneClose = _psCleanupPaneClose;

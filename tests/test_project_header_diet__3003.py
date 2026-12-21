@@ -45,13 +45,19 @@ class _Hdr(HTMLParser):
             self.in_hdr = False
 
 
+_CACHE = []
+
+
 def _header():
-    with TestClient(server.app) as c:
-        r = c.get("/project/commander/sprint-mgmt")
+    if _CACHE:
+        return _CACHE
+    # No `with`: skip the app lifespan (slow startup); the page is static HTML.
+    r = TestClient(server.app).get("/project/commander/sprint-mgmt")
     assert r.status_code == 200
     p = _Hdr()
     p.feed(r.text)
-    return p.items
+    _CACHE.extend(p.items)
+    return _CACHE
 
 
 def test_ac1_header_has_exactly_the_six_items():

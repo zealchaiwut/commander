@@ -17,53 +17,61 @@ export COMMANDER_PROJECT="${COMMANDER_PROJECT:-}"   # owner/repo
 ## Modes
 
 - **`/commander-status`** → one snapshot, then stop.
-- **`/commander-status watch [minutes]`** → refresh every *minutes* (default 3)
-  until nothing is running, the operator interrupts, or 8 hours pass. One Bash
-  call per refresh: `sleep <seconds>` then the GETs. Print only what changed
-  since the last refresh plus the one-line header, so the transcript stays short.
-- **`/commander-status <sprint-label>`** → snapshot of that sprint only.
+- **`/commander-status watch [minutes]`** → `cmdr status --brief --watch <minutes>`
+  (default 3) until nothing is running, the operator interrupts, or 8 hours
+  pass. An unchanged refresh prints only the first header line.
+- **`/commander-status <sprint-label>`** → snapshot of that sprint's project
+  (`--project owner/repo`).
 
 ## What to fetch
 
-1. `cmdr status` — active dispatch / overnight runs.
-2. For each active run: `cmdr overnight status <queue_id>` (queue state, per
-   sprint status) and `cmdr run <run_id>` (current ticket, step, per-ticket
-   outcomes). `cmdr runs <label>` lists a sprint's runs; `cmdr board` shows
-   ticket columns.
-3. Live detail when a step has run > 10 min: `cmdr log <issue> <agent> --sprint
-   <label> --tail 5`.
-4. Needs-attention: sprints ready to merge or sign off from `cmdr board`, plus
-   tickets labelled `needs-human` (`gh issue list --repo $COMMANDER_PROJECT
-   --label needs-human --state open`).
-5. If `.commander/runtime/autopilot-state.json` exists, read it: queue position,
-   done / skipped sprints.
-6. Usage line from the **commander-usage** skill (summary mode, one line).
+Run one command and print its output **verbatim inside a code block**:
 
-If a `cmdr` call fails (exit 5 = server unreachable, 6 = capability missing), say which one in a single line and show the rest — never stop
-the watch because one source is down.
+```bash
+cmdr status --brief [--project owner/repo]          # snapshot
+cmdr status --brief --watch <minutes> [--project X]  # live watch
+```
+
+Add nothing before or after the code block, except one line when a command
+failed (`cmdr status --brief failed: exit 5, server unreachable`). Do not
+summarise, reorder or reword the block; `cmdr` already renders the Output
+format below from `/api/status`, deterministically.
 
 ## Output format (keep it this shape)
 
+`cmdr status --brief` prints exactly this for the fixture in
+`tests/fixtures/api_status_brief.json` (asserted by
+`tests/test_cmdr_status_brief__exact_output.py`):
+
 ```
-Commander · 10:52 · commander running sprint-1031 (overnight, retry 1/3) · autopilot 2/5
-███████░░░░░░░░ 7/17  ✓7 ✕2 ●1 ○7   elapsed 1h10m · ~1h25m left
+Commander · 10:52 · commander running sprint-1031 · overnight 2/5
+██████░░░░░░░░░ 7/17  ✓7 ✕2 ●1 ○7   elapsed 1h10m · ~1h20m left
 ● #2408 tester 4m12s  Tiered local DB backups and an automated restore test
 ✕ #2403 coder timed out (heartbeat) · ✕ #2405 tester 3 tests failed
-Needs you: sprint-1026 ready to merge · sprint-1024.1 UAT sign-off
-Usage: subscription 41% (5h) · ICA 62% today · cap 2/2 slots busy
+Needs you: sprint-1026 ready to merge · sprint-1024 UAT sign-off
+
+Commander · 10:52 · perf-coach idle
+✕ sprint-180 run stalled
+Needs you: #2258 needs-human
+
+Commander · 10:52 · lookout idle
+Usage: subscription 41% today · ICA 62.5% today · cap 2/2 slots busy
 ```
 
-Rules: one project per block; failures always shown with the reason; a
-"Needs you" line only when non-empty; times in the operator's local time.
-On a watch refresh where nothing changed, print just the header line with the
-new time.
+Rules: one project per block, blank line between blocks; header is
+`Commander · HH:MM · <project> running <label>` or `… <project> idle`, and the
+first header carries ` · overnight done/total` while an overnight queue runs;
+failures always shown with the reason (first line, max 80 chars); a "Needs
+you" line only when non-empty; the Usage line closes the last block and only
+shows what `/api/status` reports; times in the operator's local time.
 
 When a watched run finishes, print a final block (result, merged PR, child
 sprints created, needs-human tickets) and stop watching.
 
-## Fallback — raw HTTP (only when `cmdr` exits 6 or lacks the command)
+## Fallback — raw HTTP (only when `cmdr status --brief` exits 6)
 
-All GETs: `/api/running` (`cmdr status`), `/api/sprints/overnight/{id}` and
-`/api/sprints/dispatch/{run_id}` (`cmdr overnight status`, `cmdr run`),
-`/api/sprints/{label}/dispatch-log?project=…` (`cmdr log`),
-`/api/sprints/pending-signoff` (`cmdr board`).
+Exit 6 means the server lacks the `status` capability. Only then, GET
+`/api/status` (or the older `/api/running`, `/api/sprints/dispatch/{run_id}`,
+`/api/sprints/pending-signoff`) and render the Output format above by hand.
+Any other exit code (2–5) is reported in the one failure line, not worked
+around.

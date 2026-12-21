@@ -82,6 +82,49 @@ When the requirement comes from an approved canvas (`docs/design/<slug>/`):
 - one ticket per object group that can ship alone; never "implement the whole
   artboard" in one ticket.
 
+## Ticket body format (required for every body this skill writes or edits)
+
+Every ticket body follows `.github/ISSUE_TEMPLATE/feature.md`, these five
+sections in this order:
+
+```markdown
+## What & Why
+<what changes and why; keep any `Depends on: #N` line here, at line start>
+
+## Acceptance Criteria
+- [ ] <one independently testable criterion per checkbox>
+
+## Design Refs
+- <DESIGN.md heading, canvas path or spec link; keep every link the input gave>
+
+## UAT Test Steps
+1. <step a person can walk through>
+   **Expected:** <outcome>
+
+## Out of Scope
+- <what this ticket does not cover>
+```
+
+Top-level Acceptance Criteria items are `- [ ]` checkboxes; indented
+sub-bullets under an item may stay plain. Template comments and empty
+placeholders (`- [ ]`, `1.`) do not count as content.
+
+**Lint before you post, every time.** Write the body to a file and run:
+
+```bash
+python scripts/lint_ticket_spec.py --body-file /tmp/body-N.md   # exit 0 = passes
+```
+
+- before every `gh issue create --body-file` and `gh issue edit --body-file`;
+- before every `POST /api/tickets/create` (its `body` field);
+- on every BA draft before `post-selected` (save each draft `body` to a file
+  first).
+
+If it fails, fix the body (add the missing section, turn plain AC bullets into
+`- [ ]` items) and lint again. **Never post a body that fails the lint**: a
+draft that still fails is not posted; list it under "Failed drafts" in §6.
+When converting an existing body, move text, never drop it.
+
 ## 5. Submit to Commander with `cmdr bulk`
 
 Use the **`cmdr` CLI** first (`docs/cmdr.md`):
@@ -120,7 +163,7 @@ Poll `GET /api/tickets/bulk/{job_id}` every 20 s until `status` is
 `title`, `body`, `suggested_labels`, `error`.
 
 Review every `draft_ready` body against §2 once more (the BA can drift into
-human work). Then post only the good ones:
+human work) and lint it (see Ticket body format). Then post only the good ones:
 
 ```bash
 curl -s "${AUTH[@]}" -H "Content-Type: application/json" \
@@ -135,5 +178,5 @@ The estimator runs automatically per posted ticket.
 ```
 Created 7 tickets: #2490 #2491 #2492 #2493 #2494 #2495 #2496 (backlog)
 Rejected 2 (need a human): see table above
-Failed drafts 0
+Failed drafts 0 (includes drafts whose body failed lint_ticket_spec.py)
 ```

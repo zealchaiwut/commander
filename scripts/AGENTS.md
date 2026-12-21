@@ -40,7 +40,7 @@ reject, lint, report.
 - `comment_ticket.py` [GH] — post a comment on a GitHub issue; `--issue N --body TEXT`
 - `approve_ticket.py` [GH] — mark a UAT issue as approved; `--issue N [--comment TEXT]`
 - `reject_ticket.py` [GH] — reject a UAT issue with a required reason; `--issue N --reason TEXT`
-- `lint_ticket_spec.py` — validate issue body against the canonical template; `--issue N [--repo owner/repo]`
+- `lint_ticket_spec.py` — validate an issue body against the ticket template (What & Why, `- [ ]` Acceptance Criteria, Design Refs, UAT Test Steps, Out of Scope); `--issue N [--repo owner/repo]` or `--body-file PATH|-` before `gh issue create/edit`
 - `post_test_report.py` [GH] — post structured test report as issue comment; `--issue N --report-file PATH [--gate GATE] [--gate-output PATH]` (Tester-only)
 - `log_decision.py` — append a dated ADR entry to docs/decisions/; `--slug SLUG [--context TEXT] [--decision TEXT] [--consequences TEXT] [--implemented-by STR]`
 - `retry_ticket.py` [GH] — reset a failed ticket from needs-rework back to backlog, clear failure sidecar, print /coder + /tester invocations; `--issue N [--repo owner/repo] [--dry-run]`

@@ -8,6 +8,7 @@
 import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
+import { fmtClock } from "./run-dates.js";
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -105,13 +106,8 @@ export function remainingSeconds(run) {
   return (vals.reduce((a, b) => a + b, 0) / vals.length) * (c.running + c.queued);
 }
 
-/** "09:41" (UTC, matching the other run timestamps); "" when unparseable. */
-export function clockTime(iso) {
-  const t = _ms(iso);
-  if (t === null) return "";
-  const d = new Date(t);
-  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-}
+/** "09:41" (Asia/Bangkok); "" when missing or unparseable. */
+export function clockTime(iso) { return fmtClock(iso); }
 
 /** Skip button text; names the running ticket. */
 export function skipLabel(run) {

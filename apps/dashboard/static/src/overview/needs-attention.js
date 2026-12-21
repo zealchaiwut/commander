@@ -169,14 +169,36 @@ async function _json(url, init) {
   return r.json();
 }
 
+/** Rows to render for one snapshot: a sprint the sprint view reports as running
+ *  is never listed as not ready (#2993). */
+export function snapshotRows(snapshot) {
+  const snap = snapshot || {};
+  const running = new Set((snap.running_sprints || []).map((r) => (r.repo || "") + "|" + r.sprint));
+  return orderRows(snap.rows).filter((r) =>
+    !(r.kind === "not_ready" && (r.view_status === "running" || running.has((r.repo || "") + "|" + r.sprint))));
+}
+
+/** Render list and badge from ONE snapshot in one call. The list is always
+ *  written before the badge so the badge never shows a number the list lacks. */
+export function renderAttention(snapshot, sinks, now) {
+  const snap = snapshot || {};
+  const rows = snapshotRows(snap);
+  sinks.list(listHtml(rows, snap.last_results, now), rows);
+  if (sinks.summary) sinks.summary(summaryText({ ...(snap.summary || {}), attention: rows.length }));
+  sinks.badge(String(rows.length));
+  return rows;
+}
+
 export async function loadAttention(root, fetcher) {
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
   const data = await (fetcher || _json)("/api/overview/attention");
-  host.innerHTML = listHtml(data.rows, data.last_results);
   const sum = root.querySelector('[data-ref="overview.summary"]');
-  if (sum) sum.textContent = summaryText(data.summary);
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
-  if (cnt) cnt.textContent = String(data.needs_attention_count != null ? data.needs_attention_count : data.count);
+  renderAttention(data, {
+    list: (html) => { host.innerHTML = html; },
+    summary: (t) => { if (sum) sum.textContent = t; },
+    badge: (t) => { if (cnt) cnt.textContent = t; },
+  });
   return data;
 }
 

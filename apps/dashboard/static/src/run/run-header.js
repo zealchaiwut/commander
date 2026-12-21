@@ -168,6 +168,16 @@ export function summaryIssueHtml(run) {
   return "";
 }
 
+/** Sprint-level wrap-up failure (#2994): message plus a link to its log; "" when none. */
+export function sprintFailureHtml(run) {
+  const sf = run && run.sprint_failure;
+  if (!sf || !sf.message) return "";
+  const link = run.run_id && sf.log_path
+    ? ` <a class="run-hdr-sf-log" data-ref="run.header.sprint-failure-log" target="_blank" rel="noopener" ` +
+      `href="/api/sprints/dispatch/${encodeURIComponent(run.run_id)}/sprint-log">Log</a>` : "";
+  return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc(sf.message)}${link}</div>`;
+}
+
 export function runHeaderHtml(run, opts = {}) {
   const { busy = {}, error = "", stopping = false, queue = null } = opts;
   const queueText = overnightQueueLabel(queue);
@@ -215,6 +225,7 @@ export function runHeaderHtml(run, opts = {}) {
       `</div>` : "") +
     (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") +
     `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc(error)}</div>` +
+    sprintFailureHtml(run) +
     summaryIssueHtml(run) +
     `</section>`;
 }

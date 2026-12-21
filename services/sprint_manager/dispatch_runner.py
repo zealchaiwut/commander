@@ -141,6 +141,9 @@ class DispatchRun:
     # Reviewer wrap-up outputs (#2959): follow-up ticket numbers and a soft-fail warning.
     reviewer_follow_ups: list[int] = field(default_factory=list)
     reviewer_warning: Optional[str] = None
+    # Wrap-up failure owned by the sprint, never a ticket (#2994):
+    # {"step": "full_suite", "message": "Full suite: N new failures", "log_path": str|None}.
+    sprint_failure: Optional[dict] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -163,6 +166,7 @@ class DispatchRun:
             "pipeline": self.pipeline,
             "failed_issue": self.failed_issue,
             "failed_step": self.failed_step,
+            "sprint_failure": self.sprint_failure,
             "reviewer_findings": self.reviewer_findings,
             "outcomes": [o.to_dict() for o in self.outcomes],
             "started_at": self.started_at,
@@ -429,6 +433,7 @@ def dispatch_live_fields(run: dict) -> dict:
         "pipeline": bool(run.get("pipeline")),
         "step_status": run.get("step_status"),
         "failed_issue": run.get("failed_issue"),
+        "sprint_failure": run.get("sprint_failure"),
         "tickets": list(run.get("tickets") or []),
         "remaining": list(run.get("remaining") or []),
         "outcomes": list(run.get("outcomes") or [])[-10:],
@@ -1710,6 +1715,20 @@ def _gate_sprint_pr(
     return check.allowed, f"{summary} (gate log: {log_path})" if not check.allowed else summary
 
 
+def _full_suite_failure(gate_error: str) -> dict:
+    """Sprint-level failure record for a refused full-suite gate (#2994)."""
+    text = gate_error or ""
+    new = re.findall(r"^\s+- \S+", text.split("not failing in the baseline:", 1)[-1], re.M) \
+        if "not failing in the baseline:" in text else []
+    n = len(new)
+    if not n:
+        m = re.search(r"Failing now: (\d+)\. Baseline: (\d+)", text)
+        n = max(int(m.group(1)) - int(m.group(2)), 0) if m else 0
+    log = re.search(r"gate log: (\S+?)\)?\s*$", text)
+    return {"step": "full_suite", "message": f"Full suite: {n} new failures",
+            "log_path": log.group(1) if log else None}
+
+
 def _open_sprint_pr(
     run: DispatchRun, *, cwd: Path, python: Optional[str] = None
 ) -> Optional[int]:
@@ -2637,6 +2656,7 @@ def _execute_run_inner(
             run.status = "failed"
             run.failed_step = "full_suite"
             run.error = run.sprint_pr_error
+            run.sprint_failure = _full_suite_failure(run.sprint_pr_error)
 
     if run.failed_tickets and run.status == "done":
         run.stop_reason = "completed_with_failures"

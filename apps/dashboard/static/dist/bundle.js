@@ -6054,7 +6054,7 @@ ${log || ""}`;
   }
   function _failureReason(run, issue) {
     const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
-    const text = String(o && o.detail || run.error || "").trim();
+    const text = String(o && o.detail || (run.sprint_failure ? "" : run.error) || "").trim();
     return text || "Step failed";
   }
   function failureSummary(step, reason) {
@@ -6107,7 +6107,7 @@ ${log || ""}`;
       }
       if (row.failed) {
         row.reason = _failureReason(run, t.issue);
-        row.failedStep = run.failed_step || (steps.find((x) => x.state === "failed") || {}).name || "coder";
+        row.failedStep = (run.sprint_failure ? null : run.failed_step) || (steps.find((x) => x.state === "failed") || {}).name || "coder";
         const s = steps.find((x) => x.name === row.failedStep);
         if (s)
           s.state = "failed";
@@ -10271,6 +10271,13 @@ ${log || ""}`;
     }
     return "";
   }
+  function sprintFailureHtml(run) {
+    const sf = run && run.sprint_failure;
+    if (!sf || !sf.message)
+      return "";
+    const link = run.run_id && sf.log_path ? ` <a class="run-hdr-sf-log" data-ref="run.header.sprint-failure-log" target="_blank" rel="noopener" href="/api/sprints/dispatch/${encodeURIComponent(run.run_id)}/sprint-log">Log</a>` : "";
+    return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc6(sf.message)}${link}</div>`;
+  }
   function runHeaderHtml(run, opts = {}) {
     const { busy = {}, error = "", stopping = false, queue = null } = opts;
     const queueText = overnightQueueLabel(queue);
@@ -10291,7 +10298,7 @@ ${log || ""}`;
     const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
     const label = run ? _esc6(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div>` + summaryIssueHtml(run) + `</section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc6(run ? run.status : "none")}">${_esc6(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc6(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc6(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc6(startedByLabel(run))}${started ? ` at ${_esc6(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc6(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc6(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc6(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc6(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc6(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc6(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc6(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc6(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
   }
   var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {

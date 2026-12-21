@@ -481,6 +481,25 @@ def get_dispatch_step_log(run_id: str, issue: int, step: str, tail: int = 200):
     return PlainTextResponse("\n".join(lines) + ("\n" if lines else ""))
 
 
+@router.get("/api/sprints/dispatch/{run_id}/sprint-log")
+def get_dispatch_sprint_log(run_id: str, tail: int = 500):
+    """Log of the sprint-level wrap-up failure (full suite gate) (#2994)."""
+    from pathlib import Path
+
+    from fastapi.responses import PlainTextResponse
+    from services.sprint_manager.dispatch_runner import load_run
+
+    run = load_run(run_id, _commander_repo_root())
+    path = ((run or {}).get("sprint_failure") or {}).get("log_path")
+    if not path:
+        raise HTTPException(status_code=404, detail="no sprint failure log")
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        raise HTTPException(status_code=404, detail="log file missing")
+    return PlainTextResponse("\n".join(lines[-max(1, int(tail)):]) + "\n")
+
+
 @router.get("/api/run/idle", dependencies=[Depends(_require_local_only)])
 def get_run_idle(project: str):
     """Last run's result + next ready sprint for the idle Run tab (#2502). No GitHub calls."""

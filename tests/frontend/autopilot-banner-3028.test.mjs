@@ -56,7 +56,7 @@ test("Stop asks confirmation, posts only when confirmed", async () => {
 test("run header says started by Autopilot HH:MM", () => {
   assert.equal(startedByLabel({ started_by: "autopilot" }), "Started by Autopilot");
   const h = runHeaderHtml({ status: "running", sprint_label: "sprint-9", started_by: "autopilot",
-    started_at: new Date(2026, 11, 23, 1, 30).toISOString(), ticket_statuses: [] });
+    started_at: "2026-12-22T18:30:00Z", ticket_statuses: [] }); // 01:30 Asia/Bangkok, in any runner timezone
   assert.match(h, /Started by Autopilot 01:30/);
 });
 

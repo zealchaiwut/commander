@@ -262,6 +262,41 @@ $ cmdr overnight report q_4d81
 
 Exit codes: 0, 2, 3 (unknown queue), 4 (a run is already active).
 
+### `cmdr autopilot {start,preview,status,stop,pause,resume,report} [AUTOPILOT_ID]`
+
+One command for an overnight run across one or more projects. Queues of
+different projects run in parallel; sprints within a project run in order.
+Started explicitly only (no scheduling). `stop`, `pause` and `resume` default
+to the active run; `status` and `report` default to the latest run.
+
+| Flag (`start`, `preview`) | Meaning |
+|---|---|
+| `--project X` | `owner/repo`; repeatable (default: global `--project`) |
+| `--sprints a,b` / `--all-ready` | Sprints to queue (default `--all-ready`) |
+| `--until HH:MM` | Stop time, Asia/Bangkok (default policy `07:00`) |
+| `--no-fixer` | Disable the L3 fixer repair |
+| `--watch MIN` (`status`) | Re-print status every MIN minutes |
+
+`preview` has no side effects. Readiness wording per sprint: `ready`,
+`fix first`, `running · joins as first`, `excluded`.
+
+```
+$ cmdr autopilot preview --project zealchaiwut/perf-coach --all-ready --until 06:00
+zealchaiwut/perf-coach
+  1. sprint-46 — ready
+est_end: 04:10
+$ cmdr autopilot start --project zealchaiwut/perf-coach --all-ready --until 06:00
+autopilot ap_1a2b
+...
+$ cmdr autopilot status
+autopilot ap_1a2b: running · stop at 06:00
+  zealchaiwut/perf-coach: running · sprint 1/1
+step: zealchaiwut/perf-coach sprint-46 coding
+repairs: 0 · parked: 0
+```
+
+Exit codes: 0, 2, 3 (no/unknown run), 4 (run not pausable).
+
 ## Recipes
 
 ### Run an overnight night

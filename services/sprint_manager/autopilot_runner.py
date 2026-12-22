@@ -34,9 +34,9 @@ from services.sprint_manager.dispatch_runner import runtime_dir
 
 SPRINT_STATES = (
     "queued", "readiness", "running", "wrap_up", "merging",
-    "done", "parked", "failed", "skipped",
+    "done", "parked", "failed", "skipped", "stopped",
 )
-TERMINAL_SPRINT = frozenset({"done", "parked", "failed", "skipped"})
+TERMINAL_SPRINT = frozenset({"done", "parked", "failed", "skipped", "stopped"})
 WAITING_SLOT = "waiting_slot"
 
 STOP_NOT_READY = "not_ready"
@@ -48,6 +48,7 @@ STOP_NOTHING_MERGED = "nothing_merged"
 STOP_MERGE_FAILED = "merge_failed"
 STOP_USAGE = "usage_pause"
 PAUSED = "paused"
+STOP_WATCH_SECONDS = 2.0  # how often a running sprint re-checks Stop / stop_at
 
 
 def _now() -> str:
@@ -88,6 +89,9 @@ class AutopilotOps:
     merged_tickets: Optional[Callable[[str], list]] = None
     usage_pct: Optional[Callable[[], Optional[float]]] = None
     mark_pending_signoff: Optional[Callable[[str], None]] = None
+    stop_run: Optional[Callable[[str, bool], None]] = None
+    # stop_run(run_id, kill) -> None  (#3043) stop the live dispatch run: write
+    # its stop flag; ``kill`` also ends the running agent step at once.
 
 
 def default_wait_slot(on_wait: Callable[[], None], on_acquired: Callable[[], None]) -> None:
@@ -297,6 +301,7 @@ class _QueueRunner:
         policy = rec.get("policy") or {}
         self.max_sprints = int(policy.get("max_sprints_per_queue") or 10)
         self.usage_pause_pct = float(policy.get("usage_pause_pct") or 90)
+        self._stopped_mid: Optional[str] = None
 
     def _save(self) -> None:
         save_run(self.rec, self.repo_root)
@@ -313,6 +318,51 @@ class _QueueRunner:
         if self.stop_at and self.now_fn() >= self.stop_at:
             return STOP_AT
         return None
+
+    def _watch_stop(self, sprint: dict, fn: Callable[[], dict]) -> dict:
+        """Run blocking ``fn`` while watching Stop / stop_at (#3043).
+
+        On either, stop the live dispatch run (flag; plus killing the current
+        step when the policy has ``finish_current_step`` false) so a sprint
+        does not outlive the operator's Stop or the 07:00 cutoff.
+        """
+        if self.ops.stop_run is None:
+            return fn()
+        done = threading.Event()
+        self._stopped_mid = None
+
+        def watch() -> None:
+            while not done.wait(STOP_WATCH_SECONDS):
+                reason = self._boundary_stop()
+                if not reason:
+                    continue
+                rid = sprint.get("run_id")
+                if not rid:
+                    try:
+                        rid = (self.ops.active_run() or {}).get("run_id")
+                    except Exception:  # noqa: BLE001
+                        rid = None
+                if not rid:
+                    continue  # dispatch not registered yet; retry
+                kill = not bool((self.rec.get("policy") or {}).get("finish_current_step", True))
+                try:
+                    self.ops.stop_run(rid, kill)
+                    self._stopped_mid = reason
+                except Exception:  # noqa: BLE001
+                    continue
+                return
+
+        t = threading.Thread(target=watch, daemon=True)
+        t.start()
+        try:
+            res = fn()
+        finally:
+            done.set()
+            t.join()
+        if self._stopped_mid:
+            res = dict(res or {})
+            res["stopped"] = self._stopped_mid
+        return res
 
     def _usage_exceeded(self) -> bool:
         if self.ops.usage_pct is None:
@@ -462,6 +512,13 @@ class _QueueRunner:
         if state in ("queued", "readiness", "running"):
             self._set(sprint, "running")
             result = self._execute(sprint)
+            if result.get("stopped"):
+                # Stopped on purpose (Stop / stop_at), not a failure.
+                reason = result["stopped"]
+                q = self.q
+                q["stop_reason"] = q["stop_reason"] or reason
+                self._set(sprint, "stopped", f"stopped: {reason}")
+                return
             sprint["failed"] = list(result.get("failed") or [])
             if result.get("needs_human"):
                 sprint["needs_human"] = list(result["needs_human"])
@@ -509,10 +566,10 @@ class _QueueRunner:
             sprint["run_id"] = active.get("run_id")
             sprint["attached"] = True
             self._save()
-            return self.ops.wait_run(active["run_id"])  # no new dispatch
+            return self._watch_stop(sprint, lambda: self.ops.wait_run(active["run_id"]))  # no new dispatch
         if sprint["attached"] and sprint["run_id"]:
             # Attached run already finished (e.g. while we were down).
-            res = self.ops.wait_run(sprint["run_id"])
+            res = self._watch_stop(sprint, lambda: self.ops.wait_run(sprint["run_id"]))
             if res.get("ok") or res.get("failed"):
                 return res
         tickets = list(self.ops.open_tickets(label))
@@ -522,7 +579,7 @@ class _QueueRunner:
         sprint["tickets"] = tickets
         self._save()
         try:
-            res = self.ops.dispatch(label, tickets)
+            res = self._watch_stop(sprint, lambda: self.ops.dispatch(label, tickets))
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "crashed": True, "error": str(exc), "failed": []}
         sprint["run_id"] = res.get("run_id")

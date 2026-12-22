@@ -136,6 +136,15 @@ def build_ops(project: str):
             failed = [run.last_failed_issue]
         return {"run_id": last, "ok": run.status == "done" and not failed, "failed": failed}
 
+    def stop_run(run_id: str, kill: bool) -> None:
+        from services.sprint_manager import dispatch_runner as dr
+        if kill:
+            dr.request_stop(run_id, repo_root)  # flag + end the running step
+        else:  # finish_current_step: flag only, honoured at the step boundary
+            p = dr.stop_flag_path(run_id, repo_root)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(dr._now(), encoding="utf-8")
+
     def wrap_up(sprint: str) -> dict:
         # Reviewer/documentor/PR run inside dispatch; only report ok when the
         # run actually opened a sprint PR on a sprint branch.
@@ -181,7 +190,7 @@ def build_ops(project: str):
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         tmp.replace(path)
 
-    return AutopilotOps(active_run=active_run, wait_run=wait_run, readiness=readiness,
+    return AutopilotOps(stop_run=stop_run, active_run=active_run, wait_run=wait_run, readiness=readiness,
                         preflight_fix=preflight_fix, open_tickets=open_tickets,
                         dispatch=dispatch, wrap_up=wrap_up, merge=merge,
                         merged_tickets=merged_tickets, usage_pct=usage_pct,

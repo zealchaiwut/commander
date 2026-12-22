@@ -16,7 +16,8 @@ chains an external agent needs to operate the Commander platform end-to-end.
 | Bulk create | `cmdr bulk <file>` |
 | Create sprint | `cmdr create-sprint --tickets N,N` |
 | Dispatch / stop | `cmdr dispatch <label>`, `cmdr stop <run_id>` |
-| Overnight night | `cmdr overnight start`, then `status` / `report` |
+| Overnight night | `cmdr autopilot preview`, `start`, then `status` / `report` |
+| Legacy overnight queue | `cmdr overnight start`, then `status` / `report` |
 | Retry failures | `cmdr retry <label>` |
 | Finish / sign-off | `cmdr finish <label> [--preview] [--signoff]` |
 
@@ -137,7 +138,8 @@ POST /api/sprints/dispatch/{run_id}/stop
 
 ### Step 3b — Overnight (optional)
 
-Preferred: `cmdr overnight start` — the server-side queue keeps running if
+Preferred: `cmdr autopilot start` (see `docs/cmdr.md`; the commander-autopilot
+skill is preview → confirm → start → status). Single-project queue: `cmdr overnight start` — the server-side queue keeps running if
 Claude Code closes, and the caller only monitors. Per-sprint babysitter
 fallback (#2354):
 

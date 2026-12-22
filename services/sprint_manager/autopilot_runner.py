@@ -149,6 +149,66 @@ def stop_requested(autopilot_id: str, repo_root: Path) -> bool:
     return stop_flag_path(autopilot_id, repo_root).exists()
 
 
+def pause_flag_path(autopilot_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"autopilot-{autopilot_id}.pause"
+
+
+def request_pause(autopilot_id: str, repo_root: Path) -> bool:
+    if load_run(autopilot_id, repo_root) is None:
+        return False
+    p = pause_flag_path(autopilot_id, repo_root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(_now(), encoding="utf-8")
+    return True
+
+
+def clear_pause(autopilot_id: str, repo_root: Path) -> None:
+    pause_flag_path(autopilot_id, repo_root).unlink(missing_ok=True)
+
+
+def pause_requested(autopilot_id: str, repo_root: Path) -> bool:
+    return pause_flag_path(autopilot_id, repo_root).exists()
+
+
+# ── events (#3014) ───────────────────────────────────────────────────────────
+
+EVENT_TYPES = (
+    "autopilot_started", "queue_advanced", "sprint_merged", "ticket_parked",
+    "repair_applied", "queue_stopped", "autopilot_finished",
+)
+PAUSE_POLL_SECONDS = 2.0
+
+
+def _default_sink(type: str, project: str, run_id: str, payload: dict) -> None:
+    import db  # noqa: PLC0415 — dashboard module, only importable in-server
+    db.record_dispatch_event(type, project=project, run_id=run_id, payload=payload)
+
+
+event_sink: Callable[[str, str, str, dict], None] = _default_sink
+
+
+def emit_event(rec: dict, type: str, project: str = "", **payload) -> None:
+    """Append to the run's own event list and forward to the sink; never raises."""
+    ev = {"type": type, "project": project, "at": _now(), **payload}
+    rec.setdefault("events", []).append(ev)
+    try:
+        event_sink(type, project, rec["autopilot_id"], payload)
+    except Exception:  # noqa: BLE001 — telemetry must not break a run
+        pass
+
+
+def log_repair(rec: dict, project: str, sprint: str, level: str, action: str,
+               ok: bool, reversible: bool = False, **extra) -> dict:
+    """Record one automatic repair in the run's action log (RP6)."""
+    entry = {"id": len(rec.setdefault("actions", [])) + 1, "at": _now(),
+             "project": project, "sprint": sprint, "level": level,
+             "action": action, "ok": ok, "reversible": reversible, **extra}
+    rec["actions"].append(entry)
+    emit_event(rec, "repair_applied", project, sprint=sprint, level=level,
+               action=action, ok=ok)
+    return entry
+
+
 def new_run_record(
     projects: list[dict], policy: dict, stop_at_resolved: Optional[str] = None,
 ) -> dict:
@@ -250,6 +310,8 @@ class _QueueRunner:
             q["state"] = PAUSED
         else:
             q["state"] = "done" if q["stop_reason"] is None else "stopped"
+            if q["state"] == "stopped":
+                emit_event(self.rec, "queue_stopped", q["project"], reason=q["stop_reason"])
         self._save()
 
     def _loop(self) -> None:
@@ -259,6 +321,7 @@ class _QueueRunner:
             if sprint["state"] in TERMINAL_SPRINT:
                 started += 1 if sprint["state"] != "skipped" else 0
                 continue
+            self._wait_while_paused()
             reason = q["stop_reason"] or self._boundary_stop()
             if reason is None and started >= self.max_sprints:
                 reason = STOP_MAX_SPRINTS
@@ -273,11 +336,31 @@ class _QueueRunner:
                 self._set(sprint, "skipped", f"queue stopped: {q['stop_reason']}")
                 continue
             started += 1
+            emit_event(self.rec, "queue_advanced", q["project"], sprint=sprint["label"],
+                       position=started, total=len(q["sprints"]))
             self._run_sprint(sprint)
+            for t in sprint.get("failed") or []:
+                emit_event(self.rec, "ticket_parked", q["project"],
+                           sprint=sprint["label"], ticket=t)
+            if sprint["state"] == "done":
+                emit_event(self.rec, "sprint_merged", q["project"], sprint=sprint["label"],
+                           merged=sprint.get("merged") or [])
             if sprint["state"] == "failed":
                 q["stop_reason"] = sprint.get("stop_reason") or STOP_FAILED
             elif sprint["state"] == "parked" and sprint.get("detail") == "not ready":
                 q["stop_reason"] = STOP_NOT_READY
+
+    def _wait_while_paused(self) -> None:
+        """Operator pause: hold at the sprint boundary until resume or stop."""
+        aid = self.rec["autopilot_id"]
+        if not pause_requested(aid, self.repo_root):
+            return
+        self.q["state"] = "paused_by_operator"
+        self._save()
+        while pause_requested(aid, self.repo_root) and not stop_requested(aid, self.repo_root):
+            time.sleep(PAUSE_POLL_SECONDS)
+        self.q["state"] = "running"
+        self._save()
 
     def _wait_slot(self) -> None:
         waiter = self.ops.wait_slot or default_wait_slot
@@ -299,8 +382,12 @@ class _QueueRunner:
         label = sprint["label"]
         if self.ops.readiness(label).get("ready"):
             return True
-        self.ops.preflight_fix(label)  # once
-        return bool(self.ops.readiness(label).get("ready"))
+        res = self.ops.preflight_fix(label)  # once
+        ready = bool(self.ops.readiness(label).get("ready"))
+        log_repair(self.rec, self.q["project"], label, "L1", "preflight_fix",
+                   ok=ready and bool((res or {}).get("ok", True)))
+        self._save()
+        return ready
 
     def _run_sprint(self, sprint: dict) -> None:
         label = sprint["label"]
@@ -397,6 +484,8 @@ def execute_autopilot(
     now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> dict:
     """Run every unfinished queue in parallel; return when all have ended."""
+    if not rec.get("events"):
+        emit_event(rec, "autopilot_started", queues=[q["project"] for q in rec["queues"]])
     save_run(rec, repo_root)
     stop_at = _parse_stop_at(rec)
     threads = []
@@ -414,6 +503,8 @@ def execute_autopilot(
     paused = any(q["state"] == PAUSED for q in rec["queues"])
     rec["status"] = "stopped" if stopped else (PAUSED if paused else "done")
     rec["finished_at"] = None if rec["status"] == PAUSED else _now()
+    if rec["status"] != PAUSED:
+        emit_event(rec, "autopilot_finished", status=rec["status"])
     save_run(rec, repo_root)
     return rec
 

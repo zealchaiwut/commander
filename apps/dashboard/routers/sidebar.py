@@ -102,6 +102,12 @@ def _build_sidebar():
         counts = {"total": 0, "by_repo": {}}
     attention = counts["total"]
     uat_repos = _uat_pending_repos(projs)
+    try:
+        from services.sprint_manager.autopilot_view import project_summary  # noqa: PLC0415
+        from .sprints import _commander_repo_root  # noqa: PLC0415
+        ap = project_summary(_commander_repo_root())
+    except Exception:
+        ap = {}
     for proj in projs:
         repo = proj["repo"]
         slug = repo.split("/")[-1]
@@ -112,6 +118,7 @@ def _build_sidebar():
             "status": "idle", "uat_sprint": None,
             "needs_attention_count": counts["by_repo"].get(repo, 0),
             "last_synced_at": last_synced_at(repo),
+            "autopilot": ap.get(repo),
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
         if r0 and _sprint_view_running(r0["sprint_label"], repo, running):

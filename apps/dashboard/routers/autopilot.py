@@ -54,7 +54,8 @@ def autopilot_validate_policy(body: PolicyRequest):
 # ── Runner wiring (#3012) ────────────────────────────────────────────────────
 
 class AutopilotStartBody(BaseModel):
-    projects: list[dict[str, Any]]  # [{"project": "owner/repo", "sprints": [...]}]
+    # [{"project": "owner/repo", "sprints": ["sprint-1", ...] | "all_ready"}]
+    projects: list[dict[str, Any]]
     policy: dict[str, Any] = {}
 
 
@@ -175,26 +176,112 @@ def resume_on_startup() -> list[str]:
     return ar.resume_interrupted(build_ops, repo_root=_repo_root())
 
 
+def _project_boundaries(project: str):
+    """Preview-side lookups for one project (read-only, mirror-backed)."""
+    import github_client
+    from project_resolver import resolve_project_repo
+    repo = resolve_project_repo(project)
+
+    def sprints() -> list[str]:
+        return list(github_client.list_sprint_labels(repo_name=repo))
+
+    def readiness(sprint: str) -> dict:
+        from .sprint_preflight import get_sprint_preflight
+        pf = get_sprint_preflight(sprint, project)
+        w = pf.get("warnings") or {}
+        nr = (pf.get("readiness") or {}).get("not_ready")
+        if pf.get("ok") and not nr and not w.get("missing_ac") and not w.get("unestimated"):
+            return {"ready": True}
+        reason = ("not ready tickets" if nr else
+                  "missing acceptance criteria" if w.get("missing_ac") else
+                  "unestimated tickets" if w.get("unestimated") else "preflight failed")
+        return {"ready": False, "reason": reason}
+
+    def active() -> Optional[str]:
+        from services.sprint_manager.dispatch_runner import list_dispatch_runs
+        runs = list_dispatch_runs(_repo_root(), repo=repo)
+        return runs[0].get("sprint_label") if runs else None
+
+    def minutes(sprint: str) -> int:
+        from services.sprint_manager.autopilot_view import sprint_minutes
+        try:
+            num = int(sprint.rsplit("-", 1)[-1])
+            return sprint_minutes(github_client.list_issues(num, repo_name=repo))
+        except Exception:
+            return 0
+    return sprints, readiness, active, minutes
+
+
+def _validate_start(body: AutopilotStartBody):
+    if not body.projects or not all(
+            p.get("project") and (p.get("sprints") == "all_ready" or
+                                  (isinstance(p.get("sprints"), list) and p["sprints"]))
+            for p in body.projects):
+        raise HTTPException(status_code=422, detail="each project needs a name and sprints")
+    try:
+        return build_policy(body.policy)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=_field_errors(exc))
+
+
+def _preview(body: AutopilotStartBody) -> dict:
+    from services.sprint_manager import autopilot_view as av
+    b = {p["project"]: _project_boundaries(p["project"]) for p in body.projects}
+    queues = av.preview_queues(
+        body.projects,
+        resolve_sprints=lambda pr: b[pr][0](),
+        readiness=lambda pr, sp: b[pr][1](sp),
+        active_sprint=lambda pr: b[pr][2](),
+    )
+    lanes = av.estimate_lanes(queues, lambda pr, sp: b[pr][3](sp))
+    return {"queues": queues, **lanes}
+
+
+@router.post("/api/autopilot/preview")
+def autopilot_preview(body: AutopilotStartBody):
+    """Dry run of POST /api/autopilot: readiness per sprint plus estimates, no writes."""
+    _validate_start(body)
+    return _preview(body)
+
+
 @router.post("/api/autopilot")
 def autopilot_start(body: AutopilotStartBody):
     """Start an autopilot run. Never started implicitly; no schedule field."""
     from services.sprint_manager import autopilot_runner as ar
 
-    if not body.projects or not all(p.get("project") and p.get("sprints") for p in body.projects):
-        raise HTTPException(status_code=422, detail="each project needs a name and sprints")
-    try:
-        policy = build_policy(body.policy)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=_field_errors(exc))
+    policy = _validate_start(body)
+    prev = _preview(body)
+    projects = []
+    for q in prev["queues"]:
+        runnable = [s["label"] for s in q["sprints"] if s["readiness"] != "excluded"]
+        if runnable:
+            projects.append({"project": q["project"], "sprints": runnable})
+    if not projects:
+        raise HTTPException(status_code=422, detail="no runnable sprints")
     rec = ar.new_run_record(
-        body.projects, policy.model_dump(),
+        projects, policy.model_dump(),
         resolve_stop_at(policy.stop_at).isoformat())
     ar.start_autopilot(rec, build_ops, repo_root=_repo_root())
-    return rec
+    return {"autopilot_id": rec["autopilot_id"], "queues": prev["queues"],
+            "est_end": prev["est_end"], "est_lanes": prev["est_lanes"]}
 
 
-@router.get("/api/autopilot/{autopilot_id}")
-def autopilot_get(autopilot_id: str):
+@router.get("/api/autopilot/active")
+def autopilot_active():
+    from services.sprint_manager import autopilot_view as av
+    rec = av.active_run(_repo_root())
+    return av.run_view(rec, _repo_root()) if rec else None
+
+
+@router.get("/api/autopilot/latest")
+def autopilot_latest():
+    """The active run, else the most recent finished one."""
+    from services.sprint_manager import autopilot_view as av
+    rec = av.latest_run(_repo_root())
+    return av.run_view(rec, _repo_root()) if rec else None
+
+
+def _load_or_404(autopilot_id: str) -> dict:
     from services.sprint_manager import autopilot_runner as ar
     rec = ar.load_run(autopilot_id, _repo_root())
     if rec is None:
@@ -202,11 +289,45 @@ def autopilot_get(autopilot_id: str):
     return rec
 
 
+@router.get("/api/autopilot/{autopilot_id}")
+def autopilot_get(autopilot_id: str):
+    from services.sprint_manager import autopilot_view as av
+    return av.run_view(_load_or_404(autopilot_id), _repo_root())
+
+
+@router.get("/api/autopilot/{autopilot_id}/report")
+def autopilot_report(autopilot_id: str):
+    from services.sprint_manager import autopilot_view as av
+    rec = _load_or_404(autopilot_id)
+    return {"markdown": av.render_report(rec, _repo_root()),
+            "json": av.run_view(rec, _repo_root())}
+
+
+@router.get("/api/autopilot/{autopilot_id}/actions")
+def autopilot_actions(autopilot_id: str):
+    """The repair log: every automatic repair applied during the run."""
+    return {"autopilot_id": autopilot_id, "actions": _load_or_404(autopilot_id).get("actions") or []}
+
+
+@router.post("/api/autopilot/{autopilot_id}/pause")
+def autopilot_pause(autopilot_id: str):
+    """Hold at the next sprint boundary until resumed."""
+    from services.sprint_manager import autopilot_runner as ar
+    _load_or_404(autopilot_id)
+    ar.request_pause(autopilot_id, _repo_root())
+    return {"autopilot_id": autopilot_id, "pause_requested": True}
+
+
 @router.post("/api/autopilot/{autopilot_id}/resume")
 def autopilot_resume(autopilot_id: str):
-    """Resume a run paused at usage_pause_pct."""
+    """Resume an operator pause, or a run paused at usage_pause_pct."""
     from services.sprint_manager import autopilot_runner as ar
-    rec = ar.resume_paused(autopilot_id, build_ops, repo_root=_repo_root())
+    root = _repo_root()
+    rec = _load_or_404(autopilot_id)
+    if ar.pause_requested(autopilot_id, root):
+        ar.clear_pause(autopilot_id, root)
+        return rec
+    rec = ar.resume_paused(autopilot_id, build_ops, repo_root=root)
     if rec is None:
         raise HTTPException(status_code=409, detail="run is not paused")
     return rec
@@ -214,7 +335,9 @@ def autopilot_resume(autopilot_id: str):
 
 @router.post("/api/autopilot/{autopilot_id}/stop")
 def autopilot_stop(autopilot_id: str):
+    """Finish the current step, then end."""
     from services.sprint_manager import autopilot_runner as ar
     if not ar.request_stop(autopilot_id, _repo_root()):
         raise HTTPException(status_code=404, detail=f"unknown autopilot run: {autopilot_id}")
+    ar.clear_pause(autopilot_id, _repo_root())  # a paused run must be able to stop
     return {"autopilot_id": autopilot_id, "stop_requested": True}

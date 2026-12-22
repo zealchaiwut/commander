@@ -32,6 +32,9 @@ DEFAULT_SIZE_MINUTES: dict[str, int] = {"S": 5, "M": 15, "L": 30, "XL": 60}
 # The lifecycle status a freshly planned sprint is written with. Visually
 # distinct from "draft"/"running"/"complete" (AC9).
 PENDING_SIGNOFF_STATUS = "pending-signoff"
+# Autopilot-merged sprint awaiting operator UAT. Distinct from the planner draft
+# status so it never blocks "Plan next sprint".
+AWAITING_UAT_STATUS = "awaiting-uat"
 
 
 @dataclass

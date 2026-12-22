@@ -12587,11 +12587,13 @@ ${log || ""}`;
     KIND_ORDER: () => KIND_ORDER,
     TYPE_LABEL: () => TYPE_LABEL,
     ageText: () => ageText,
+    autopilotChipText: () => autopilotChipText,
     esc: () => esc3,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
     listHtml: () => listHtml,
     loadAttention: () => loadAttention,
+    loadAutopilotChip: () => loadAutopilotChip,
     loadUsage: () => loadUsage,
     metaText: () => metaText,
     mount: () => mount,
@@ -12628,13 +12630,14 @@ ${log || ""}`;
   function rowHref(row) {
     return row && row.href || "#";
   }
-  var TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
+  var TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready", parked: "Parked" };
   var KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
   var TYPE_COLOR = {
     failed: "background:var(--red-bg);color:var(--red)",
     merge: "background:var(--green-bg);color:var(--green)",
     uat: "background:var(--blue-bg);color:var(--blue)",
-    not_ready: "background:var(--amber-bg);color:var(--amber)"
+    not_ready: "background:var(--amber-bg);color:var(--amber)",
+    parked: "background:var(--amber-bg);color:var(--amber)"
   };
   function rowType(row) {
     return row.type || KIND_TO_TYPE[row.kind] || "not_ready";
@@ -12778,6 +12781,26 @@ ${log || ""}`;
     });
     return data;
   }
+  function autopilotChipText(ap) {
+    if (!ap || !ap.active)
+      return "";
+    const d = new Date(ap.est_end || ap.stop_at || "");
+    const t = isNaN(d.getTime()) ? "" : " \xB7 ends ~" + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    const n = Number(ap.project_count) || 0;
+    return "Autopilot running \xB7 " + n + " project" + (n === 1 ? "" : "s") + t;
+  }
+  async function loadAutopilotChip(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.autopilot-chip"]');
+    if (!host)
+      return;
+    let text = "";
+    try {
+      text = autopilotChipText((await (fetcher || _json2)("/api/status")).autopilot);
+    } catch (_) {
+    }
+    host.textContent = text;
+    host.hidden = !text;
+  }
   async function loadUsage(root2, fetcher) {
     const host = root2.querySelector('[data-ref="overview.usage"]');
     if (!host)
@@ -12838,6 +12861,7 @@ ${log || ""}`;
       }
     });
     loadUsage(root2);
+    loadAutopilotChip(root2);
     if (globalThis.commanderOverviewTable)
       globalThis.commanderOverviewTable.loadProjects(root2);
     if (globalThis.commanderOverviewEnv)

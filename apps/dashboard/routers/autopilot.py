@@ -261,6 +261,7 @@ def autopilot_start(body: AutopilotStartBody):
     rec = ar.new_run_record(
         projects, policy.model_dump(),
         resolve_stop_at(policy.stop_at).isoformat())
+    rec["est_end"] = prev["est_end"]
     ar.start_autopilot(rec, build_ops, repo_root=_repo_root())
     return {"autopilot_id": rec["autopilot_id"], "queues": prev["queues"],
             "est_end": prev["est_end"], "est_lanes": prev["est_lanes"]}

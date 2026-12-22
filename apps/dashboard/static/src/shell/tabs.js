@@ -18,7 +18,7 @@ import { syncTopTabs, projNavTop, setDeepLink } from "./nav.js";
 // can assign tabIndex=0 to the group trigger without relying on .active class
 // state being set first (fixes issue #1175).
 const _GROUP_CHILDREN = {
-  more: ["tickets", "deploy", "settings"],
+  more: ["tickets", "deploy", "bulk-create", "settings"],
 };
 
 /**

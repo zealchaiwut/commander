@@ -129,6 +129,7 @@ def execute_overnight(
     reset_fn: Optional[Callable[..., object]] = None,
     sprint_branch: Optional[str] = None,
     started_by: Optional[str] = None,
+    on_dispatch_created: Optional[Callable[[str], None]] = None,
 ) -> OvernightRun:
     """Run the babysitter loop synchronously (used by the background thread).
 
@@ -149,6 +150,8 @@ def execute_overnight(
         def start_dispatch(**kw):  # noqa: F811
             if verify is not None:
                 kw = {**kw, "verify": verify}
+            if on_dispatch_created is not None:
+                kw = {**kw, "on_created": on_dispatch_created}
             return start_run(background=False, **kw)
     reset_fn = reset_fn or reset_ticket
 
@@ -313,6 +316,7 @@ def start_overnight(
     background: bool = True,
     sprint_branch: Optional[str] = None,
     started_by: Optional[str] = None,
+    on_dispatch_created: Optional[Callable[[str], None]] = None,
 ) -> OvernightRun:
     """Create an overnight run and start it (background by default)."""
     run = OvernightRun(
@@ -337,6 +341,7 @@ def start_overnight(
         reset_fn=reset_fn,
         sprint_branch=sprint_branch,
         started_by=started_by,
+        on_dispatch_created=on_dispatch_created,
     )
     if not background:
         return execute_overnight(**kwargs)

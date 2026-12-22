@@ -571,8 +571,10 @@ class _QueueRunner:
             sprint["attached"] = True
             self._save()
             return self._watch_stop(sprint, lambda: self.ops.wait_run(active["run_id"]))  # no new dispatch
-        if sprint["attached"] and sprint["run_id"]:
-            # Attached run already finished (e.g. while we were down).
+        if sprint.get("run_id"):
+            # Our own or an attached run, saved at creation (#3049): finished or
+            # interrupted while we were down. Running/queued tickets of an
+            # interrupted run come back in ``failed`` and are parked.
             res = self._watch_stop(sprint, lambda: self.ops.wait_run(sprint["run_id"]))
             if res.get("ok") or res.get("failed"):
                 return res
@@ -582,13 +584,29 @@ class _QueueRunner:
         self._wait_slot()
         sprint["tickets"] = tickets
         self._save()
+        def on_created(run_id: str) -> None:
+            sprint["run_id"] = run_id
+            self._save()  # persisted before any ticket finishes (#3049)
+
         try:
-            res = self._watch_stop(sprint, lambda: self.ops.dispatch(label, tickets))
+            res = self._watch_stop(sprint, lambda: _dispatch_with_callback(self.ops.dispatch, label, tickets, on_created))
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "crashed": True, "error": str(exc), "failed": []}
         sprint["run_id"] = res.get("run_id")
         self._save()
         return res
+
+
+def _dispatch_with_callback(fn: Callable, label: str, tickets: list, cb: Callable) -> dict:
+    """Call dispatch with ``on_run_created`` when the op accepts it (#3049)."""
+    import inspect
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return fn(label, tickets)
+    if "on_run_created" in params or any(p.kind is p.VAR_KEYWORD for p in params.values()):
+        return fn(label, tickets, on_run_created=cb)
+    return fn(label, tickets)
 
 
 def _with_run_id(fn: Callable, label: str, run_id: Optional[str]) -> dict:

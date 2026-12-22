@@ -2683,6 +2683,7 @@ def start_run(
     deps_fn: Optional[Callable[[int], list[int]]] = None,
     stop_on_failure: bool = False,
     summary_issues: Optional[bool] = None,
+    on_created: Optional[Callable[[str], None]] = None,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -2706,6 +2707,8 @@ def start_run(
         pipeline=bool(pipeline) if pipeline is not None else bool(config and config.pipeline),
     )
     save_run(run, repo_root)
+    if on_created is not None:
+        on_created(run.run_id)  # before any ticket runs (#3049)
 
     if not background:
         return execute_run(

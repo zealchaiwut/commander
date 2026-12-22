@@ -120,7 +120,7 @@ def build_ops(project: str):
     def open_tickets(sprint: str) -> list[int]:
         return open_issue_numbers_for_label(github_client, sprint, repo)
 
-    def dispatch(sprint: str, tickets: list[int]) -> dict:
+    def dispatch(sprint: str, tickets: list[int], on_run_created=None) -> dict:
         cwd = Path(resolve_project_path(project))
         # Same helper the HTTP dispatch endpoints use. Unlike them, a missing
         # sprint branch is fatal here: without it reviewer, documentor, sprint
@@ -139,7 +139,7 @@ def build_ops(project: str):
             raise RuntimeError(f"a dispatch is already active for {repo}; not starting {sprint}")
         run = start_overnight(sprint, tickets, repo=repo, repo_root=repo_root, cwd=cwd,
                               sprint_branch=sprint_branch,
-                              max_retries=0, config=load_project_config(cwd), started_by="autopilot",
+                              max_retries=0, config=load_project_config(cwd), started_by="autopilot", on_dispatch_created=on_run_created,
                               github_client=github_client, background=False)
         last = (run.dispatch_run_ids or [None])[-1]
         data = (load_run(last, repo_root) or {}) if last else {}

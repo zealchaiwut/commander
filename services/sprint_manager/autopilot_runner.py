@@ -1,0 +1,415 @@
+"""Autopilot runner: per-project sprint queues run back to back (#3012).
+
+One *autopilot run* holds one *queue* per project. Queues of different
+projects run in parallel (one thread each) and share the ICA slot cap
+(:mod:`llm_slots`). Inside a queue, sprints run one at a time through the
+states::
+
+    queued -> readiness -> running -> wrap_up -> merging -> done
+                                                  | parked | failed | skipped
+
+State is persisted to ``.commander/runtime/autopilot-<id>.json`` after every
+transition, so :func:`resume_interrupted` can pick a run up after a restart.
+Nothing here starts on its own and there is no schedule field: a run exists
+only because :func:`start_autopilot` was called.
+
+All I/O with the outside world goes through :class:`AutopilotOps`, so the state
+machine is testable without GitHub, agents or a server.
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Optional
+
+from services.sprint_manager.dispatch_runner import runtime_dir
+
+SPRINT_STATES = (
+    "queued", "readiness", "running", "wrap_up", "merging",
+    "done", "parked", "failed", "skipped",
+)
+TERMINAL_SPRINT = frozenset({"done", "parked", "failed", "skipped"})
+WAITING_SLOT = "waiting_slot"
+
+STOP_NOT_READY = "not_ready"
+STOP_FAILED = "sprint_failed"
+STOP_REQUESTED = "stopped"
+STOP_AT = "stop_at"
+STOP_MAX_SPRINTS = "max_sprints"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class AutopilotOps:
+    """Injected boundaries for one project. All return plain dicts/lists.
+
+    active_run() -> {"run_id", "sprint_label"} | None   running dispatch now
+    wait_run(run_id) -> {"ok": bool, "failed": [int]}   block until it ends
+    readiness(sprint) -> {"ready": bool}
+    preflight_fix(sprint) -> {"ok": bool}
+    open_tickets(sprint) -> [int]
+    dispatch(sprint, tickets) -> {"run_id", "ok": bool, "failed": [int]}
+        overnight dispatch, continue-past-failure; blocks until it ends
+    wrap_up(sprint) -> {"ok": bool}      review/PR/summary present
+    merge(sprint) -> {"ok": bool}
+    wait_slot(on_wait, on_acquired) -> None   admission through the ICA cap
+    """
+    active_run: Callable[[], Optional[dict]]
+    wait_run: Callable[[str], dict]
+    readiness: Callable[[str], dict]
+    preflight_fix: Callable[[str], dict]
+    open_tickets: Callable[[str], list]
+    dispatch: Callable[[str, list], dict]
+    wrap_up: Callable[[str], dict]
+    merge: Callable[[str], dict]
+    wait_slot: Optional[Callable[[Callable[[], None], Callable[[], None]], None]] = None
+
+
+def default_wait_slot(on_wait: Callable[[], None], on_acquired: Callable[[], None]) -> None:
+    """Admission check through the shared ICA cap.
+
+    Takes a slot and releases it at once: the agent spawns inside the dispatch
+    hold their own slots, so holding one here would deadlock a small cap. This
+    makes the queue wait (visibly) until capacity exists before it starts work.
+    A no-op unless the provider is ICA.
+    """
+    from services.sprint_manager import llm_slots
+    with llm_slots.gate("autopilot", on_wait=on_wait, on_acquired=on_acquired):
+        pass
+
+
+# ── persistence ──────────────────────────────────────────────────────────────
+
+def autopilot_path(autopilot_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"autopilot-{autopilot_id}.json"
+
+
+def stop_flag_path(autopilot_id: str, repo_root: Path) -> Path:
+    return runtime_dir(repo_root) / f"autopilot-{autopilot_id}.stop"
+
+
+_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
+_save_lock = threading.Lock()
+
+
+def save_run(rec: dict, repo_root: Path) -> None:
+    rec["updated_at"] = _now()
+    path = autopilot_path(rec["autopilot_id"], repo_root)
+    with _save_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(rec, indent=2, default=str), encoding="utf-8")
+        tmp.replace(path)
+
+
+def load_run(autopilot_id: str, repo_root: Path) -> Optional[dict]:
+    if not _ID_RE.fullmatch(autopilot_id or ""):
+        return None
+    p = autopilot_path(autopilot_id, repo_root)
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def request_stop(autopilot_id: str, repo_root: Path) -> bool:
+    if load_run(autopilot_id, repo_root) is None:
+        return False
+    p = stop_flag_path(autopilot_id, repo_root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(_now(), encoding="utf-8")
+    return True
+
+
+def stop_requested(autopilot_id: str, repo_root: Path) -> bool:
+    return stop_flag_path(autopilot_id, repo_root).exists()
+
+
+def new_run_record(
+    projects: list[dict], policy: dict, stop_at_resolved: Optional[str] = None,
+) -> dict:
+    """``projects``: ``[{"project": "owner/repo", "sprints": ["sprint-1", ...]}]``."""
+    return {
+        "autopilot_id": uuid.uuid4().hex[:12],
+        "status": "running",
+        "policy": policy,
+        "stop_at": stop_at_resolved,
+        "started_at": _now(),
+        "finished_at": None,
+        "queues": [
+            {
+                "project": p["project"],
+                "state": "queued",  # queued | running | waiting_slot | done | stopped
+                "stop_reason": None,
+                "sprints": [
+                    {"label": s, "state": "queued", "run_id": None,
+                     "attached": False, "tickets": [], "failed": [], "detail": ""}
+                    for s in p["sprints"]
+                ],
+            }
+            for p in projects
+        ],
+    }
+
+
+# ── queue execution ──────────────────────────────────────────────────────────
+
+class _QueueRunner:
+    def __init__(self, rec: dict, queue: dict, ops: AutopilotOps, repo_root: Path,
+                 stop_at: Optional[datetime], now_fn: Callable[[], datetime]):
+        self.rec, self.q, self.ops = rec, queue, ops
+        self.repo_root = repo_root
+        self.stop_at = stop_at
+        self.now_fn = now_fn
+        self.max_sprints = int((rec.get("policy") or {}).get("max_sprints_per_queue") or 10)
+
+    def _save(self) -> None:
+        save_run(self.rec, self.repo_root)
+
+    def _set(self, sprint: dict, state: str, detail: str = "") -> None:
+        sprint["state"] = state
+        if detail:
+            sprint["detail"] = detail
+        self._save()
+
+    def _boundary_stop(self) -> Optional[str]:
+        if stop_requested(self.rec["autopilot_id"], self.repo_root):
+            return STOP_REQUESTED
+        if self.stop_at and self.now_fn() >= self.stop_at:
+            return STOP_AT
+        return None
+
+    def _attach_existing(self) -> None:
+        """A sprint already running for this project becomes sprint 1."""
+        sprints = self.q["sprints"]
+        if any(s["attached"] for s in sprints):
+            return  # resumed run: already decided
+        active = self.ops.active_run()
+        if not active:
+            return
+        label = active.get("sprint_label")
+        found = next((s for s in sprints if s["label"] == label), None)
+        if found is None:
+            found = {"label": label, "state": "queued", "run_id": None,
+                     "attached": False, "tickets": [], "failed": [], "detail": ""}
+        else:
+            sprints.remove(found)
+        found.update(attached=True, run_id=active.get("run_id"))
+        sprints.insert(0, found)
+        self._save()
+
+    def run(self) -> None:
+        q = self.q
+        q["state"] = "running"
+        self._save()
+        try:
+            self._attach_existing()
+            self._loop()
+        except Exception as exc:  # noqa: BLE001 — a crash must not kill other queues
+            q["stop_reason"] = q["stop_reason"] or STOP_FAILED
+            for s in q["sprints"]:
+                if s["state"] not in TERMINAL_SPRINT:
+                    s["state"] = "failed" if s["state"] != "queued" else "skipped"
+                    s["detail"] = f"runner error: {exc}"
+        q["state"] = "done" if q["stop_reason"] is None else "stopped"
+        self._save()
+
+    def _loop(self) -> None:
+        q = self.q
+        started = 0
+        for sprint in q["sprints"]:
+            if sprint["state"] in TERMINAL_SPRINT:
+                started += 1 if sprint["state"] != "skipped" else 0
+                continue
+            reason = q["stop_reason"] or self._boundary_stop()
+            if reason is None and started >= self.max_sprints:
+                reason = STOP_MAX_SPRINTS
+            if reason:
+                q["stop_reason"] = q["stop_reason"] or reason
+                self._set(sprint, "skipped", f"queue stopped: {q['stop_reason']}")
+                continue
+            started += 1
+            self._run_sprint(sprint)
+            if sprint["state"] == "failed":
+                q["stop_reason"] = STOP_FAILED
+            elif sprint["state"] == "parked" and sprint.get("detail") == "not ready":
+                q["stop_reason"] = STOP_NOT_READY
+
+    def _wait_slot(self) -> None:
+        waiter = self.ops.wait_slot or default_wait_slot
+
+        def on_wait() -> None:
+            self.q["state"] = WAITING_SLOT
+            self._save()
+
+        def on_acquired() -> None:
+            self.q["state"] = "running"
+            self._save()
+
+        waiter(on_wait, on_acquired)
+        if self.q["state"] == WAITING_SLOT:
+            self.q["state"] = "running"
+            self._save()
+
+    def _ready(self, sprint: dict) -> bool:
+        label = sprint["label"]
+        if self.ops.readiness(label).get("ready"):
+            return True
+        self.ops.preflight_fix(label)  # once
+        return bool(self.ops.readiness(label).get("ready"))
+
+    def _run_sprint(self, sprint: dict) -> None:
+        label = sprint["label"]
+        state = sprint["state"]
+        # Resume entry points: later states re-enter where they left off.
+        if state in ("queued", "readiness") and not sprint["attached"]:
+            self._set(sprint, "readiness")
+            if not self._ready(sprint):
+                self._set(sprint, "parked", "not ready")
+                return
+        if state in ("queued", "readiness", "running"):
+            self._set(sprint, "running")
+            result = self._execute(sprint)
+            sprint["failed"] = list(result.get("failed") or [])
+            if not result.get("ok"):
+                if result.get("crashed"):
+                    self._set(sprint, "failed", result.get("error") or "dispatch failed")
+                else:
+                    self._set(sprint, "parked", "tickets failed")
+                return
+            state = "wrap_up"
+        if state == "wrap_up":
+            self._set(sprint, "wrap_up")
+            if not self.ops.wrap_up(label).get("ok"):
+                self._set(sprint, "failed", "wrap-up failed")
+                return
+            state = "merging"
+        if state == "merging":
+            self._set(sprint, "merging")
+            if not self.ops.merge(label).get("ok"):
+                self._set(sprint, "failed", "merge failed")
+                return
+        self._set(sprint, "done")
+
+    def _execute(self, sprint: dict) -> dict:
+        """Attach to a live run for this sprint, else dispatch what is left."""
+        label = sprint["label"]
+        active = self.ops.active_run()
+        if active and active.get("sprint_label") == label:
+            sprint["run_id"] = active.get("run_id")
+            sprint["attached"] = True
+            self._save()
+            return self.ops.wait_run(active["run_id"])  # no new dispatch
+        if sprint["attached"] and sprint["run_id"]:
+            # Attached run already finished (e.g. while we were down).
+            res = self.ops.wait_run(sprint["run_id"])
+            if res.get("ok") or res.get("failed"):
+                return res
+        tickets = list(self.ops.open_tickets(label))
+        if not tickets:
+            return {"ok": True, "failed": []}
+        self._wait_slot()
+        sprint["tickets"] = tickets
+        self._save()
+        try:
+            res = self.ops.dispatch(label, tickets)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "crashed": True, "error": str(exc), "failed": []}
+        sprint["run_id"] = res.get("run_id")
+        self._save()
+        return res
+
+
+def _parse_stop_at(rec: dict) -> Optional[datetime]:
+    raw = rec.get("stop_at")
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def execute_autopilot(
+    rec: dict,
+    ops_for: Callable[[str], AutopilotOps],
+    *,
+    repo_root: Path,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+) -> dict:
+    """Run every unfinished queue in parallel; return when all have ended."""
+    save_run(rec, repo_root)
+    stop_at = _parse_stop_at(rec)
+    threads = []
+    for q in rec["queues"]:
+        if q["state"] in ("done", "stopped"):
+            continue
+        runner = _QueueRunner(rec, q, ops_for(q["project"]), repo_root, stop_at, now_fn)
+        t = threading.Thread(target=runner.run, name=f"autopilot-{rec['autopilot_id']}-{q['project']}",
+                             daemon=True)
+        threads.append(t)
+        t.start()
+    for t in threads:
+        t.join()
+    stopped = stop_requested(rec["autopilot_id"], repo_root)
+    rec["status"] = "stopped" if stopped else "done"
+    rec["finished_at"] = _now()
+    save_run(rec, repo_root)
+    return rec
+
+
+def start_autopilot(
+    rec: dict,
+    ops_for: Callable[[str], AutopilotOps],
+    *,
+    repo_root: Path,
+    background: bool = True,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+) -> dict:
+    save_run(rec, repo_root)
+    kwargs = dict(rec=rec, ops_for=ops_for, repo_root=repo_root, now_fn=now_fn)
+    if not background:
+        return execute_autopilot(**kwargs)
+    threading.Thread(target=execute_autopilot, kwargs=kwargs,
+                     name=f"autopilot-{rec['autopilot_id']}", daemon=True).start()
+    return rec
+
+
+def resume_interrupted(
+    ops_for: Callable[[str], AutopilotOps],
+    *,
+    repo_root: Path,
+    background: bool = True,
+) -> list[str]:
+    """Restart runs left ``running`` by a server stop; returns their ids.
+
+    Each queue re-enters at its current sprint: a live dispatch is re-attached,
+    otherwise only the still-open tickets are dispatched (never a duplicate).
+    """
+    resumed: list[str] = []
+    d = runtime_dir(repo_root)
+    if not d.is_dir():
+        return resumed
+    for p in sorted(d.glob("autopilot-*.json")):
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if rec.get("status") != "running" or stop_requested(rec["autopilot_id"], repo_root):
+            continue
+        for q in rec.get("queues", []):
+            if q.get("state") == WAITING_SLOT:
+                q["state"] = "running"
+        start_autopilot(rec, ops_for, repo_root=repo_root, background=background)
+        resumed.append(rec["autopilot_id"])
+    return resumed

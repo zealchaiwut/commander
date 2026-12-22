@@ -486,8 +486,9 @@ class _QueueRunner:
             state = "wrap_up"
         if state == "wrap_up":
             self._set(sprint, "wrap_up")
-            if not self.ops.wrap_up(label).get("ok"):
-                self._set(sprint, "failed", "wrap-up failed")
+            wrap = self.ops.wrap_up(label)
+            if not wrap.get("ok"):
+                self._set(sprint, "failed", wrap.get("reason") or "wrap-up failed")
                 return
             state = "merging"
         if state == "merging":

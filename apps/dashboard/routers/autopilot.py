@@ -157,20 +157,31 @@ def build_ops(project: str):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(dr._now(), encoding="utf-8")
 
-    def wrap_up(sprint: str) -> dict:
-        # Reviewer/documentor/PR run inside dispatch; only report ok when the
-        # run actually opened a sprint PR on a sprint branch.
-        runs = list_dispatch_runs(repo_root, statuses=frozenset({"queued", "running", "paused", "done", "failed", "stopped"}), sprint_label=sprint, repo=repo)
-        for data in runs:
-            if data.get("sprint_branch") and data.get("sprint_pr_number") and not data.get("sprint_pr_error"):
-                return {"ok": True}
-        err = next((d.get("sprint_pr_error") for d in runs if d.get("sprint_pr_error")), None)
-        return {"ok": False, "reason": err or "no sprint branch/PR from dispatch (reviewer and gate did not run)"}
+    def wrap_up(sprint: str, run_id: Optional[str] = None) -> dict:
+        # Reviewer/documentor/PR run inside dispatch. Only the CURRENT run counts
+        # (#3048): it must be done and have opened its own sprint PR, so an older
+        # run's still-open PR can never stand in for a run that failed the gate.
+        if not run_id:  # legacy direct call without a run (the runner always passes one)
+            runs = list_dispatch_runs(repo_root, statuses=frozenset({"queued", "running", "paused", "done", "failed", "stopped"}), sprint_label=sprint, repo=repo)
+            for d in runs:
+                if d.get("sprint_branch") and d.get("sprint_pr_number") and not d.get("sprint_pr_error"):
+                    return {"ok": True}
+            err = next((d.get("sprint_pr_error") for d in runs if d.get("sprint_pr_error")), None)
+            return {"ok": False, "reason": err or "no sprint branch/PR from dispatch (reviewer and gate did not run)"}
+        data = load_run(run_id, repo_root) or {}
+        err = data.get("sprint_pr_error")
+        if data.get("status") == "done" and data.get("sprint_branch") and data.get("sprint_pr_number") and not err:
+            return {"ok": True}
+        return {"ok": False, "reason": err or f"run {run_id} did not open a sprint PR "
+                f"(status={data.get('status') or 'unknown'}; reviewer and gate did not pass)"}
 
-    def merge(sprint: str) -> dict:
+    def merge(sprint: str, run_id: Optional[str] = None) -> dict:
         from .sprints import CompleteAfterDispatchBody, complete_after_dispatch_endpoint
-        res = asyncio.run(complete_after_dispatch_endpoint(
-            sprint, CompleteAfterDispatchBody(project=project, uat_signoff=False)))
+        try:
+            res = asyncio.run(complete_after_dispatch_endpoint(
+                sprint, CompleteAfterDispatchBody(project=project, uat_signoff=False, run_id=run_id)))
+        except HTTPException:
+            return {"ok": False}
         return {"ok": bool(res.get("ok")) if isinstance(res, dict) else False}
 
     def merged_tickets(sprint: str) -> list[int]:

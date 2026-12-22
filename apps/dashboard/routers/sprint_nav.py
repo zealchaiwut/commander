@@ -149,6 +149,22 @@ def _persist_sprint_progress(project: str, data: dict) -> None:
         pass
 
 
+def _active_run_sprint_labels(repo_name: Optional[str]) -> set[str]:
+    """Sprint labels with a queued/running dispatch run (local files, no GitHub).
+
+    The "Sprint N Executive Summary" issue is created before any ticket runs,
+    so its existence alone must not mark a sprint finished.
+    """
+    try:
+        from routers.sprints import _commander_repo_root  # noqa: PLC0415
+        from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
+        repo = github_client.get_repo_for_operation(repo_name)
+        runs = list_dispatch_runs(_commander_repo_root(), repo=repo)
+    except Exception:
+        return set()
+    return {r["sprint_label"] for r in runs if r.get("sprint_label")}
+
+
 # ── routes ────────────────────────────────────────────────────────────────────
 
 @router.get("/api/sprint-nav-status")
@@ -160,7 +176,8 @@ def get_sprint_nav_status(repo: str = ""):
     files are never shared cross-machine). Cached 30s via github_client.
 
     A sprint is "finished" when its "Sprint N Executive Summary" issue exists
-    (label ``sprint-summary``); otherwise it is "running" and progress is
+    (label ``sprint-summary``) and it has no active dispatch run (the summary
+    is created before tickets run); otherwise it is "running" and progress is
     inferred from each ticket's workflow column.
     """
     repo_name = repo or None
@@ -199,6 +216,11 @@ def get_sprint_nav_status(repo: str = ""):
     # Fetch finished summaries once — used both to skip finished sprints when
     # picking "current" and to populate the panel summary link below.
     finished_summaries = _server()._finished_sprint_summaries(repo_name)
+    # A summary issue exists from the start of a run; a sprint with an active
+    # dispatch run is running regardless.
+    _running = _active_run_sprint_labels(repo_name)
+    if _running:
+        finished_summaries = {k: v for k, v in finished_summaries.items() if k not in _running}
 
     _ACTIVE_COLS = {"in-progress", "sit", "uat", "needs-rework"}
     current = None

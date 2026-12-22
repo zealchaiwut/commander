@@ -70,7 +70,7 @@ def build_ops(project: str):
     from project_resolver import resolve_project_path, resolve_project_repo
     from services.sprint_manager.autopilot_runner import AutopilotOps
     from services.sprint_manager.dispatch_runner import (
-        list_dispatch_runs, load_project_config, load_run,
+        list_dispatch_runs, load_project_config, load_run, run_state,
     )
     from services.sprint_manager.overnight_runner import start_overnight
     from services.sprint_manager.ticket_retry import open_issue_numbers_for_label
@@ -87,6 +87,13 @@ def build_ops(project: str):
             data = load_run(run_id, repo_root) or {}
             if data.get("status") not in ("queued", "running"):
                 failed = list(data.get("failed_tickets") or [])
+                if data.get("status") == "interrupted":
+                    # Restart mid-run: tickets that never finished (in-progress
+                    # or still queued) must be reported, not dropped (#3045).
+                    st = (run_state(run_id, repo_root) or {}).get("ticket_statuses") or []
+                    for t in st:
+                        if t["status"] in ("running", "queued") and t["issue"] not in failed:
+                            failed.append(t["issue"])
                 return {"ok": data.get("status") == "done" and not failed, "failed": failed}
             time.sleep(5)
 

@@ -66,6 +66,10 @@ class Policy(_Strict):
     usage_pause_pct: int = Field(90, gt=0, le=100)
     repairs: Repairs = Field(default_factory=Repairs)
     fixer: Fixer = Field(default_factory=Fixer)
+    # L2 ticket retry ladder order (#3026); steps run in this order.
+    retry_ladder: list[Literal["tester_only", "whole_ticket"]] = Field(
+        default_factory=lambda: ["tester_only", "whole_ticket"]
+    )
     signoff_mode: Literal["morning"] = "morning"
     deploy_uat: bool = False
     notify: Notify = Field(default_factory=Notify)

@@ -36,7 +36,12 @@ export function startedByLabel(run) {
   const v = run && run.started_by;
   if (v === undefined || v === null || String(v).trim() === "") return "Started by unknown";
   const t = String(v).trim();
+  if (t.toLowerCase() === "autopilot") return "Started by Autopilot";
   return `Started by ${t.indexOf("claude-code") === 0 ? "Claude Code" : t}`;
+}
+
+export function isAutopilotRun(run) {
+  return String((run && run.started_by) || "").trim().toLowerCase() === "autopilot";
 }
 
 /** Overnight retries as a number; 0 stays 0. */
@@ -205,7 +210,7 @@ export function runHeaderHtml(run, opts = {}) {
     `<span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc(run ? run.status : "none")}">${_esc(runStatusLabel(run, stopping))}</span>` +
     `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc(run ? sprintTitle(run.sprint_label) : "")}</h2>` +
     (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
-    (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? ` at ${_esc(started)}` : ""}</span>` +
+    (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? (isAutopilotRun(run) ? ` ${_esc(started)}` : ` at ${_esc(started)}`) : ""}</span>` +
       (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") : "") +
     `<div class="run-hdr-controls">` +
     btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) +

@@ -67,6 +67,30 @@
     return p.name + " — " + STATUS_TAG[si.status];
   }
 
+  /* Autopilot entry (#3028): hidden until a run has ever existed; chip only while running. */
+  var MOON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+
+  function apStopText(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return "";
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function apPillText(ap) {
+    var pos = ap && ap.position;
+    return pos && pos.y ? "AP " + pos.x + "/" + pos.y : "AP";
+  }
+
+  function autopilotEntryHtml(ap, pathname) {
+    if (!ap || !ap.ever_run) return "";
+    var on = /^\/autopilot(\/|$)/.test(pathname || "");
+    var t = ap.active ? apStopText(ap.stop_at) : "";
+    return '<a class="ss-item ss-ap' + (on ? " ss-on" : "") + '" href="/autopilot" data-ref="ap.sidebar"' +
+      (on ? ' aria-current="page"' : "") + ">" + MOON + '<span class="ss-name">Autopilot</span>' +
+      (ap.active ? '<span class="ss-pill ss-pill-ap" data-ref="ap.sidebar.chip">' + (t ? "until " + esc(t) : esc(ap.status || "running")) + "</span>" : "") +
+      "</a>";
+  }
+
   function skeletonHtml() {
     var h = '<div class="ss-brand"><b>Commander</b></div><div class="ss-hdr">PROJECTS</div>' +
       '<div class="ss-projects" data-ref="shell.sidebar.skeleton" aria-busy="true">';
@@ -101,6 +125,7 @@
         : count > 0
           ? '<span class="ss-badge" data-ref="shell.sidebar.attention-badge">' + esc(count) + "</span>"
           : "") + "</a>";
+    h += autopilotEntryHtml(data && data.autopilot, pathname);
     h += '<div class="ss-hdr">PROJECTS</div>';
     h += '<div class="ss-projects" data-ref="shell.sidebar.projects">';
     projects.forEach(function (p) {
@@ -112,6 +137,7 @@
         (active ? ' aria-current="page"' : "") + '><span class="ss-dot ss-dot-' + si.status + '" data-status="' + si.status + '" role="img" aria-label="' +
         esc(si.label) + '"></span>' +
         '<span class="ss-name">' + esc(p.name) + "</span>" +
+        (p.autopilot ? '<span class="ss-pill ss-pill-ap" data-ref="ap.sidebar.project-pill">' + esc(apPillText(p.autopilot)) + "</span>" : "") +
         '<span class="ss-pill ss-pill-' + si.status + '" data-ref="' + (p.sprint_running ? "shell.sidebar.sprint-pill" : "shell.sidebar.status-tag") + '" data-status="' + si.status +
         '">' + esc(si.tag) + "</span></a>";
     });
@@ -141,6 +167,7 @@
     ".ss-badge{margin-left:auto;background:var(--color-fail);color:var(--color-fail-fg);border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600}" +
     ".ss-pill{margin-left:auto;font-size:12px;color:var(--color-info-fg);background:var(--color-info);border-radius:10px;padding:1px 8px;white-space:nowrap}" +
     ".ss-pill-uat-pending{color:var(--color-warn-fg);background:var(--color-warn)}.ss-pill-idle{color:var(--text-sub);background:var(--surface-2)}" +
+    ".ss-pill-ap{color:var(--color-info-fg);background:var(--color-info)}.ss-ap{color:var(--color-info-fg);font-weight:600}" +
     ".ss-tools{flex:none;margin-top:8px;display:flex;flex-direction:column;gap:2px}" +
     ".ss-settings{flex:none;margin-top:8px;border-top:1px solid var(--border);border-radius:0 0 6px 6px;padding-top:12px}" +
     ".ss-env{font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;background:var(--surface-2);color:var(--text-muted);white-space:nowrap}" +
@@ -211,8 +238,8 @@
       if (!cs) return false;
       cs.subscribe(function (st) {
         var sig = JSON.stringify(((st && st.projects) || []).map(function (p) {
-          return [p.project, p.running, p.needs_attention && p.needs_attention.count];
-        }));
+          return [p.project, p.running, p.needs_attention && p.needs_attention.count, p.autopilot && p.autopilot.position && p.autopilot.position.x];
+        })) + JSON.stringify((st && st.autopilot) || null);
         if (_sig !== null && sig !== _sig) load();
         _sig = sig;
       });

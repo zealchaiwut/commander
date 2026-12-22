@@ -6283,6 +6283,189 @@ ${listing}`
     _smgmtBoardFinish2({ ok: false, message, onDone });
   }
 
+  // apps/dashboard/static/src/run/autopilot-banner.js
+  var TOKEN_KEY2 = "commander_api_token";
+  var _esc = (s) => String(s == null ? "" : s).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+  function sprintNumber(label) {
+    const m = /(\d+(?:\.\d+)?)$/.exec(label || "");
+    return m ? m[1] : String(label || "");
+  }
+  function hhmm2(iso) {
+    const d = new Date(iso);
+    if (!iso || Number.isNaN(d.getTime()))
+      return "";
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+  function bannerHtml(ap, project = "") {
+    if (!ap)
+      return "";
+    const pos = ap.position || {};
+    const stopping = ap.status === "stopping";
+    const paused = ap.status === "paused";
+    const parts = [`<span data-ref="ap.banner.queue">${_esc(project ? project + " queue" : "Queue")} \xB7 sprint ${_esc(pos.x)} of ${_esc(pos.y)}</span>`];
+    if (ap.last_merge && ap.last_merge.sprint) {
+      const at = hhmm2(ap.last_merge.at);
+      parts.push(`<span data-ref="ap.banner.last-merge">Sprint ${_esc(sprintNumber(ap.last_merge.sprint))} merged into develop${at ? " " + _esc(at) : ""}</span>`);
+    }
+    const stop = hhmm2(ap.stop_at);
+    if (stop)
+      parts.push(`<span data-ref="ap.banner.stop-time">stops starting new work at ${_esc(stop)}</span>`);
+    const n = Number(ap.repairs) || 0;
+    parts.push(`<span data-ref="ap.banner.repairs">${n} repair${n === 1 ? "" : "s"} so far</span>`);
+    if (stopping)
+      parts.push(`<b data-ref="ap.banner.stopping">stopping after current step</b>`);
+    else if (paused)
+      parts.push(`<b data-ref="ap.banner.paused">paused</b>`);
+    const btn = (action, text, extra = "") => `<button class="btn sm ap-bn-btn" type="button" data-action="${action}" data-id="${_esc(ap.autopilot_id)}"${stopping ? " disabled" : ""}${extra}>${text}</button>`;
+    return `<div class="ap-banner" data-ref="ap.banner" data-status="${_esc(ap.status || "running")}" style="background:#1E1B4B;color:#E0E7FF;padding:12px 32px;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#C7D2FE" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><b style="color:#fff">Autopilot</b>` + parts.join('<span style="opacity:.6">\xB7</span>') + `<div style="margin-left:auto;display:flex;gap:8px"><a class="btn sm" href="/autopilot/${encodeURIComponent(ap.autopilot_id)}" data-ref="ap.banner.open">Open night</a>` + btn(paused ? "resume" : "pause", paused ? "Resume" : "Pause") + btn("stop", "Stop") + `</div></div>`;
+  }
+  var KIND_TEXT = {
+    quarantine: "quarantined failing tests",
+    revert: "reverted a culprit merge",
+    park: "parked the ticket",
+    fixer: "applied a small fix",
+    retry: "retried the ticket",
+    infra: "retried after an infrastructure error",
+    gate: "re-ran a flaky gate",
+    rebase: "rebased the branch"
+  };
+  function repairText(a) {
+    const d = a.detail || {};
+    if (d.text)
+      return String(d.text);
+    const base = KIND_TEXT[a.kind] || String(a.kind || "repaired");
+    const ids = Array.isArray(d.ids) && d.ids.length ? ` (${d.ids.length})` : "";
+    return `Autopilot ${base}${ids}`;
+  }
+  function repairRowHtml(a) {
+    const link = (a.evidence_links || [])[0];
+    const href = link && typeof link === "object" ? link.url || link.href : link;
+    const undone = !!a.undone_at;
+    return `<div class="ap-repair" data-ref="ap.inline-repair" data-id="${_esc(a.id)}" data-kind="${_esc(a.kind)}" style="margin-top:6px;display:flex;align-items:center;gap:8px;font-size:12px;background:#EEF2FF;border:1px solid #C7D2FE;color:#3730A3;border-radius:6px;padding:5px 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span style="flex:1">${_esc(repairText(a))}${undone ? " \xB7 undone" : ""}</span>` + (href ? `<a href="${_esc(href)}" target="_blank" rel="noopener" data-ref="ap.inline-repair.proof">proof</a>` : "") + (a.undoable && !undone ? `<a href="#" class="ap-undo" data-ref="ap.inline-repair.undo" data-action-id="${_esc(a.id)}">undo</a>` : "") + `</div>`;
+  }
+  function repairsFor(actions, { project, sprint, ticket = null }) {
+    return (actions || []).filter((a) => (project === void 0 || !a.project || a.project === project) && (!a.sprint || a.sprint === sprint) && (ticket === null ? a.ticket == null : Number(a.ticket) === Number(ticket)));
+  }
+  var repairsHtml = (list) => (list || []).map(repairRowHtml).join("");
+  var _s = { ap: null, project: "", actions: [], key: null, repaint: null, error: "" };
+  function getActions() {
+    return _s.actions;
+  }
+  function onRepairsChange(fn) {
+    _s.repaint = fn;
+  }
+  function _token() {
+    try {
+      return globalThis.localStorage.getItem(TOKEN_KEY2) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+  async function _post(url, f = globalThis.fetch) {
+    const headers = _token() ? { Authorization: "Bearer " + _token() } : {};
+    const r = await f(url, { method: "POST", headers });
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try {
+        const j = await r.json();
+        if (j && j.detail)
+          msg = String(j.detail);
+      } catch (_) {
+      }
+      throw new Error(msg);
+    }
+    return r;
+  }
+  function _paint() {
+    const m = typeof document !== "undefined" ? document.getElementById("ap-banner-mount") : null;
+    if (!m)
+      return;
+    m.innerHTML = bannerHtml(_s.ap, _s.project) + (_s.error ? `<div role="alert" style="padding:6px 32px;color:var(--red);font-size:12px">${_esc(_s.error)}</div>` : "");
+  }
+  async function _loadActions(id, f) {
+    try {
+      const r = await f(`/api/autopilot/${encodeURIComponent(id)}/actions?limit=500`);
+      if (r.ok)
+        _s.actions = (await r.json()).actions || [];
+    } catch (_) {
+    }
+    if (_s.repaint)
+      _s.repaint();
+  }
+  function apBannerUpdate(st, f = globalThis.fetch) {
+    const p = (st && st.projects || [])[0];
+    const ap = p && p.autopilot || null;
+    _s.ap = ap;
+    _s.project = p && (p.name || p.project || "") || "";
+    if (_s.project.indexOf("/") >= 0)
+      _s.project = _s.project.split("/").pop();
+    _paint();
+    const key = ap ? `${ap.autopilot_id}:${ap.repairs}` : null;
+    if (key !== _s.key) {
+      _s.key = key;
+      if (ap)
+        _loadActions(ap.autopilot_id, f);
+      else if (_s.actions.length) {
+        _s.actions = [];
+        if (_s.repaint)
+          _s.repaint();
+      }
+    }
+  }
+  async function apBannerAction(action, id, f = globalThis.fetch, confirmFn = globalThis.confirm) {
+    if (action === "stop" && confirmFn && !confirmFn("Finish the current step, then stop?"))
+      return false;
+    _s.error = "";
+    try {
+      await _post(`/api/autopilot/${encodeURIComponent(id)}/${action}`, f);
+      if (action === "stop" && _s.ap)
+        _s.ap = { ..._s.ap, status: "stopping" };
+      else if (_s.ap)
+        _s.ap = { ..._s.ap, status: action === "pause" ? "paused" : "running" };
+    } catch (e) {
+      _s.error = `Could not ${action}: ${e.message}`;
+    }
+    _paint();
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.refresh)
+      cs.refresh();
+    return true;
+  }
+  async function apUndo(actionId, f = globalThis.fetch) {
+    try {
+      await _post(`/api/repairs/${encodeURIComponent(actionId)}/undo`, f);
+      const a = _s.actions.find((x) => String(x.id) === String(actionId));
+      if (a)
+        a.undone_at = (/* @__PURE__ */ new Date()).toISOString();
+    } catch (e) {
+      _s.error = `Could not undo: ${e.message}`;
+      _paint();
+    }
+    if (_s.repaint)
+      _s.repaint();
+  }
+  function apBannerInit(doc = globalThis.document) {
+    if (!doc || doc.__apBannerInit)
+      return;
+    doc.__apBannerInit = true;
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".ap-bn-btn");
+      if (b && !b.disabled)
+        return void apBannerAction(b.dataset.action, b.dataset.id);
+      const u = e.target.closest && e.target.closest(".ap-undo");
+      if (u) {
+        e.preventDefault();
+        apUndo(u.dataset.actionId);
+      }
+    });
+    const cs = globalThis.commanderStatus;
+    if (cs && cs.subscribe)
+      cs.subscribe((st) => apBannerUpdate(st));
+  }
+
   // apps/dashboard/static/src/run/run-first-paint.js
   function runLoadState(poller = globalThis.commanderStatus) {
     if (!poller || typeof poller.getLatest !== "function")
@@ -6319,7 +6502,7 @@ ${listing}`
   }
 
   // apps/dashboard/static/src/run/activity-feed.js
-  var _esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc2 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   var HIDDEN_TYPES = /* @__PURE__ */ new Set(["system", "tool_progress", "thinking"]);
   var MAX = 140;
@@ -6451,10 +6634,10 @@ ${listing}`
   function feedRowsHtml(rows) {
     if (!rows.length)
       return `<div class="af-empty">No activity yet</div>`;
-    return rows.map((r) => `<div class="af-row af-${_esc(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${_esc(r.text)}</div>`).join("");
+    return rows.map((r) => `<div class="af-row af-${_esc2(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${_esc2(r.text)}</div>`).join("");
   }
   function feedBodyHtml(text, raw) {
-    return raw ? _esc(text) : feedRowsHtml(parseFeed(text));
+    return raw ? _esc2(text) : feedRowsHtml(parseFeed(text));
   }
   function feedToggleHtml(raw) {
     return `<button type="button" class="btn sm af-toggle" aria-pressed="${raw ? "true" : "false"}">${raw ? "Feed" : "Raw"}</button>`;
@@ -6478,7 +6661,7 @@ ${listing}`
   }
 
   // apps/dashboard/static/src/sprint-board/failure-drawer.js
-  var _esc2 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc3 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS = ["coder", "tester"];
   function retryTargetLabel(label) {
     const m = /^(sprint-\d+)(?:\.(\d+))?$/.exec(label || "");
@@ -6566,38 +6749,38 @@ ${log || ""}`;
     const stepsHtml = st.steps ? `<div><div class="fd-h">STEPS</div>${st.steps.map((s) => {
       const icon = s.state === "ok" ? "\u2713" : s.state === "failed" ? "\u2715" : "\xB7";
       const txt = s.state === "pending" ? "skipped" : s.state === "ok" ? "done" : "failed";
-      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc2(s.name)}</b><span>${_esc2(txt)}${s.duration != null ? " \xB7 " + _esc2(_dur(s.duration)) : ""}</span><a class="fd-steplog" href="#" data-fd-log="${_esc2(st.issue)}">log</a></div>`;
+      return `<div class="fd-step fd-${s.state}"><span class="fd-ico">${icon}</span><b>${_esc3(s.name)}</b><span>${_esc3(txt)}${s.duration != null ? " \xB7 " + _esc3(_dur(s.duration)) : ""}</span><a class="fd-steplog" href="#" data-fd-log="${_esc3(st.issue)}">log</a></div>`;
     }).join("")}</div>` : '<div class="fd-empty fd-nosteps">No run record was kept for this ticket.</div>';
-    const chipsHtml = chips.length ? `<div class="fd-chips">${chips.map((c) => `<span class="fd-chip">${_esc2(c)}</span>`).join("")}</div>` : "";
-    const itemsHtml = items.length ? `<ul class="fd-items mono">${items.map((i) => `<li>${_esc2(i)}</li>`).join("")}</ul>` : "";
-    const prose = st.reason ? `<details class="fd-agent-output"><summary>Agent output</summary><div class="fd-reason">${_esc2(st.reason)}</div></details>` : "";
+    const chipsHtml = chips.length ? `<div class="fd-chips">${chips.map((c) => `<span class="fd-chip">${_esc3(c)}</span>`).join("")}</div>` : "";
+    const itemsHtml = items.length ? `<ul class="fd-items mono">${items.map((i) => `<li>${_esc3(i)}</li>`).join("")}</ul>` : "";
+    const prose = st.reason ? `<details class="fd-agent-output"><summary>Agent output</summary><div class="fd-reason">${_esc3(st.reason)}</div></details>` : "";
     const reason = chipsHtml || itemsHtml || prose ? `${chipsHtml}${itemsHtml}${prose}` : '<div class="fd-empty">No failure reason recorded.</div>';
-    const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc2(st.issue)}">Open full log</a>`;
+    const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc3(st.issue)}">Open full log</a>`;
     const log = st.log ? `<div class="fd-log-wrap"><div class="af-bar">${feedToggleHtml(isRaw())}</div><pre class="fd-log">${feedBodyHtml(st.log, isRaw())}</pre></div>` : '<div class="fd-empty">No log excerpt available.</div>';
     const noDetails = !st.steps && !chipsHtml && !itemsHtml && !prose && !st.log;
     const detailsHtml = noDetails ? '<div class="fd-empty" data-ref="history.failure-empty">No run record was kept for this ticket, and no failure details were recorded.</div>' : `${stepsHtml}
     <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>`;
     const target = retryTargetLabel(st.sprint);
     const dis = st.pending ? " disabled" : "";
-    const err = st.error ? `<div class="fd-error" role="alert">${_esc2(st.error)}</div>` : "";
-    const ok = st.done ? `<div class="fd-ok" role="status">${_esc2(st.done)}</div>` : "";
-    const editor = st.editing ? `<div class="fd-spec"><textarea class="fd-spec-text" aria-label="Ticket spec" rows="10"${dis}>${_esc2(st.spec || "")}</textarea><div class="fd-spec-btns"><button type="button" class="btn pri fd-spec-save"${dis}>Save &amp; retry</button><button type="button" class="btn fd-spec-cancel"${dis}>Cancel</button></div></div>` : "";
-    return `<aside data-ref="history.failure-drawer" class="fd-drawer" aria-label="Failure details for #${_esc2(st.issue)}">
-  <div class="fd-head"><span class="mono">#${_esc2(st.issue)}</span><span>\xB7 ${_esc2(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc2(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
-    <h2>${_esc2(st.title || "")}</h2></div>
+    const err = st.error ? `<div class="fd-error" role="alert">${_esc3(st.error)}</div>` : "";
+    const ok = st.done ? `<div class="fd-ok" role="status">${_esc3(st.done)}</div>` : "";
+    const editor = st.editing ? `<div class="fd-spec"><textarea class="fd-spec-text" aria-label="Ticket spec" rows="10"${dis}>${_esc3(st.spec || "")}</textarea><div class="fd-spec-btns"><button type="button" class="btn pri fd-spec-save"${dis}>Save &amp; retry</button><button type="button" class="btn fd-spec-cancel"${dis}>Cancel</button></div></div>` : "";
+    return `<aside data-ref="history.failure-drawer" class="fd-drawer" aria-label="Failure details for #${_esc3(st.issue)}">
+  <div class="fd-head"><span class="mono">#${_esc3(st.issue)}</span><span>\xB7 ${_esc3(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc3(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">\u2715</button>
+    <h2>${_esc3(st.title || "")}</h2></div>
   <div class="fd-body">
     ${detailsHtml}
     <fieldset data-ref="history.retry-mode" class="fd-mode"><legend class="fd-h">RETRY AS</legend>
       <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span class="fd-opt"><b class="fd-label">Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
       <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span class="fd-opt"><b class="fd-label">Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
-      <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc2(st.note || "")}</textarea>
+      <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc3(st.note || "")}</textarea>
     </fieldset>
-    <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc2(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
+    <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc3(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
     ${editor}${err}${ok}
   </div>
   <div data-ref="history.retry-actions" class="fd-actions">
     <div class="fd-row"><button type="button" class="btn fd-edit"${dis}>Edit spec &amp; retry</button><button type="button" class="btn fd-backlog"${dis}>Move to backlog</button></div>
-    <div class="fd-helper">${_esc2(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
+    <div class="fd-helper">${_esc3(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
   </div>
 </aside>`;
   }
@@ -6615,9 +6798,9 @@ ${log || ""}`;
   }
   globalThis.__fdRepaint = () => {
     if (_st.open && _doc)
-      _paint();
+      _paint2();
   };
-  function _paint() {
+  function _paint2() {
     const root2 = _root();
     if (!_st.open) {
       root2.innerHTML = "";
@@ -6634,7 +6817,7 @@ ${log || ""}`;
   function closeFailureDrawer() {
     _st.open = false;
     if (_doc)
-      _paint();
+      _paint2();
   }
   async function _json(url) {
     const r = await _fetch(url);
@@ -6659,7 +6842,7 @@ ${log || ""}`;
       log: "",
       showLog: !!showLog
     });
-    _paint();
+    _paint2();
     const q = `project=${encodeURIComponent(project)}`;
     const mine = _st.issue;
     const [runs, log] = await Promise.allSettled([
@@ -6686,9 +6869,9 @@ ${log || ""}`;
       }
     }
     if (_st.open && _st.issue === mine)
-      _paint();
+      _paint2();
   }
-  async function _post(url, method, payload) {
+  async function _post2(url, method, payload) {
     const r = await _fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
@@ -6721,9 +6904,9 @@ ${log || ""}`;
     _st.pending = true;
     _st.error = "";
     _st.done = "";
-    _paint();
+    _paint2();
     try {
-      const res = await _post(
+      const res = await _post2(
         `/api/sprints/${encodeURIComponent(_st.sprint)}/retry-child`,
         "POST",
         buildRetryBody(_st.project, _st.issue, _st.mode, _st.note)
@@ -6731,13 +6914,13 @@ ${log || ""}`;
       _st.done = `Queued #${_st.issue} for retry in ${res.child_label || retryTargetLabel(_st.sprint)}.`;
       _st.editing = false;
       _st.pending = false;
-      _paint();
+      _paint2();
       _refresh();
       return true;
     } catch (e) {
       _st.error = e.message || "Retry failed";
       _st.pending = false;
-      _paint();
+      _paint2();
       return false;
     }
   }
@@ -6746,9 +6929,9 @@ ${log || ""}`;
       return;
     _st.pending = true;
     _st.error = "";
-    _paint();
+    _paint2();
     try {
-      await _post(
+      await _post2(
         `/api/issues/${_st.issue}/sprint-label`,
         "POST",
         { sprint_label: "backlog", project: _st.project }
@@ -6758,7 +6941,7 @@ ${log || ""}`;
     } catch (e) {
       _st.error = e.message || "Move to backlog failed";
       _st.pending = false;
-      _paint();
+      _paint2();
     }
   }
   async function _startEdit() {
@@ -6767,7 +6950,7 @@ ${log || ""}`;
     _syncForm();
     _st.pending = true;
     _st.error = "";
-    _paint();
+    _paint2();
     try {
       const j = await _json(`/api/issues/${_st.issue}/body?project=${encodeURIComponent(_st.project)}`);
       _st.spec = j.body || "";
@@ -6776,7 +6959,7 @@ ${log || ""}`;
       _st.error = e.message || "Could not load spec";
     }
     _st.pending = false;
-    _paint();
+    _paint2();
   }
   async function _saveAndRetry() {
     if (!_st.open || _st.pending)
@@ -6787,13 +6970,13 @@ ${log || ""}`;
       _st.spec = spec.value;
     _st.pending = true;
     _st.error = "";
-    _paint();
+    _paint2();
     try {
-      await _post(`/api/issues/${_st.issue}/body`, "PUT", { body: _st.spec, project: _st.project });
+      await _post2(`/api/issues/${_st.issue}/body`, "PUT", { body: _st.spec, project: _st.project });
     } catch (e) {
       _st.error = e.message || "Could not save spec";
       _st.pending = false;
-      _paint();
+      _paint2();
       return;
     }
     _st.pending = false;
@@ -6824,7 +7007,7 @@ ${log || ""}`;
         return void _saveAndRetry();
       if (t.closest(".fd-spec-cancel")) {
         _st.editing = false;
-        return _paint();
+        return _paint2();
       }
       const lg = t.closest("[data-fd-log]");
       if (lg) {
@@ -6878,7 +7061,7 @@ ${log || ""}`;
   }
 
   // apps/dashboard/static/src/run/run-tickets.js
-  var _esc3 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc4 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var STEPS2 = ["coder", "tester"];
   function fmtDuration(sec) {
     const n = Number(sec);
@@ -6988,13 +7171,13 @@ ${log || ""}`;
     const dur = outs.reduce((a, o) => a + (Number(o.duration_s) > 0 ? Number(o.duration_s) : 0), 0);
     return { status, duration: dur || null, message: run.sprint_failure ? String(run.sprint_failure.message || "") : "" };
   }
-  function wrapUpRowHtml(w) {
+  function wrapUpRowHtml(w, repairs = "") {
     if (!w)
       return "";
     const icon = w.status === "done" ? "\u2713" : w.status === "failed" ? "\u2715" : w.status === "running" ? "\u25CF" : "\u25CB";
     const color = w.status === "done" ? "var(--green)" : w.status === "failed" ? "var(--red)" : w.status === "running" ? "var(--blue)" : "var(--text-sub)";
     const d = fmtDuration(w.duration);
-    return `<div class="run-tk-wrapup" data-ref="run.wrapup-row" data-status="${_esc3(w.status)}" style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid var(--border)"><span style="color:${color};font-weight:700">${icon}</span><div style="flex:1;min-width:0"><span class="run-tk-title">Sprint wrap-up</span> <span style="color:var(--text-sub);font-size:12px">docs \xB7 review \xB7 full suite</span>` + (w.message ? `<div style="font-size:12px;color:var(--red)">${_esc3(w.message)}</div>` : "") + `</div><span class="run-tk-status">${_esc3(w.status)}${d ? ` \xB7 ${_esc3(d)}` : ""}</span></div>`;
+    return `<div class="run-tk-wrapup" data-ref="run.wrapup-row" data-status="${_esc4(w.status)}" style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid var(--border)"><span style="color:${color};font-weight:700">${icon}</span><div style="flex:1;min-width:0"><span class="run-tk-title">Sprint wrap-up</span> <span style="color:var(--text-sub);font-size:12px">docs \xB7 review \xB7 full suite</span>` + (w.message ? `<div style="font-size:12px;color:var(--red)">${_esc4(w.message)}</div>` : "") + repairs + `</div><span class="run-tk-status">${_esc4(w.status)}${d ? ` \xB7 ${_esc4(d)}` : ""}</span></div>`;
   }
   var CHIP = {
     ok: "background:var(--green-bg);color:var(--green)",
@@ -7007,34 +7190,34 @@ ${log || ""}`;
     let extra = "";
     if (step.state === "running") {
       const t = startedAt ? (nowMs - Date.parse(startedAt)) / 1e3 : NaN;
-      extra = ` <span class="run-tk-timer" data-started="${_esc3(startedAt || "")}">${_esc3(fmtDuration(Math.max(0, t)))}</span>`;
+      extra = ` <span class="run-tk-timer" data-started="${_esc4(startedAt || "")}">${_esc4(fmtDuration(Math.max(0, t)))}</span>`;
     } else if (step.state === "ok") {
       const d = fmtDuration(step.duration);
       if (d)
-        extra = ` ${_esc3(d)}`;
+        extra = ` ${_esc4(d)}`;
     }
     return `<span class="st run-tk-step" data-step="${step.name}" data-state="${step.state}" style="${CHIP[step.state]}">${step.name} ${MARK[step.state]}${extra}</span>`;
   }
   function rowHtml2(r, opts = {}) {
-    const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
+    const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false, repairs = "" } = opts;
     const icon = r.failed ? "\u2715" : r.status === "done" ? "\u2713" : r.status === "skipped" ? "\u2013" : r.current ? "\u25CF" : "\u25CB";
     const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
-    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc3(r.issue)}" data-status="${_esc3(r.status)}"`;
+    const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") + ` data-issue="${_esc4(r.issue)}" data-status="${_esc4(r.status)}"`;
     const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
     const chips = r.retryQueued ? "" : r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
-    const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc3(r.size)}</span>` : "";
-    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc3(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
+    const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc4(r.size)}</span>` : "";
+    const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc4(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
     let body;
     if (compact) {
-      body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc3(r.retryQueued || r.status)}</span>${chips}${timingBarHtml(r)}`;
+      body = `<div style="flex:1;min-width:0">${title}${repairs}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc4(r.retryQueued || r.status)}</span>${chips}${timingBarHtml(r)}`;
     } else if (r.failed) {
-      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" title="${_esc3(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc3(r.summary)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc3(retry.error)}</div>` : "") + `</div>${chips}${timingBarHtml(r)}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc3(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
+      body = `<div style="flex:1;min-width:0">${title}<div class="run-tk-reason" title="${_esc4(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc4(r.summary)}</div>` + (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc4(retry.error)}</div>` : "") + `${repairs}</div>${chips}${timingBarHtml(r)}<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a><button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc4(r.issue)}"${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying\u2026" : "Retry"}</button>`;
     } else {
-      const rq = r.retryQueued ? `<span class="run-tk-status run-tk-retry-queued" data-ref="run.ticket-status">${_esc3(r.retryQueued)}</span>` : "";
-      body = `<div style="flex:1;min-width:0">${title}</div>${rq}${chips}${timingBarHtml(r)}`;
+      const rq = r.retryQueued ? `<span class="run-tk-status run-tk-retry-queued" data-ref="run.ticket-status">${_esc4(r.retryQueued)}</span>` : "";
+      body = `<div style="flex:1;min-width:0">${title}${repairs}</div>${rq}${chips}${timingBarHtml(r)}`;
     }
     const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
-    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc3(r.issue)}</span>${body}</div>`;
+    return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}"><span style="color:${iconColor};font-weight:700">${icon}</span><span class="mono" style="color:var(--text-sub)">#${_esc4(r.issue)}</span>${body}</div>`;
   }
   var FILTERS = ["all", "failed", "queued"];
   var COLLAPSE_MIN = 2;
@@ -7057,7 +7240,11 @@ ${log || ""}`;
     const filter = FILTERS.includes(opts.filter) ? opts.filter : "all";
     const expanded = opts.expanded || {};
     const g = groupRows(rows);
+    const ap = { project: run && run.repo ? String(run.repo).split("/").pop() : "", sprint: run && run.sprint_label };
+    const matches = (a) => !a.project || String(a.project).split("/").pop() === ap.project;
+    const acts = (opts.repairs || []).filter(matches);
     const one = (r) => rowHtml2(r, {
+      repairs: repairsHtml(repairsFor(acts, { project: void 0, sprint: ap.sprint, ticket: r.issue })),
       retry: retryState[r.issue] || {},
       nowMs: opts.nowMs,
       logAttrs: opts.logAttrs ? opts.logAttrs(r) : ""
@@ -7088,29 +7275,30 @@ ${log || ""}`;
       }).join("");
     }
     const pill = (key, label, n) => `<button class="btn sm run-tk-filter${filter === key ? " pri" : ""}" type="button" data-filter="${key}" aria-pressed="${filter === key}">${label}${n === null ? "" : ` <span class="run-tk-count">${n}</span>`}</button>`;
-    const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc3(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
-    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}${filter === "all" ? wrapUpRowHtml(deriveWrapUp(run)) : ""}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
+    const note = child ? `Retry collects failed tickets into <b style="color:var(--text)">${_esc4(child)}</b>. It runs after this sprint finishes, or right away if nothing else is running.` : "Retry collects failed tickets into a child sprint.";
+    return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b><span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}${filter === "all" ? wrapUpRowHtml(deriveWrapUp(run), repairsHtml(repairsFor(acts, { project: void 0, sprint: ap.sprint, ticket: null }))) : ""}<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div></section>`;
   }
-  var _s = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
+  var _s2 = { run: null, retry: {}, timer: null, filter: "all", expanded: {}, pending: false };
   function _mount() {
     return typeof document !== "undefined" ? document.getElementById("run-tickets-mount") : null;
   }
-  function _paint2() {
+  function _paint3() {
     const m = _mount();
-    const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
+    const ph = m && runPlaceholderHtml(_s2.pending ? "loading" : runLoadState(), "tickets");
     if (m && ph !== null) {
       m.innerHTML = ph;
       _syncTimer();
       return;
     }
     if (m)
-      m.innerHTML = runTicketsHtml(_s.run, {
-        retry: _s.retry,
-        filter: _s.filter,
-        expanded: _s.expanded,
+      m.innerHTML = runTicketsHtml(_s2.run, {
+        retry: _s2.retry,
+        filter: _s2.filter,
+        expanded: _s2.expanded,
+        repairs: getActions(),
         logAttrs: (r) => {
-          const run = _s.run || {};
-          return `data-fd-log="${_esc3(r.issue)}" data-fd-sprint="${_esc3(run.sprint_label || "")}" data-fd-status="${_esc3(r.status)}" data-fd-project="${_esc3(run.repo || "")}" data-fd-title="${_esc3(r.title || "")}" data-fd-reason="${_esc3(r.reason || "")}"`;
+          const run = _s2.run || {};
+          return `data-fd-log="${_esc4(r.issue)}" data-fd-sprint="${_esc4(run.sprint_label || "")}" data-fd-status="${_esc4(r.status)}" data-fd-project="${_esc4(run.repo || "")}" data-fd-title="${_esc4(r.title || "")}" data-fd-reason="${_esc4(r.reason || "")}"`;
         }
       });
     _syncTimer();
@@ -7128,40 +7316,40 @@ ${log || ""}`;
   function _syncTimer() {
     const m = _mount();
     const live = !!(m && m.querySelector(".run-tk-timer"));
-    if (live && !_s.timer)
-      _s.timer = setInterval(_tick, 1e3);
-    else if (!live && _s.timer) {
-      clearInterval(_s.timer);
-      _s.timer = null;
+    if (live && !_s2.timer)
+      _s2.timer = setInterval(_tick, 1e3);
+    else if (!live && _s2.timer) {
+      clearInterval(_s2.timer);
+      _s2.timer = null;
     }
   }
   async function runTicketsUpdate(live, f = globalThis.fetch) {
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (runLoadState() !== "ready") {
-      _paint2();
+      _paint3();
       return;
     }
     if (!runId) {
-      _s.run = null;
-      _paint2();
+      _s2.run = null;
+      _paint3();
       return;
     }
-    _s.pending = !_s.run;
-    if (_s.pending)
-      _paint2();
+    _s2.pending = !_s2.run;
+    if (_s2.pending)
+      _paint3();
     try {
       const cs = globalThis.commanderStatus;
       if (cs && cs.dispatchRunCached)
-        _s.run = await cs.dispatchRunCached(runId) || _s.run;
+        _s2.run = await cs.dispatchRunCached(runId) || _s2.run;
       else {
         const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
         if (r.ok)
-          _s.run = await r.json();
+          _s2.run = await r.json();
       }
     } catch (_) {
     }
-    _s.pending = false;
-    _paint2();
+    _s2.pending = false;
+    _paint3();
   }
   var _planRuns = /* @__PURE__ */ new Map();
   function planRunTicketsHtml(run) {
@@ -7230,11 +7418,11 @@ ${log || ""}`;
     }));
   }
   async function retryTicket(issue, f = globalThis.fetch) {
-    const run = _s.run;
-    if (!run || _s.retry[issue] && _s.retry[issue].pending)
+    const run = _s2.run;
+    if (!run || _s2.retry[issue] && _s2.retry[issue].pending)
       return;
-    _s.retry[issue] = { pending: true };
-    _paint2();
+    _s2.retry[issue] = { pending: true };
+    _paint3();
     try {
       const r = await f(`/api/sprints/${encodeURIComponent(run.sprint_label)}/retry-child`, {
         method: "POST",
@@ -7251,27 +7439,28 @@ ${log || ""}`;
         }
         throw new Error(msg);
       }
-      delete _s.retry[issue];
+      delete _s2.retry[issue];
     } catch (e) {
-      _s.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
+      _s2.retry[issue] = { pending: false, error: `Could not retry: ${e.message}` };
     }
-    _paint2();
+    _paint3();
   }
   function setFilter(key) {
-    _s.filter = FILTERS.includes(key) ? key : "all";
-    _paint2();
+    _s2.filter = FILTERS.includes(key) ? key : "all";
+    _paint3();
   }
   function toggleGroup(key) {
-    _s.expanded[key] = !_s.expanded[key];
-    _paint2();
+    _s2.expanded[key] = !_s2.expanded[key];
+    _paint3();
   }
   function runTicketsInit(doc = globalThis.document) {
     if (!doc || doc.__runTicketsInit)
       return;
     doc.__runTicketsInit = true;
+    onRepairsChange(() => _paint3());
     const cs = globalThis.commanderStatus;
     if (cs && cs.onError)
-      cs.onError(() => _paint2());
+      cs.onError(() => _paint3());
     doc.addEventListener("click", (e) => {
       const fl = e.target.closest && e.target.closest('[data-ref="run.tickets"] .run-tk-filter');
       if (fl)
@@ -7283,7 +7472,7 @@ ${log || ""}`;
       if (b && !b.disabled)
         retryTicket(b.dataset.issue);
     });
-    _paint2();
+    _paint3();
   }
 
   // apps/dashboard/static/src/shared/sprint-progress.js
@@ -7300,7 +7489,7 @@ ${log || ""}`;
   }
 
   // apps/dashboard/static/src/sprint-board/plan-rows.js
-  var _esc4 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   function planPrimaryActionFor(state) {
     if (state === "running")
       return "view-run";
@@ -7325,11 +7514,11 @@ ${log || ""}`;
     return snapshotProgress(live, { done: legacy, total: live.total_count || fallbackTotal || 0 });
   }
   function planMenuHtml(label, display, canDelete) {
-    const l = _esc4(label);
+    const l = _esc5(label);
     const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
     const item = (act, text, extra = "", cls = "") => `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
     return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
-      aria-label="${_esc4(display)} actions" data-menu-trigger="${l}">\u22EF</button>
+      aria-label="${_esc5(display)} actions" data-menu-trigger="${l}">\u22EF</button>
     <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
       ${item("preflight", "Preflight")}
       ${item("reconcile", "Reconcile")}
@@ -7340,7 +7529,7 @@ ${log || ""}`;
   }
   function planSprintRowHtml(label, opts) {
     const { state, display, ticketCount, live, canDelete } = opts;
-    const l = _esc4(label);
+    const l = _esc5(label);
     const action = planPrimaryActionFor(state);
     const pct = (n, t) => t > 0 ? Math.round(n / t * 100) : 0;
     let chip, primary, progress = "";
@@ -7357,15 +7546,15 @@ ${log || ""}`;
     }
     const runId = state === "running" && live && live.dispatch && live.dispatch.run_id || "";
     const open = !!opts.expanded;
-    const tickets = state === "running" ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc4(runId)}"${open ? "" : " hidden"}></div>` : "";
+    const tickets = state === "running" ? `<div class="plan-row-tickets" id="plan-tickets-${l}" data-ref="plan.running-tickets" data-label="${l}" data-run-id="${_esc5(runId)}"${open ? "" : " hidden"}></div>` : "";
     return `<div class="plan-row-wrap">${_rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open)}${tickets}</div>`;
   }
   function _rowInner(label, display, ticketCount, state, chip, progress, primary, canDelete, open) {
-    const l = _esc4(label);
-    const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc4(display)} tickets">\u25BE</button>` : "";
+    const l = _esc5(label);
+    const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc5(display)} tickets">\u25BE</button>` : "";
     return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${toggle}${chip}<b class="plan-row-name">${_esc4(display)}</b>
+    ${toggle}${chip}<b class="plan-row-name">${_esc5(display)}</b>
     <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
     ${planMenuHtml(label, display, canDelete)}
@@ -7589,7 +7778,7 @@ ${log || ""}`;
 
   // apps/dashboard/static/src/sprint-board/plan-not-ready.js
   var PLAN_COLLAPSED_ROWS = 5;
-  var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var DEFAULT_MINUTES = { S: 5, M: 15, L: 30, XL: 60 };
   function _fmtMin2(m) {
     if (m >= 60) {
@@ -7666,17 +7855,17 @@ ${log || ""}`;
   }
   function _checklistHtml(items) {
     return `<div class="plan-checklist" data-ref="plan.readiness-checklist">` + items.map(
-      (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc5(i.text)}</span>` + (!i.ok && i.action ? `<button type="button" class="plan-row-btn plan-check-action" data-check-action="${_esc5(i.action.type)}" data-check="${_esc5(i.key)}">${_esc5(i.action.label)}</button>` : "") + `</div>`
+      (i) => `<div class="plan-check plan-check--${i.ok ? "pass" : "fail"}" data-check="${i.key}" data-status="${i.ok ? "pass" : "fail"}"><span class="plan-check-icon" aria-hidden="true">${i.ok ? "\u2713" : "\u2715"}</span><span class="plan-check-text"><span class="plan-visually-hidden">${i.ok ? "Pass: " : "Fail: "}</span>${_esc6(i.text)}</span>` + (!i.ok && i.action ? `<button type="button" class="plan-row-btn plan-check-action" data-check-action="${_esc6(i.action.type)}" data-check="${_esc6(i.key)}">${_esc6(i.action.label)}</button>` : "") + `</div>`
     ).join("") + `</div>`;
   }
   function _ticketRowHtml(t, sizeMinutes) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
-    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc5(t.size)}">${_esc5(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
-    return `<div class="plan-ticket-row" data-issue="${_esc5(t.number)}"><span class="mono plan-ticket-num">#${_esc5(t.number)}</span><span class="plan-ticket-title">${_esc5(t.title)}</span>${ac}${size}</div>`;
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    return `<div class="plan-ticket-row" data-issue="${_esc6(t.number)}"><span class="mono plan-ticket-num">#${_esc6(t.number)}</span><span class="plan-ticket-title">${_esc6(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
     const { display, pf, busy, error, budgetMinutes, sizeMinutes, expanded } = opts;
-    const l = _esc5(label);
+    const l = _esc6(label);
     const items = planReadinessItems(pf, { budgetMinutes, sizeMinutes });
     const ready = !planIsNotReady(pf, { budgetMinutes, sizeMinutes });
     const rows = planTicketRows(pf);
@@ -7686,10 +7875,10 @@ ${log || ""}`;
     const chip = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
     const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
     const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
-    const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc5(error)}</div>` : "";
+    const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc6(error)}</div>` : "";
     return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
-    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc5(display)}</b>
-      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc5(planEstimateText(pf.sprint_readiness))}` : ""}</span>
+    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc6(display)}</b>
+      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc6(planEstimateText(pf.sprint_readiness))}` : ""}</span>
       <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true)}</div>
     ${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
@@ -7824,7 +8013,7 @@ ${log || ""}`;
   }
 
   // apps/dashboard/static/src/sprint-board/plan-backlog.js
-  var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc7 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
   var PLAN_BACKLOG_CHIPS = [...PLAN_BACKLOG_FILTERS, "S", "M", "L", "XL", "unestimated"];
   var FILTER_TEXT = {
@@ -7880,7 +8069,7 @@ ${log || ""}`;
     const size = planTicketSize(t);
     const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
     const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
-    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc6(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc6(t.number)}</span> <span class="plan-bl-title">${_esc6(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
+    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc7(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc7(t.number)}</span> <span class="plan-bl-title">${_esc7(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
   }
   function planBacklogListHtml(tickets, search, filter, milestone = "") {
     const shown = planFilterTickets(tickets, search, filter, milestone);
@@ -7893,9 +8082,9 @@ ${log || ""}`;
   function planBacklogPanelHtml(state) {
     const chips = PLAN_BACKLOG_CHIPS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
     const mss = [...new Set(state.tickets.map(_milestone).filter(Boolean))];
-    const msSel = mss.length ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` + mss.map((m) => `<option value="${_esc6(m)}"${state.milestone === m ? " selected" : ""}>${_esc6(m)}</option>`).join("") + `</select>` : "";
+    const msSel = mss.length ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` + mss.map((m) => `<option value="${_esc7(m)}"${state.milestone === m ? " selected" : ""}>${_esc7(m)}</option>`).join("") + `</select>` : "";
     const item = (act, text) => `<button type="button" role="menuitem" class="plan-row-menu-item" data-bl-action="${act}">${text}</button>`;
-    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a><span class="plan-row-spacer"></span><button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" aria-label="Backlog actions" data-bl-menu-trigger>\u22EF</button><div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc6(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div><div class="plan-bl-foot"><a href="https://github.com/${_esc6(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">View all ${state.tickets.length} in Issues</a></div><div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div></aside>`;
+    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a><span class="plan-row-spacer"></span><button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" aria-label="Backlog actions" data-bl-menu-trigger>\u22EF</button><div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc7(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div><div class="plan-bl-foot"><a href="https://github.com/${_esc7(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">View all ${state.tickets.length} in Issues</a></div><div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div></aside>`;
   }
   function planDropTarget(unit, y) {
     if (!unit)
@@ -7935,13 +8124,13 @@ ${log || ""}`;
   async function planDropNewSprint({ issue, labels, fetch: f = globalThis.fetch }) {
     const label = planNextSprintLabel(labels);
     try {
-      await _post2(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+      await _post3(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
     } catch (e) {
       return { ok: false, error: `Could not create ${label}: ${e.message}` };
     }
     return { ok: true, label };
   }
-  async function _post2(f, url, body) {
+  async function _post3(f, url, body) {
     const res = await f(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -7958,7 +8147,7 @@ ${log || ""}`;
   }
   async function planDropTicket({ issue, label, index, existing, repo, fetch: f = globalThis.fetch }) {
     try {
-      await _post2(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
+      await _post3(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
     } catch (e) {
       return { ok: false, error: `Could not add #${issue} to ${label}: ${e.message}` };
     }
@@ -7966,14 +8155,14 @@ ${log || ""}`;
     if (index < base.length) {
       const order = [...base.slice(0, index), issue, ...base.slice(index)];
       try {
-        await _post2(
+        await _post3(
           f,
           `/api/sprints/${encodeURIComponent(label)}/tickets/reorder`,
           { issue_numbers: order, project: repo }
         );
       } catch (e) {
         try {
-          await _post2(f, "/api/sprint-planning/assign", { issue, sprint: null });
+          await _post3(f, "/api/sprint-planning/assign", { issue, sprint: null });
         } catch (_) {
         }
         return { ok: false, error: `Could not reorder #${issue} in ${label}: ${e.message}` };
@@ -11013,7 +11202,7 @@ ${log || ""}`;
   }
 
   // apps/dashboard/static/src/run/run-header.js
-  var _esc7 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc8 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
   var STATUS_TEXT = {
     queued: "Queued",
@@ -11045,7 +11234,12 @@ ${log || ""}`;
     if (v === void 0 || v === null || String(v).trim() === "")
       return "Started by unknown";
     const t = String(v).trim();
+    if (t.toLowerCase() === "autopilot")
+      return "Started by Autopilot";
     return `Started by ${t.indexOf("claude-code") === 0 ? "Claude Code" : t}`;
+  }
+  function isAutopilotRun(run) {
+    return String(run && run.started_by || "").trim().toLowerCase() === "autopilot";
   }
   function retriesCount(run) {
     const n = Number(run && run.overnight_retries);
@@ -11135,10 +11329,10 @@ ${log || ""}`;
     if (!run)
       return "";
     if (run.summary_issue_error) {
-      return `<div class="run-hdr-error" data-ref="run.header.summary-error" role="alert">Sprint summary issue: ${_esc7(run.summary_issue_error)}</div>`;
+      return `<div class="run-hdr-error" data-ref="run.header.summary-error" role="alert">Sprint summary issue: ${_esc8(run.summary_issue_error)}</div>`;
     }
     if (run.summary_issue_url) {
-      return `<div class="run-hdr-note" data-ref="run.header.summary-link"><a href="${_esc7(run.summary_issue_url)}" target="_blank" rel="noopener">Sprint summary #${_esc7(run.summary_issue_number)}</a></div>`;
+      return `<div class="run-hdr-note" data-ref="run.header.summary-link"><a href="${_esc8(run.summary_issue_url)}" target="_blank" rel="noopener">Sprint summary #${_esc8(run.summary_issue_number)}</a></div>`;
     }
     return "";
   }
@@ -11147,7 +11341,7 @@ ${log || ""}`;
     if (!sf || !sf.message)
       return "";
     const link = run.run_id && sf.log_path ? ` <a class="run-hdr-sf-log" data-ref="run.header.sprint-failure-log" target="_blank" rel="noopener" href="/api/sprints/dispatch/${encodeURIComponent(run.run_id)}/sprint-log">Log</a>` : "";
-    return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc7(sf.message)}${link}</div>`;
+    return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc8(sf.message)}${link}</div>`;
   }
   function runHeaderHtml(run, opts = {}) {
     const { busy = {}, error = "", stopping = false, queue = null } = opts;
@@ -11160,26 +11354,26 @@ ${log || ""}`;
       if (!items.length)
         return "";
       const w = items.length / all.length * 100;
-      return `<span class="run-hdr-group" data-state="${state}" data-width="${w.toFixed(2)}" style="display:flex;width:${w.toFixed(4)}%">` + items.map((s) => `<span class="run-hdr-seg" data-state="${_esc7(s.state)}" data-issue="${_esc7(s.issue)}" style="flex:1;background:${SEG_COLOR[state]}"></span>`).join("") + `</span>`;
+      return `<span class="run-hdr-group" data-state="${state}" data-width="${w.toFixed(2)}" style="display:flex;width:${w.toFixed(4)}%">` + items.map((s) => `<span class="run-hdr-seg" data-state="${_esc8(s.state)}" data-issue="${_esc8(s.issue)}" style="flex:1;background:${SEG_COLOR[state]}"></span>`).join("") + `</span>`;
     }).join("");
     const now = opts.now ?? Date.now();
     const el = run ? elapsedSeconds(run, now) : null;
     const rem = run && ACTIVE.has(run.status) ? remainingSeconds(run) : null;
     const started = run ? clockTime(run.started_at) : "";
     const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
-    const label = run ? _esc7(run.sprint_label || "") : "";
+    const label = run ? _esc8(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc7(run ? run.status : "none")}">${_esc7(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc7(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc7(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc7(startedByLabel(run))}${started ? ` at ${_esc7(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc7(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc7(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc7(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc7(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc7(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc7(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc7(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc7(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc8(run ? run.status : "none")}">${_esc8(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc8(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc8(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc8(startedByLabel(run))}${started ? isAutopilotRun(run) ? ` ${_esc8(started)}` : ` at ${_esc8(started)}` : ""}</span>` + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc8(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc8(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc8(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc8(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc8(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc8(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc8(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc8(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
   }
-  var _s2 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
+  var _s3 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {
     return typeof document !== "undefined" ? document.getElementById("run-header-mount") : null;
   }
-  function _paint3() {
+  function _paint4() {
     const m = _mount3();
     if (!m)
       return;
-    m.innerHTML = runPlaceholderHtml(_s2.pending ? "loading" : runLoadState(), "header") ?? runHeaderHtml(_s2.run, _s2);
+    m.innerHTML = runPlaceholderHtml(_s3.pending ? "loading" : runLoadState(), "header") ?? runHeaderHtml(_s3.run, _s3);
   }
   async function _fetchRun(runId, f = globalThis.fetch) {
     const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
@@ -11190,39 +11384,39 @@ ${log || ""}`;
   async function runHeaderUpdate(live, f = globalThis.fetch) {
     const cs = globalThis.commanderStatus;
     const st = cs && cs.getLatest ? cs.getLatest() : null;
-    _s2.queue = st && st.overnight_queue || null;
+    _s3.queue = st && st.overnight_queue || null;
     const runId = live && live.dispatch && live.dispatch.run_id;
     if (runLoadState() !== "ready") {
-      _paint3();
+      _paint4();
       return;
     }
     if (!runId) {
-      _s2.run = null;
-      _s2.runId = null;
-      _s2.stopping = false;
-      _paint3();
+      _s3.run = null;
+      _s3.runId = null;
+      _s3.stopping = false;
+      _paint4();
       return;
     }
-    _s2.runId = runId;
-    _s2.pending = !_s2.run;
-    if (_s2.pending)
-      _paint3();
+    _s3.runId = runId;
+    _s3.pending = !_s3.run;
+    if (_s3.pending)
+      _paint4();
     try {
-      _s2.run = cs && cs.dispatchRunCached ? await cs.dispatchRunCached(runId) || _s2.run : await _fetchRun(runId, f);
-      if (_s2.run && !ACTIVE.has(_s2.run.status))
-        _s2.stopping = false;
+      _s3.run = cs && cs.dispatchRunCached ? await cs.dispatchRunCached(runId) || _s3.run : await _fetchRun(runId, f);
+      if (_s3.run && !ACTIVE.has(_s3.run.status))
+        _s3.stopping = false;
     } catch (_) {
     }
-    _s2.pending = false;
-    _paint3();
+    _s3.pending = false;
+    _paint4();
   }
   async function runHeaderAction(action, f = globalThis.fetch) {
-    if (!_s2.runId || _s2.busy[action])
+    if (!_s3.runId || _s3.busy[action])
       return;
-    const url = `/api/sprints/dispatch/${encodeURIComponent(_s2.runId)}/${action === "stop" ? "stop" : action}`;
-    _s2.busy[action] = true;
-    _s2.error = "";
-    _paint3();
+    const url = `/api/sprints/dispatch/${encodeURIComponent(_s3.runId)}/${action === "stop" ? "stop" : action}`;
+    _s3.busy[action] = true;
+    _s3.error = "";
+    _paint4();
     try {
       const r = await f(url, { method: "POST" });
       if (!r.ok) {
@@ -11236,13 +11430,13 @@ ${log || ""}`;
         throw new Error(msg);
       }
       if (action === "stop")
-        _s2.stopping = true;
-      _s2.run = await _fetchRun(_s2.runId, f).catch(() => _s2.run);
+        _s3.stopping = true;
+      _s3.run = await _fetchRun(_s3.runId, f).catch(() => _s3.run);
     } catch (e) {
-      _s2.error = `Could not ${action}: ${e.message}`;
+      _s3.error = `Could not ${action}: ${e.message}`;
     } finally {
-      _s2.busy[action] = false;
-      _paint3();
+      _s3.busy[action] = false;
+      _paint4();
     }
   }
   function runHeaderInit(doc = globalThis.document) {
@@ -11251,7 +11445,7 @@ ${log || ""}`;
     doc.__runHeaderInit = true;
     const cs = globalThis.commanderStatus;
     if (cs && cs.onError)
-      cs.onError(() => _paint3());
+      cs.onError(() => _paint4());
     doc.addEventListener("click", (e) => {
       if (e.target.closest && e.target.closest(".run-retry-load") && cs && cs.refresh)
         cs.refresh();
@@ -11261,11 +11455,11 @@ ${log || ""}`;
       if (b && !b.disabled)
         runHeaderAction(b.dataset.action);
     });
-    _paint3();
+    _paint4();
   }
 
   // apps/dashboard/static/src/run/run-log-events.js
-  var _esc8 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc9 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var ACTIVE2 = /* @__PURE__ */ new Set(["queued", "running"]);
   var POLL_MS = 3e3;
   var BOTTOM_SLACK_PX = 8;
@@ -11327,24 +11521,24 @@ ${log || ""}`;
     const type = EVENT_LABEL[e.type] ? e.type : "failure";
     const tk = eventTicket(e);
     const raw = eventRaw(e);
-    const key = _esc8(eventKey(e));
+    const key = _esc9(eventKey(e));
     const btn = raw ? `<button type="button" class="btn sm run-ev-toggle" aria-expanded="${isOpen}" data-ev-key="${key}" style="margin-left:auto;flex:none">details</button>` : "";
-    const panel = raw && isOpen ? `<pre class="run-ev-raw mono" style="margin:0;padding:6px 16px 8px 16px;white-space:pre-wrap;font-size:12px;color:var(--text-sub)">${_esc8(raw)}</pre>` : "";
+    const panel = raw && isOpen ? `<pre class="run-ev-raw mono" style="margin:0;padding:6px 16px 8px 16px;white-space:pre-wrap;font-size:12px;color:var(--text-sub)">${_esc9(raw)}</pre>` : "";
     const sep = `<span style="color:var(--text-sub)">\xB7</span>`;
     const time = fmtEventTime(e.at);
-    const timeHtml = time ? `<span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc8(time)}</span>${sep}` : "";
-    const open = `<div class="run-ev-item" data-event-type="${_esc8(type)}"><div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden">`;
+    const timeHtml = time ? `<span class="mono run-ev-time" style="color:var(--text-sub);flex:none">${_esc9(time)}</span>${sep}` : "";
+    const open = `<div class="run-ev-item" data-event-type="${_esc9(type)}"><div class="row run-ev-row" style="display:flex;align-items:center;gap:8px;padding:6px 16px;white-space:nowrap;overflow:hidden">`;
     if (type === "dispatched") {
-      return open + timeHtml + `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)">${_esc8(EVENT_LABEL[type])} ${_esc8(eventReason(e))}</span>${btn}</div>${panel}</div>`;
+      return open + timeHtml + `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)">${_esc9(EVENT_LABEL[type])} ${_esc9(eventReason(e))}</span>${btn}</div>${panel}</div>`;
     }
-    return open + timeHtml + `<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc8(EVENT_LABEL[type])}</span>${sep}` + (tk != null ? `<span class="mono run-ev-ticket" style="flex:none">#${_esc8(tk)}</span>${sep}` : "") + `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc8(eventReason(e))}</span>${btn}</div>${panel}</div>`;
+    return open + timeHtml + `<span class="st run-ev-type" style="flex:none;${EVENT_STYLE[type]}">${_esc9(EVENT_LABEL[type])}</span>${sep}` + (tk != null ? `<span class="mono run-ev-ticket" style="flex:none">#${_esc9(tk)}</span>${sep}` : "") + `<span class="run-ev-detail" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_esc9(eventReason(e))}</span>${btn}</div>${panel}</div>`;
   }
   function eventsHtml(events) {
     const list = events && events.length ? events.map((e) => eventRowHtml(e)).join("") : `<div class="row run-ev-empty" style="padding:12px 16px;color:var(--text-sub)">No events yet</div>`;
     return `<section class="card" data-ref="run.events" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px"><b>Events</b></div>${list}</section>`;
   }
   function logTailShellHtml(target) {
-    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc8(target.issue)} \xB7 ${_esc8(target.agent)}</span><span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span><a class="btn sm run-log-full" href="${_esc8(fullLogUrl(target))}" data-lv-open="${_esc8(target.issue)}" data-lv-run="${_esc8(target.runId)}" data-lv-step="${_esc8(target.agent)}">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
+    return `<section class="card" data-ref="run.log-tail" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Now</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc9(target.issue)} \xB7 ${_esc9(target.agent)}</span><span class="run-log-toggle" style="margin-left:auto">${feedToggleHtml(isRaw())}</span><a class="btn sm run-log-full" href="${_esc9(fullLogUrl(target))}" data-lv-open="${_esc9(target.issue)}" data-lv-run="${_esc9(target.runId)}" data-lv-step="${_esc9(target.agent)}">Full log</a></div><pre class="run-log-body mono" style="margin:0;height:260px;overflow:auto;padding:12px 16px;background:var(--surface-2);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;border-radius:0 0 10px 10px"></pre></section>`;
   }
   var _lastLog = null;
   function applyLogText(body, text) {
@@ -11367,30 +11561,30 @@ ${log || ""}`;
     let lastHtml = "";
     if (last) {
       const when = fmtLastRun(last.finished_at, now);
-      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc8(last.status)}">${_esc8(last.status)}</span> <span class="mono">${_esc8(last.sprint_label || "")}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc8(last.reason)}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc8(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc8(last.sprint_label || "")}">View in History</a></div>`;
+      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc9(last.status)}">${_esc9(last.status)}</span> <span class="mono">${_esc9(last.sprint_label || "")}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc9(last.reason)}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc9(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc9(last.sprint_label || "")}">View in History</a></div>`;
     }
-    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc8(next.label)}</span> <span style="color:var(--text-sub)">${_esc8(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc8(next.label)}">Run</button></div>` : "";
+    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc9(next.label)}</span> <span style="color:var(--text-sub)">${_esc9(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc9(next.label)}">Run</button></div>` : "";
     return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
   }
-  var _s3 = { run: null, runId: null, target: null, key: "", timer: null, events: null, evSig: "" };
+  var _s4 = { run: null, runId: null, target: null, key: "", timer: null, events: null, evSig: "" };
   var _el = (id) => typeof document !== "undefined" ? document.getElementById(id) : null;
   function _stopPolling() {
-    if (_s3.timer) {
-      clearInterval(_s3.timer);
-      _s3.timer = null;
+    if (_s4.timer) {
+      clearInterval(_s4.timer);
+      _s4.timer = null;
     }
   }
   async function pollTail(f = globalThis.fetch) {
-    const t = _s3.target;
+    const t = _s4.target;
     const mount2 = _el("run-log-mount");
     const body = mount2 && mount2.querySelector(".run-log-body");
     if (!t || !body)
       return;
-    const key = _s3.key;
+    const key = _s4.key;
     let msg = "";
     try {
       const r = await f(tailUrl(t));
-      if (key !== _s3.key)
+      if (key !== _s4.key)
         return;
       if (!r.ok)
         msg = `Log unavailable (HTTP ${r.status})`;
@@ -11404,7 +11598,7 @@ ${log || ""}`;
         }
       }
     } catch (_) {
-      if (key !== _s3.key)
+      if (key !== _s4.key)
         return;
       msg = "Log unavailable";
     }
@@ -11414,16 +11608,16 @@ ${log || ""}`;
     try {
       const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}/events`);
       if (r.ok)
-        _s3.events = (await r.json()).events || [];
+        _s4.events = (await r.json()).events || [];
     } catch (_) {
     }
     const m = _el("run-events-mount");
     if (!m)
       return;
-    const sig = JSON.stringify(_s3.events);
-    if (sig !== _s3.evSig || !m.firstChild) {
-      _s3.evSig = sig;
-      m.innerHTML = eventsHtml(_s3.events);
+    const sig = JSON.stringify(_s4.events);
+    if (sig !== _s4.evSig || !m.firstChild) {
+      _s4.evSig = sig;
+      m.innerHTML = eventsHtml(_s4.events);
     }
   }
   async function runLogEventsUpdate(live, f = globalThis.fetch) {
@@ -11431,12 +11625,12 @@ ${log || ""}`;
     const logM = _el("run-log-mount");
     const evM = _el("run-events-mount");
     if (!runId) {
-      _s3.run = null;
-      _s3.runId = null;
-      _s3.target = null;
-      _s3.key = "";
-      _s3.events = null;
-      _s3.evSig = "";
+      _s4.run = null;
+      _s4.runId = null;
+      _s4.target = null;
+      _s4.key = "";
+      _s4.events = null;
+      _s4.evSig = "";
       _stopPolling();
       if (logM)
         logM.innerHTML = "";
@@ -11444,49 +11638,49 @@ ${log || ""}`;
         evM.innerHTML = "";
       return;
     }
-    if (_s3.runId !== runId) {
-      _s3.runId = runId;
-      _s3.events = null;
-      _s3.evSig = "";
+    if (_s4.runId !== runId) {
+      _s4.runId = runId;
+      _s4.events = null;
+      _s4.evSig = "";
     }
     try {
       const cs = globalThis.commanderStatus;
       if (cs && cs.dispatchRunCached)
-        _s3.run = await cs.dispatchRunCached(runId) || _s3.run;
+        _s4.run = await cs.dispatchRunCached(runId) || _s4.run;
       else {
         const r = await f(`/api/sprints/dispatch/${encodeURIComponent(runId)}`);
         if (r.ok)
-          _s3.run = await r.json();
+          _s4.run = await r.json();
       }
     } catch (_) {
     }
     await _refreshEvents(runId, f);
-    const target = logTarget(_s3.run);
+    const target = logTarget(_s4.run);
     if (target && !target.runId)
       target.runId = runId;
     const key = target ? `${target.runId}/${target.sprint}/${target.issue}/${target.agent}` : "";
     if (!target) {
-      _s3.target = null;
-      _s3.key = "";
+      _s4.target = null;
+      _s4.key = "";
       _stopPolling();
       if (logM)
         logM.innerHTML = "";
       return;
     }
-    if (key !== _s3.key || !(logM && logM.firstChild)) {
-      _s3.target = target;
-      _s3.key = key;
-      target.project = _s3.run && _s3.run.repo || "";
+    if (key !== _s4.key || !(logM && logM.firstChild)) {
+      _s4.target = target;
+      _s4.key = key;
+      target.project = _s4.run && _s4.run.repo || "";
       if (logM)
         logM.innerHTML = logTailShellHtml(target);
       pollTail(f);
     }
-    if (!_s3.timer)
-      _s3.timer = setInterval(() => pollTail(), POLL_MS);
+    if (!_s4.timer)
+      _s4.timer = setInterval(() => pollTail(), POLL_MS);
   }
   function runLogEventsStop() {
-    _s3.key = "";
-    _s3.target = null;
+    _s4.key = "";
+    _s4.target = null;
     _stopPolling();
   }
   var _idleSig = "";
@@ -11535,8 +11729,8 @@ ${log || ""}`;
           _open.add(k);
         const m = _el("run-events-mount");
         if (m) {
-          m.innerHTML = eventsHtml(_s3.events);
-          _s3.evSig = JSON.stringify(_s3.events);
+          m.innerHTML = eventsHtml(_s4.events);
+          _s4.evSig = JSON.stringify(_s4.events);
           const again = [...m.querySelectorAll(".run-ev-toggle")].find((b2) => b2.dataset.evKey === k);
           if (again)
             again.focus();
@@ -11562,7 +11756,7 @@ ${log || ""}`;
   }
 
   // apps/dashboard/static/src/run/log-viewer.js
-  var _esc9 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var _esc10 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var POLL_MS2 = 3e3;
   var lvState = { open: false, issue: null, step: "", runId: "", text: "", follow: true, key: 0 };
   var _timer2 = null;
@@ -11576,7 +11770,7 @@ ${log || ""}`;
     return isAtBottom(el);
   }
   function viewerHtml(st, raw = isRaw()) {
-    return `<div class="lv-overlay" data-ref="run.log-viewer" role="dialog" aria-label="Full log" style="position:fixed;inset:0;z-index:var(--z-sticky-top,100);display:flex;flex-direction:column;background:var(--surface,#fff)"><div class="lv-bar" style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border,#e4e4e7)"><b>Full log</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc9(st.issue)} \xB7 ${_esc9(st.step)}</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center"><span class="lv-toggle">${feedToggleHtml(raw)}</span><button type="button" class="btn sm lv-follow" aria-pressed="${st.follow}">Follow tail${st.follow ? ": on" : ": off"}</button><button type="button" class="btn sm lv-copy">Copy</button><button type="button" class="btn sm lv-close" aria-label="Close">Close</button></span></div><pre class="lv-body mono" style="flex:1;margin:0;overflow:auto;padding:12px 16px;white-space:pre-wrap;font-size:12px;background:var(--surface-2,#18181b);color:var(--text)"></pre></div>`;
+    return `<div class="lv-overlay" data-ref="run.log-viewer" role="dialog" aria-label="Full log" style="position:fixed;inset:0;z-index:var(--z-sticky-top,100);display:flex;flex-direction:column;background:var(--surface,#fff)"><div class="lv-bar" style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border,#e4e4e7)"><b>Full log</b><span class="mono" style="color:var(--text-sub);font-size:12px">#${_esc10(st.issue)} \xB7 ${_esc10(st.step)}</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center"><span class="lv-toggle">${feedToggleHtml(raw)}</span><button type="button" class="btn sm lv-follow" aria-pressed="${st.follow}">Follow tail${st.follow ? ": on" : ": off"}</button><button type="button" class="btn sm lv-copy">Copy</button><button type="button" class="btn sm lv-close" aria-label="Close">Close</button></span></div><pre class="lv-body mono" style="flex:1;margin:0;overflow:auto;padding:12px 16px;white-space:pre-wrap;font-size:12px;background:var(--surface-2,#18181b);color:var(--text)"></pre></div>`;
   }
   function _root2() {
     let r = _doc2.getElementById("lv-root");
@@ -11911,7 +12105,7 @@ ${log || ""}`;
     menu.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
   }
-  async function _post3(fetchFn, action, num, repo) {
+  async function _post4(fetchFn, action, num, repo) {
     const res = await fetchFn(
       `/api/issues/${num}/${action}?repo=${encodeURIComponent(repo)}`,
       { method: "POST" }
@@ -11921,7 +12115,7 @@ ${log || ""}`;
   }
   async function closeIssueWithUndo({ num, repo, fetchFn, showToast: showToast2, onClosed, onRestored }) {
     try {
-      await _post3(fetchFn, "close", num, repo);
+      await _post4(fetchFn, "close", num, repo);
     } catch (e) {
       showToast2(`Failed to close #${num}: ${e.message}`, "error");
       return false;
@@ -11932,7 +12126,7 @@ ${log || ""}`;
       label: "Undo",
       handler: async () => {
         try {
-          await _post3(fetchFn, "reopen", num, repo);
+          await _post4(fetchFn, "reopen", num, repo);
           if (onRestored)
             onRestored(num);
         } catch (e) {
@@ -12730,9 +12924,11 @@ ${log || ""}`;
   globalThis.runHeaderUpdate = runHeaderUpdate;
   globalThis.runHeaderInit = runHeaderInit;
   runHeaderInit();
+  globalThis.apBannerInit = apBannerInit;
   globalThis.runTicketsUpdate = runTicketsUpdate;
   globalThis.runTicketsInit = runTicketsInit;
   runTicketsInit();
+  apBannerInit();
   globalThis.runLogEventsUpdate = runLogEventsUpdate;
   globalThis.runLogEventsStop = runLogEventsStop;
   globalThis.runIdleUpdate = runIdleUpdate;

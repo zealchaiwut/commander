@@ -116,7 +116,7 @@ def build_ops(project: str):
     def dispatch(sprint: str, tickets: list[int]) -> dict:
         cwd = Path(resolve_project_path(project))
         run = start_overnight(sprint, tickets, repo=repo, repo_root=repo_root, cwd=cwd,
-                              max_retries=0, config=load_project_config(cwd),
+                              max_retries=0, config=load_project_config(cwd), started_by="autopilot",
                               github_client=github_client, background=False)
         last = (run.dispatch_run_ids or [None])[-1]
         data = (load_run(last, repo_root) or {}) if last else {}

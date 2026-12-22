@@ -39,6 +39,7 @@ from .issues import router as issues_router
 from .projects import router as projects_router
 from .environments import router as environments_router
 from .settings_sync import router as settings_sync_router
+from .autopilot import router as autopilot_router
 from .sprint_planning import router as sprint_planning_router
 from .sprint_labels import router as sprint_labels_router
 from .sprint_dispatch import router as sprint_dispatch_router
@@ -95,6 +96,7 @@ __all__ = [
     "projects_router",
     "environments_router",
     "settings_sync_router",
+    "autopilot_router",
     "sprint_planning_router",
     "sprint_labels_router",
     "sprint_dispatch_router",

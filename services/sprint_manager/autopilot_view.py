@@ -158,23 +158,107 @@ def project_summary(repo_root: Path) -> dict[str, dict]:
             for q in rec["queues"]}
 
 
+STOP_TEXT = {
+    "stopped": "stopped by you", "stop_at": "stop time", "usage_pause": "usage 90%",
+}
+
+
+def _stop_text(rec: dict) -> str:
+    stopped = [q for q in rec["queues"] if q.get("stop_reason")]
+    if rec.get("status") == "stopped":
+        return STOP_TEXT["stopped"]
+    for q in stopped:
+        r = q["stop_reason"]
+        if r in ("stop_at", "usage_pause"):
+            pct = int((rec.get("policy") or {}).get("usage_pause_pct") or 90)
+            return "stop time" if r == "stop_at" else f"usage {pct}%"
+    if stopped:
+        return f"queue stopped: {stopped[0]['stop_reason']}"
+    return "every queue empty"
+
+
+def _duration(rec: dict) -> str:
+    try:
+        a = datetime.fromisoformat(rec["started_at"])
+        b = datetime.fromisoformat(rec["finished_at"]) if rec.get("finished_at") \
+            else datetime.now(timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return "unknown"
+    mins = max(0, int((b - a).total_seconds() // 60))
+    return f"{mins // 60}h {mins % 60}m"
+
+
+def report_figures(rec: dict) -> dict:
+    sprints = [s for q in rec["queues"] for s in q["sprints"]]
+    merged_s = [s for s in sprints if s["state"] == "done" and s.get("merged") is not None
+                or s["state"] == "done" and not s.get("failed")]
+    tickets_total = sum(len(s.get("tickets") or []) for s in sprints)
+    tickets_merged = sum(len(s.get("merged") or []) for s in sprints)
+    parked = [(q["project"], s) for q in rec["queues"] for s in q["sprints"]
+              if s.get("failed") or s["state"] == "parked"]
+    return {"sprints_merged": len(merged_s), "sprints_total": len(sprints),
+            "tickets_merged": tickets_merged, "tickets_total": tickets_total,
+            "parked": sum(len(s.get("failed") or []) or 1 for _, s in parked),
+            "repairs": len(rec.get("actions") or []),
+            "waiting_signoff": len(merged_s)}
+
+
 def render_report(rec: dict, repo_root: Path) -> str:
     v = run_view(rec, repo_root)
-    lines = [f"## Autopilot Report {rec['autopilot_id']}", "",
-             f"- Status: {v['status']}", f"- Started: {rec.get('started_at')}",
-             f"- Finished: {rec.get('finished_at') or 'in progress'}",
-             f"- Repairs: {v['repairs_count']}", ""]
+    f = report_figures(rec)
+    finished = rec.get("finished_at") or "in progress"
+    usage = rec.get("usage") or {}
+    usage_txt = ", ".join(f"{k} {val}" for k, val in usage.items()) or "usage not recorded"
+    lines = [
+        "## Autopilot Report", "",
+        f"**Finished {finished}** · {_stop_text(rec)}", "",
+        f"{f['sprints_merged']} of {f['sprints_total']} sprints merged into develop. "
+        f"{f['tickets_merged']} of {f['tickets_total']} tickets merged, "
+        f"{f['parked']} parked, {f['waiting_signoff']} waiting for your UAT sign-off.", "",
+        "| Sprints merged | Tickets merged | Parked | Repairs | Duration and usage |",
+        "|---|---|---|---|---|",
+        f"| {f['sprints_merged']}/{f['sprints_total']} | {f['tickets_merged']}/{f['tickets_total']} "
+        f"| {f['parked']} | {f['repairs']} | {_duration(rec)} · {usage_txt} |", ""]
+    actions = rec.get("actions") or []
     for q in v["queues"]:
-        lines.append(f"## {q['project']} ({q['state']}"
-                     + (f", {q['stop_reason']}" if q.get("stop_reason") else "") + ")")
-        lines.append("")
-        lines.append("| Sprint | State | Detail |")
-        lines.append("|---|---|---|")
+        proj = q["project"]
+        lines += [f"## {proj}", ""]
+        lines += ["| Sprint | Result | Detail |", "|---|---|---|"]
         for s in q["sprints"]:
             lines.append(f"| {s['label']} | {s['state']} | {s.get('detail') or ''} |")
         lines.append("")
-    if v["parked"]:
-        lines += ["## Parked Tickets", ""]
-        lines += [f"- {p['project']} {p['sprint']}: {p['tickets']}" for p in v["parked"]]
-        lines.append("")
+        prs = [(s["label"], s["pr"]) for s in q["sprints"] if s["state"] == "done" and s.get("pr")]
+        if prs:
+            lines += ["### PRs Merged Into Develop", ""]
+            lines += [f"- {lbl}: {pr}" for lbl, pr in prs]
+            lines.append("")
+        parked = [s for s in q["sprints"] if s.get("failed")]
+        if parked:
+            lines += ["### Parked Tickets", ""]
+            for s in parked:
+                reason = s.get("detail") or s.get("stop_reason") or "failed"
+                lines += [f"- #{t} ({s['label']}): {reason}" for t in s["failed"]]
+            lines.append("")
+        mine = [a for a in actions if a.get("project") == proj]
+        if mine:
+            by_type: dict[str, list[dict]] = {}
+            for a in mine:
+                by_type.setdefault(a.get("action", "repair"), []).append(a)
+            lines += ["### Repairs", ""]
+            for kind, items in by_type.items():
+                link = f"/api/autopilot/{rec['autopilot_id']}/actions"
+                lines.append(f"- [{kind}]({link}) × {len(items)}")
+            lines.append("")
+            quar = [a for a in mine if a.get("action") == "quarantine_test"]
+            if quar:
+                lines += ["### Quarantined Tests", ""]
+                lines += [f"- {a.get('test') or a.get('sprint')}"
+                          + (f" — [proof]({a['proof']})" if a.get("proof") else "") for a in quar]
+                lines.append("")
+        waiting = [s for s in q["sprints"] if s["state"] == "done"]
+        if waiting:
+            lines += ["### Waiting For UAT Sign-Off", ""]
+            lines += [f"- {s['label']} ({len(s.get('merged') or [])}/{len(s.get('tickets') or [])})"
+                      for s in waiting]
+            lines.append("")
     return "\n".join(lines)

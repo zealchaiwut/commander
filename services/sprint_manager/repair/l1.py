@@ -132,7 +132,8 @@ def run_l1(
     commit_file(path)
     res.quarantined = new
     log(kind="quarantine", action="quarantine", ok=True, reversible=True,
-        count=len(new), run_id=run_id, ids=new)
+        count=len(new), run_id=run_id, ids=new, quarantine_file=str(path),
+        evidence_links=[log_path] if log_path else [])
     return res
 
 

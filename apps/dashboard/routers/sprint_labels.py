@@ -90,7 +90,7 @@ class BatchLabelsBody(BaseModel):
 
 
 @router.post("/api/sprints/batch-labels")
-async def batch_sprint_labels(body: BatchLabelsBody):
+def batch_sprint_labels(body: BatchLabelsBody):
     """Batch-move tickets to their target sprint labels.
 
     Accepts: {"changes": [{"issue_num": N, "sprint_label": "sprint-3"}, ...], "project": "owner/repo"}

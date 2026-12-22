@@ -297,6 +297,7 @@ from routers import (  # noqa: E402
     runs_router,
     settings_router,
     settings_sync_router,
+    autopilot_router,
     signoff_router,
     sprint_crud_router,
     sprint_dispatch_router,
@@ -350,6 +351,7 @@ app.include_router(runs_router)
 # sprints router by design); this app-level include was a duplicate — removed.
 app.include_router(settings_router)
 app.include_router(settings_sync_router)
+app.include_router(autopilot_router)
 app.include_router(signoff_router)
 app.include_router(sprint_crud_router)
 app.include_router(sprint_dispatch_router)

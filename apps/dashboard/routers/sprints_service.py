@@ -189,10 +189,15 @@ def _carry_over_issues(srv, gc, project: str) -> list[dict]:
         sprint_issues, is_finished=lambda i: gc.classify_issue(i) == "done")
 
 
-def _pending_signoff_labels(srv, project: str) -> list[str]:
-    """All sprint labels whose persisted plan is in pending-sign-off state."""
+def _pending_signoff_labels(srv, project: str,
+                            statuses: tuple[str, ...] | None = None) -> list[str]:
+    """Sprint labels whose persisted status is in ``statuses``.
+
+    Default: the planner draft status only (what blocks Plan next sprint).
+    """
     import json
     from services.sprint_manager.sprint_planner import PENDING_SIGNOFF_STATUS
+    statuses = statuses or (PENDING_SIGNOFF_STATUS,)
     project_root = srv._project_root_path(project)
     sprints_dir = srv._commander_dir(project_root) / "sprints"
     if not sprints_dir.exists():
@@ -203,7 +208,7 @@ def _pending_signoff_labels(srv, project: str) -> list[str]:
             data = json.loads(path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
             continue
-        if data.get("status") == PENDING_SIGNOFF_STATUS:
+        if data.get("status") in statuses:
             labels.append(data.get("label") or path.stem)
     return labels
 
@@ -220,8 +225,11 @@ def pending_signoff_sprints(project: str) -> dict:
     Drives the board's visual distinction: the frontend marks these cards as
     pending sign-off after each render.
     """
+    from services.sprint_manager.sprint_planner import (
+        AWAITING_UAT_STATUS, PENDING_SIGNOFF_STATUS)
     srv = _server()
-    return {"labels": _pending_signoff_labels(srv, project)}
+    return {"labels": _pending_signoff_labels(
+        srv, project, (PENDING_SIGNOFF_STATUS, AWAITING_UAT_STATUS))}
 
 
 def _make_estimate_fn(srv, gc, project: str, issue_by_num: dict, size_minutes: dict):

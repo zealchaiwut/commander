@@ -165,16 +165,16 @@ def build_ops(project: str):
         return _pct(get_usage_summary("today"))
 
     def mark_pending_signoff(sprint: str) -> None:
-        """Add the merged sprint to the pending-signoff list. No UAT deploy,
+        """Record the merged sprint as awaiting UAT (not the planner draft status). No UAT deploy,
         no sign-off: the operator does that in the morning."""
         import json
-        from services.sprint_manager.sprint_planner import PENDING_SIGNOFF_STATUS
+        from services.sprint_manager.sprint_planner import AWAITING_UAT_STATUS
         path = Path(resolve_project_path(project)) / ".commander" / "sprints" / f"{sprint}.json"
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {"label": sprint, "project": project}
-        data["status"] = PENDING_SIGNOFF_STATUS
+        data["status"] = AWAITING_UAT_STATUS
         data["merged_by"] = "autopilot"
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")

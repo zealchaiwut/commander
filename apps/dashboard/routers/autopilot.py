@@ -125,6 +125,11 @@ def build_ops(project: str):
             raise RuntimeError(f"sprint branch unavailable for {sprint}: {exc}") from exc
         if not sprint_branch:
             raise RuntimeError(f"sprint branch unavailable for {sprint}: no repo resolved")
+        # Same active-run check as HTTP dispatch (#3044): never start a second
+        # run on this project's clones.
+        from .sprints import _reuse_or_refuse_active
+        if _reuse_or_refuse_active(repo_root, sprint, repo) is not None:
+            raise RuntimeError(f"a dispatch is already active for {repo}; not starting {sprint}")
         run = start_overnight(sprint, tickets, repo=repo, repo_root=repo_root, cwd=cwd,
                               sprint_branch=sprint_branch,
                               max_retries=0, config=load_project_config(cwd), started_by="autopilot",
@@ -271,6 +276,29 @@ def autopilot_preview(body: AutopilotStartBody):
     return _preview(body)
 
 
+def _project_key(project: str) -> str:
+    from project_resolver import resolve_project_repo
+    try:
+        return resolve_project_repo(project) or project
+    except Exception:  # noqa: BLE001
+        return project
+
+
+def _refuse_if_autopilot_active(projects: list[str]) -> None:
+    """409 when an active autopilot run already covers any of these projects (#3044)."""
+    from services.sprint_manager import autopilot_view as av
+    wanted = {_project_key(p) for p in projects}
+    for rec in av.list_runs(_repo_root()):
+        if not av.is_active(rec):
+            continue
+        for p in rec.get("queues") or []:
+            if _project_key(p.get("project", "")) in wanted:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"autopilot run {rec.get('autopilot_id')} is already active "
+                           f"for {p.get('project')}; stop it first")
+
+
 @router.post("/api/autopilot")
 def autopilot_start(body: AutopilotStartBody):
     """Start an autopilot run. Never started implicitly; no schedule field."""
@@ -285,6 +313,7 @@ def autopilot_start(body: AutopilotStartBody):
             projects.append({"project": q["project"], "sprints": runnable})
     if not projects:
         raise HTTPException(status_code=422, detail="no runnable sprints")
+    _refuse_if_autopilot_active([p["project"] for p in projects])
     rec = ar.new_run_record(
         projects, policy.model_dump(),
         resolve_stop_at(policy.stop_at).isoformat())

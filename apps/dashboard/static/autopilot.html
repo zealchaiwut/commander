@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Commander: Autopilot</title>
+  <script src="/static/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <style>
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif; }
+    .apn { max-width: 1240px; padding: 22px 32px 40px; display: flex; flex-direction: column; gap: 18px; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+<main class="apn" data-ref="ap.night"></main>
+<script src="/static/dist/bundle.js" defer></script>
+<script src="/static/shell-sidebar.js" defer></script>
+<script src="/static/mobile-shell.js" defer></script>
+<script defer>
+  window.addEventListener("DOMContentLoaded", function () {
+    if (window.commanderAutopilotNight) window.commanderAutopilotNight.mount(document.querySelector('[data-ref="ap.night"]'));
+  });
+</script>
+</body>
+</html>

@@ -128,6 +128,7 @@ def execute_overnight(
     start_dispatch: Optional[Callable[..., DispatchRun]] = None,
     reset_fn: Optional[Callable[..., object]] = None,
     sprint_branch: Optional[str] = None,
+    started_by: Optional[str] = None,
 ) -> OvernightRun:
     """Run the babysitter loop synchronously (used by the background thread).
 
@@ -185,6 +186,8 @@ def execute_overnight(
             # Without this the nested dispatch skips reviewer/documentor and
             # never opens the sprint PR.
             dispatch_kwargs["sprint_branch"] = sprint_branch
+        if started_by:
+            dispatch_kwargs["started_by"] = started_by
         # Only pass verify when the caller supplied one; otherwise let
         # start_run use its production default when start_dispatch is the real one.
         if verify is not None and start_dispatch is not None:
@@ -309,6 +312,7 @@ def start_overnight(
     reset_fn: Optional[Callable[..., object]] = None,
     background: bool = True,
     sprint_branch: Optional[str] = None,
+    started_by: Optional[str] = None,
 ) -> OvernightRun:
     """Create an overnight run and start it (background by default)."""
     run = OvernightRun(
@@ -332,6 +336,7 @@ def start_overnight(
         start_dispatch=start_dispatch,
         reset_fn=reset_fn,
         sprint_branch=sprint_branch,
+        started_by=started_by,
     )
     if not background:
         return execute_overnight(**kwargs)

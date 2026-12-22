@@ -5,6 +5,7 @@
  * Retry posts to /api/sprints/{label}/retry-child. Desktop, light theme.
  */
 
+import { repairsFor, repairsHtml, getActions, onRepairsChange } from "./autopilot-banner.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { parseFailure } from "../sprint-board/failure-drawer.js";
 
@@ -122,7 +123,7 @@ export function deriveWrapUp(run) {
   return { status, duration: dur || null, message: run.sprint_failure ? String(run.sprint_failure.message || "") : "" };
 }
 
-export function wrapUpRowHtml(w) {
+export function wrapUpRowHtml(w, repairs = "") {
   if (!w) return "";
   const icon = w.status === "done" ? "✓" : w.status === "failed" ? "✕" : w.status === "running" ? "●" : "○";
   const color = w.status === "done" ? "var(--green)" : w.status === "failed" ? "var(--red)" : w.status === "running" ? "var(--blue)" : "var(--text-sub)";
@@ -132,7 +133,7 @@ export function wrapUpRowHtml(w) {
     `<span style="color:${color};font-weight:700">${icon}</span>` +
     `<div style="flex:1;min-width:0"><span class="run-tk-title">Sprint wrap-up</span> ` +
     `<span style="color:var(--text-sub);font-size:12px">docs · review · full suite</span>` +
-    (w.message ? `<div style="font-size:12px;color:var(--red)">${_esc(w.message)}</div>` : "") + `</div>` +
+    (w.message ? `<div style="font-size:12px;color:var(--red)">${_esc(w.message)}</div>` : "") + repairs + `</div>` +
     `<span class="run-tk-status">${_esc(w.status)}${d ? ` · ${_esc(d)}` : ""}</span></div>`;
 }
 
@@ -167,7 +168,7 @@ export function timelineHtml(steps) {
 }
 
 export function rowHtml(r, opts = {}) {
-  const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
+  const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false, repairs = "" } = opts;
   const icon = r.failed ? "✕" : r.status === "done" ? "✓" : r.status === "skipped" ? "–"
     : r.current ? "●" : "○";
   const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
@@ -179,18 +180,18 @@ export function rowHtml(r, opts = {}) {
   const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
   let body;
   if (compact) {
-    body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.retryQueued || r.status)}</span>${chips}${timingBarHtml(r)}`;
+    body = `<div style="flex:1;min-width:0">${title}${repairs}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.retryQueued || r.status)}</span>${chips}${timingBarHtml(r)}`;
   } else if (r.failed) {
     body = `<div style="flex:1;min-width:0">${title}` +
       `<div class="run-tk-reason" title="${_esc(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(r.summary)}</div>` +
       (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") +
-      `</div>${chips}${timingBarHtml(r)}` +
+      `${repairs}</div>${chips}${timingBarHtml(r)}` +
       `<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a>` +
       `<button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"` +
       `${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying…" : "Retry"}</button>`;
   } else {
     const rq = r.retryQueued ? `<span class="run-tk-status run-tk-retry-queued" data-ref="run.ticket-status">${_esc(r.retryQueued)}</span>` : "";
-    body = `<div style="flex:1;min-width:0">${title}</div>${rq}${chips}${timingBarHtml(r)}`;
+    body = `<div style="flex:1;min-width:0">${title}${repairs}</div>${rq}${chips}${timingBarHtml(r)}`;
   }
   const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
   return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}">` +
@@ -223,7 +224,11 @@ export function runTicketsHtml(run, opts = {}) {
   const filter = FILTERS.includes(opts.filter) ? opts.filter : "all";
   const expanded = opts.expanded || {};
   const g = groupRows(rows);
+  const ap = { project: run && run.repo ? String(run.repo).split("/").pop() : "", sprint: run && run.sprint_label };
+  const matches = (a) => !a.project || String(a.project).split("/").pop() === ap.project;
+  const acts = (opts.repairs || []).filter(matches);
   const one = (r) => rowHtml(r, {
+    repairs: repairsHtml(repairsFor(acts, { project: undefined, sprint: ap.sprint, ticket: r.issue })),
     retry: retryState[r.issue] || {}, nowMs: opts.nowMs,
     logAttrs: opts.logAttrs ? opts.logAttrs(r) : "",
   });
@@ -261,7 +266,7 @@ export function runTicketsHtml(run, opts = {}) {
     : "Retry collects failed tickets into a child sprint.";
   return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b>` +
-    `<span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}${filter === "all" ? wrapUpRowHtml(deriveWrapUp(run)) : ""}` +
+    `<span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}${filter === "all" ? wrapUpRowHtml(deriveWrapUp(run), repairsHtml(repairsFor(acts, { project: undefined, sprint: ap.sprint, ticket: null }))) : ""}` +
     `<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div>` +
     `</section>`;
 }
@@ -278,7 +283,7 @@ function _paint() {
   const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
   if (m && ph !== null) { m.innerHTML = ph; _syncTimer(); return; }
   if (m) m.innerHTML = runTicketsHtml(_s.run, {
-    retry: _s.retry, filter: _s.filter, expanded: _s.expanded,
+    retry: _s.retry, filter: _s.filter, expanded: _s.expanded, repairs: getActions(),
     logAttrs: (r) => {
       const run = _s.run || {};
       return `data-fd-log="${_esc(r.issue)}" data-fd-sprint="${_esc(run.sprint_label || "")}" ` +
@@ -424,6 +429,7 @@ export function toggleGroup(key) {
 export function runTicketsInit(doc = globalThis.document) {
   if (!doc || doc.__runTicketsInit) return;
   doc.__runTicketsInit = true;
+  onRepairsChange(() => _paint());
   const cs = globalThis.commanderStatus;
   if (cs && cs.onError) cs.onError(() => _paint());
   doc.addEventListener("click", (e) => {

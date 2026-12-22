@@ -38,6 +38,7 @@ def get_status(request: Request, project: Optional[str] = None) -> dict:
         snap = {**status_service.build_status(), **extra}
         snap["overnight_queue"] = _active_overnight_queue()
         _attach_autopilot(snap.get("projects"))
+        snap["autopilot"] = _global_autopilot()
         return add_stale(snap, all_project_repos())
 
     return snapshot_cache.serve(("status", project), _load)
@@ -53,6 +54,16 @@ def _attach_autopilot(projects) -> None:
             p["autopilot"] = summary.get(p.get("project") or p.get("repo"))
     except Exception:
         pass
+
+
+def _global_autopilot() -> Optional[dict]:
+    """Run-level autopilot summary for the sidebar entry; never raises."""
+    try:
+        from services.sprint_manager.autopilot_view import global_summary
+        from .sprints import _commander_repo_root
+        return global_summary(_commander_repo_root())
+    except Exception:
+        return None
 
 
 def _active_overnight_queue() -> Optional[dict]:

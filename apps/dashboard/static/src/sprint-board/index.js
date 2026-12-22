@@ -11,6 +11,7 @@
  */
 
 import './state.js';
+import { smgmtOpenRunOvernight, smgmtOpenDispatchSheet } from './autopilot-sheet.js';
 
 import {
   _smgmtStaleEstimateHtml, _smgmtLoadPlanningInsights,
@@ -112,6 +113,8 @@ globalThis.smgmtOpenPreflightWarnings = smgmtOpenPreflightWarnings;
 // Run controls stubs (issue #2251 — dispatch removed; stubs keep project.html wiring intact)
 globalThis.smgmtRunBlockedToast = smgmtRunBlockedToast;
 globalThis.smgmtRunSprint = smgmtRunSprint;
+globalThis.smgmtOpenRunOvernight = smgmtOpenRunOvernight;
+globalThis.smgmtOpenDispatchSheet = smgmtOpenDispatchSheet;
 globalThis.smgmtApproveSprint = smgmtApproveSprint;
 globalThis.smgmtRejectSprint = smgmtRejectSprint;
 globalThis._pfOpen = _pfOpen;

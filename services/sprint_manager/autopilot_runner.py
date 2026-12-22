@@ -402,6 +402,8 @@ class _QueueRunner:
                 notify(self.rec, "needs_human", f"Needs you: {q['project']}",
                        f"{sprint['label']}: {ids}")
             if sprint["state"] == "done":
+                sprint["merged_at"] = _now()
+                self._save()
                 emit_event(self.rec, "sprint_merged", q["project"], sprint=sprint["label"],
                            merged=sprint.get("merged") or [])
             if sprint["state"] == "failed":

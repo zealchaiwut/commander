@@ -59,6 +59,35 @@
     return n + " ticket" + (n === 1 ? "" : "s") + mins + " · branch sprint/" + ctx.sprint;
   }
 
+  /* Autopilot (#3030): this sprint first, then the project's other ready sprints, in preview order. */
+  function apSprints(ctx, preview) {
+    var q = ((preview && preview.queues) || []).filter(function (x) { return x.project === ctx.repo; })[0];
+    var rest = ((q && q.sprints) || []).filter(function (s) { return s.readiness === "ready" && s.label !== ctx.sprint; })
+      .map(function (s) { return s.label; });
+    return [ctx.sprint].concat(rest);
+  }
+  function apBody(ctx, preview, st) {
+    var body = { projects: [{ project: ctx.repo, sprints: apSprints(ctx, preview) }], policy: {} };
+    if (st && st.ap && st.ap.defaults) body.policy = { stop_at: st.ap.defaults.stop_at };
+    return body;
+  }
+  function apStartLabel(n) { return "Start autopilot · " + n + " sprint" + (n === 1 ? "" : "s"); }
+  function apQueueHtml(ctx, st) {
+    var ap = st.ap, d = ap.defaults || {}, labels = apSprints(ctx, ap.preview), est = {};
+    var lane = ap.preview && ap.preview.est_lanes && ap.preview.est_lanes[ctx.repo];
+    (lane || []).forEach(function (l) { est[l.sprint] = Math.max(1, Math.round((Date.parse(l.end) - Date.parse(l.start)) / 60000)); });
+    var rows = labels.map(function (l, i) {
+      var m = est[l], t = m ? (m >= 60 ? Math.floor(m / 60) + "h " + (m % 60 ? m % 60 + "m" : "") : m + "m") : "";
+      return '<div class="mds-q"><span class="mds-mono mds-dim">' + (i + 1) + "</span><b>Sprint " + esc(sprintNum(l)) + "</b>" +
+        (t ? '<span class="mds-qr">~' + esc(t.trim()) + "</span>" : "") + "</div>";
+    }).join("");
+    var fixer = !d.repairs || d.repairs.L3_fixer !== false;
+    return '<div data-ref="ap.m-queue" class="mds-apq"><div class="mds-aph">Tonight\'s queue</div>' + rows +
+      '<div class="mds-q mds-dim2"><span class="mds-grow">Stop at</span><b class="mds-mono">' + esc(d.stop_at || "07:00") +
+      '</b><span style="margin-left:12px">Fixer</span><b>' + (fixer ? "on" : "off") + "</b></div></div>" +
+      '<div class="mds-note">Other projects: add them from desktop "Run overnight"</div>';
+  }
+
   function sheetHtml(ctx, st) {
     var rows = preflightRows(st.pf, st.running, ctx.sprint), line = slotsLine(st.status);
     var pre = st.pf ? rows.map(function (r) {
@@ -77,9 +106,11 @@
       '<label class="mds-opt' + (st.mode === "once" ? " on" : "") + '"><input type="radio" name="mds-mode" value="once"' + (st.mode === "once" ? " checked" : "") + '><span><b>Run once</b><br><span class="mds-dim2">Stop and wait for me if a ticket fails</span></span></label></fieldset>' +
       '<label data-ref="m.dispatch-signoff" class="mds-sign"><span class="mds-grow"><b>Merge + sign off when green</b><br><span class="mds-dim2">Never merges to master</span></span>' +
       '<input type="checkbox" role="switch" name="mds-signoff"' + (st.signoff ? " checked" : "") + '></label>' +
+      '<label data-ref="ap.m-checkbox" class="mds-apc"><input type="checkbox" name="mds-autopilot"' + (st.autopilot ? " checked" : "") + '><span class="mds-grow"><b>Autopilot (overnight)</b><br><span class="mds-dim2">Keep going after this sprint: repair small failures, merge green sprints into develop. Sign-off stays with you.</span></span></label>' +
+      '<div data-slot="ap">' + (st.autopilot && st.ap ? apQueueHtml(ctx, st) : "") + '</div>' +
       '<div class="mds-slots" data-ref="m.dispatch-slots">' + line.map(esc).join(" <span>·</span> ") + '</div>' +
       '<div class="mds-err" role="alert" hidden></div>' +
-      '<button type="button" data-ref="m.dispatch-confirm" class="mds-btn mds-pri" data-act="dispatch">' + (queued ? "Queue" : "Run") + " Sprint " + esc(sprintNum(ctx.sprint)) + '</button></section>';
+      '<button type="button" data-ref="m.dispatch-confirm" class="mds-btn mds-pri" data-act="dispatch">' + (st.autopilot ? esc(apStartLabel(apSprints(ctx, st.ap && st.ap.preview).length)) : (queued ? "Queue" : "Run") + " Sprint " + esc(sprintNum(ctx.sprint))) + '</button></section>';
   }
 
   var CSS = ".mds-root{display:none}@media (max-width:767px){" +
@@ -100,6 +131,9 @@
     ".mds-slots{font-size:12px;color:#52525b;display:flex;gap:10px;justify-content:center;min-height:16px}" +
     ".mds-btn{font:600 15px Inter,system-ui,sans-serif;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid #d4d4d8;background:#fff;color:#18181b;cursor:pointer;box-sizing:border-box}" +
     ".mds-pri{background:#18181b;border-color:#18181b;color:#fff}.mds-btn[disabled]{opacity:.5}" +
+    ".mds-apc{display:flex;gap:12px;align-items:flex-start;border:2px solid #4338ca;background:#eef2ff;border-radius:14px;padding:14px;cursor:pointer}.mds-apc input{width:22px;height:22px;margin:1px 0 0;accent-color:#4338ca}" +
+    ".mds-apq{border:1px solid #e0e7ff;border-radius:12px;overflow:hidden}.mds-aph{padding:10px 12px;font-size:12px;font-weight:700;color:#3730a3;background:#eef2ff}" +
+    ".mds-q{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid #e0e7ff;font-size:13px}.mds-qr{margin-left:auto;color:#52525b}.mds-mono{font-family:ui-monospace,Menlo,monospace}.mds-note{font-size:12px;color:#52525b;text-align:center}" +
     ".mds-err{color:#b91c1c;font-size:13px}.mds-err[hidden]{display:none}" +
     ".mds-toast{position:fixed;left:16px;right:16px;bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:2200;background:#18181b;color:#fff;border-radius:12px;padding:12px 14px;font:600 14px Inter,system-ui,sans-serif;text-align:center}}" +
     "body.mds-lock{overflow:hidden}";
@@ -114,6 +148,27 @@
     function readForm() {
       var c = q('input[name="mds-mode"]:checked'); if (c) st.mode = c.value;
       var s = q('input[name="mds-signoff"]'); if (s) st.signoff = !!s.checked;
+      var a = q('input[name="mds-autopilot"]'); if (a) st.autopilot = !!a.checked;
+    }
+    function jget(url) { return win.fetch(url).then(function (r) { if (!r.ok) throw new Error("x"); return r.json(); }); }
+    function paintAp() {
+      if (!root) return;
+      var slot = q('[data-slot="ap"]'); if (slot) slot.innerHTML = st.autopilot && st.ap ? apQueueHtml(st.ctx, st) : "";
+      var b = q('[data-act="dispatch"]');
+      if (b && !st.pending) b.textContent = st.autopilot ? apStartLabel(apSprints(st.ctx, st.ap && st.ap.preview).length)
+        : (st.running && st.running !== st.ctx.sprint ? "Queue" : "Run") + " Sprint " + sprintNum(st.ctx.sprint);
+    }
+    /* Queue data is fetched only once the box is checked (server preview + defaults, no timer). */
+    function loadAp() {
+      if (st.ap) return paintAp();
+      var ap = st.ap = { defaults: null, preview: null }, c = st.ctx;
+      Promise.all([
+        jget("/api/autopilot/defaults").catch(function () { return {}; }),
+        win.fetch("/api/autopilot/preview", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projects: [{ project: c.repo, sprints: "all_ready" }], policy: {} }) })
+          .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      ]).then(function (res) { if (st && st.ap === ap) { ap.defaults = res[0]; ap.preview = res[1]; paintAp(); } });
+      paintAp();
     }
     function runningFrom(status, repo) {
       var ps = (status && status.projects) || [];
@@ -129,7 +184,7 @@
         return '<div class="mds-chk"><span class="' + (r.ok ? "mds-ok" : "mds-warn") + '">' + (r.ok ? "✓" : "!") + "</span>" + esc(r.text) + "</div>";
       }).join("");
       var b = q('[data-act="dispatch"]');
-      if (b && !st.pending) b.textContent = (st.running && st.running !== st.ctx.sprint ? "Queue" : "Run") + " Sprint " + sprintNum(st.ctx.sprint);
+      if (b && !st.pending && !st.autopilot) b.textContent = (st.running && st.running !== st.ctx.sprint ? "Queue" : "Run") + " Sprint " + sprintNum(st.ctx.sprint);
     }
     function onStatus(status) {
       if (!st) return;
@@ -170,15 +225,17 @@
       readForm(); setErr(""); st.pending = true;
       var b = q('[data-act="dispatch"]'); if (b) b.disabled = true;
       var c = st.ctx, w = win.commanderMobileToken ? win.commanderMobileToken.write : win.fetch.bind(win);
-      return w("/api/sprints/" + encodeURIComponent(c.sprint) + "/dispatch", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildBody(c.repo, st.mode, st.signoff))
+      var ap = st.autopilot, apN = ap ? apSprints(c, st.ap && st.ap.preview).length : 0;
+      return w(ap ? "/api/autopilot" : "/api/sprints/" + encodeURIComponent(c.sprint) + "/dispatch", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ap ? apBody(c, st.ap && st.ap.preview, st) : buildBody(c.repo, st.mode, st.signoff))
       }).then(function (r) {
         return r.json().then(function (j) { return j; }, function () { return null; }).then(function (j) {
           if (!r.ok) throw new Error(humanError(j && j.detail));
           return j;
         });
       }).then(function (res) {
-        var msg = resultMessage(res, c.sprint);
+        var msg = ap ? "Autopilot started · " + apN + " sprint" + (apN === 1 ? "" : "s") : resultMessage(res, c.sprint);
         try { if (cs() && cs().refresh) cs().refresh(); } catch (e) { /* poller catches up */ }
         close(); toast(msg); return true;
       }).catch(function (e) {
@@ -193,7 +250,7 @@
       if (root) close();
       if (!styled) { var s = doc.createElement("style"); s.id = "mds-style"; s.textContent = CSS; doc.head.appendChild(s); styled = true; }
       var status = cs() && cs().getLatest ? cs().getLatest() : null;
-      st = { ctx: ctx, mode: "overnight", signoff: true, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
+      st = { ctx: ctx, mode: "overnight", signoff: true, autopilot: false, ap: null, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
       opener = doc.activeElement;
       root = doc.createElement("div"); root.className = "mds-root"; root.setAttribute("data-ref", "m.dispatch");
       root.innerHTML = sheetHtml(ctx, st);
@@ -210,7 +267,8 @@
         if (ev.target && ev.target.name === "mds-mode") {
           readForm();
           Array.prototype.forEach.call(root.querySelectorAll(".mds-opt"), function (l) { var i = l.querySelector("input"); l.classList.toggle("on", !!(i && i.checked)); });
-        } else readForm();
+        } else if (ev.target && ev.target.name === "mds-autopilot") { readForm(); if (st.autopilot) loadAp(); else paintAp(); }
+        else readForm();
       });
       if (cs() && cs().subscribe) { unsub = cs().subscribe(onStatus); if (cs().start) cs().start(); }
       loadPreflight();
@@ -221,7 +279,7 @@
   }
 
   var api = { create: create, buildBody: buildBody, humanError: humanError, queuedText: queuedText, resultMessage: resultMessage,
-    slotsLine: slotsLine, preflightRows: preflightRows, sheetHtml: sheetHtml, CSS: CSS };
+    slotsLine: slotsLine, apSprints: apSprints, apBody: apBody, apStartLabel: apStartLabel, preflightRows: preflightRows, sheetHtml: sheetHtml, CSS: CSS };
   if (typeof window !== "undefined" && typeof document !== "undefined" && document.querySelector) {
     window.commanderDispatchSheet = create(window, document);
   }

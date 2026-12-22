@@ -9612,6 +9612,10 @@
           <!-- Focus Guide (issue #1044) — synthesized from board state by _smgmtFocusGuideHtml -->
           <div class="smgmt-focus-guide" id="smgmt-focus-guide" aria-live="polite"></div>
 
+          <div class="plan-overnight-bar" style="display:flex;justify-content:flex-end;padding:0 0 10px">
+            <button type="button" class="plan-row-btn" id="plan-run-overnight" data-ref="ap.run-overnight"
+                    onclick="smgmtOpenRunOvernight()"><i class="ti ti-moon"></i> Run overnight</button>
+          </div>
           <div class="plan-split">
             <div id="smgmt-sprint-list" class="smgmt-sprint-list">
               <div id="smgmt-loading"><div class="skel-block" role="status" aria-busy="true" aria-label="Loading sprints"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div><div class="skel skel-row" style="width:56%"></div></div></div>
@@ -9669,6 +9673,7 @@
           </div>
           <div id="run-idle-mount" aria-live="polite"></div>
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
+          <div id="ap-banner-mount" aria-live="polite"></div>
           <div class="run-shell" id="smgmt-run-shell" hidden>
             <div id="run-header-mount" aria-live="polite"></div>
             <div id="run-tickets-mount"></div>

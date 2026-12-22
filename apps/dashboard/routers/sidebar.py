@@ -105,9 +105,11 @@ def _build_sidebar():
     try:
         from services.sprint_manager.autopilot_view import project_summary  # noqa: PLC0415
         from .sprints import _commander_repo_root  # noqa: PLC0415
+        from services.sprint_manager.autopilot_view import global_summary  # noqa: PLC0415
         ap = project_summary(_commander_repo_root())
+        ap_global = global_summary(_commander_repo_root())
     except Exception:
-        ap = {}
+        ap, ap_global = {}, None
     for proj in projs:
         repo = proj["repo"]
         slug = repo.split("/")[-1]
@@ -129,5 +131,5 @@ def _build_sidebar():
             entry["status"] = "uat-pending"
         out_projects.append(entry)
 
-    return add_stale({"attention_count": attention, "projects": out_projects},
+    return add_stale({"attention_count": attention, "projects": out_projects, "autopilot": ap_global},
                      [p["repo"] for p in projs])

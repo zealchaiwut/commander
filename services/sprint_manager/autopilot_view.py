@@ -148,14 +148,62 @@ def latest_run(repo_root: Path) -> Optional[dict]:
     return active_run(repo_root) or next(iter(reversed(list_runs(repo_root))), None)
 
 
+def last_merge(queue: dict) -> Optional[dict]:
+    """Most recent merged sprint in a queue: ``{sprint, at}`` or None."""
+    done = [s for s in queue["sprints"] if s["state"] == "done"]
+    if not done:
+        return None
+    s = max(done, key=lambda x: x.get("merged_at") or "")
+    return {"sprint": s["label"], "at": s.get("merged_at")}
+
+
 def project_summary(repo_root: Path) -> dict[str, dict]:
-    """Active autopilot per project: ``{repo: {autopilot_id, position, stop_at, state}}``."""
+    """Active autopilot per project.
+
+    ``{repo: {autopilot_id, position, stop_at, state, status, sprint, last_merge, repairs}}``.
+    """
     rec = active_run(repo_root)
     if not rec:
         return {}
-    return {q["project"]: {"autopilot_id": rec["autopilot_id"], "state": q["state"],
-                           "position": position(q), "stop_at": rec.get("stop_at")}
-            for q in rec["queues"]}
+    status = display_status(rec, repo_root)
+    n_repairs = len(rec.get("actions") or [])
+    out = {}
+    for q in rec["queues"]:
+        cur = next((s["label"] for s in q["sprints"]
+                    if s["state"] not in ar.TERMINAL_SPRINT and s["state"] != "queued"), None)
+        out[q["project"]] = {
+            "autopilot_id": rec["autopilot_id"], "state": q["state"], "status": status,
+            "position": position(q), "stop_at": rec.get("stop_at"), "sprint": cur,
+            "last_merge": last_merge(q), "repairs": n_repairs}
+    return out
+
+
+def global_summary(repo_root: Path) -> dict:
+    """Run-level summary for the sidebar entry: ``{active, ever_run, autopilot_id, status, stop_at}``."""
+    runs = list_runs(repo_root)
+    rec = active_run(repo_root)
+    if not rec:
+        return {"active": False, "ever_run": bool(runs),
+                "autopilot_id": runs[-1]["autopilot_id"] if runs else None,
+                "status": runs[-1].get("status") if runs else None, "stop_at": None}
+    fig = report_figures(rec)
+    return {"active": True, "ever_run": True, "autopilot_id": rec["autopilot_id"],
+            "status": display_status(rec, repo_root), "stop_at": rec.get("stop_at"),
+            "est_end": rec.get("est_end") or rec.get("stop_at"),
+            "project_count": len(rec["queues"]),
+            "projects": [{"project": q["project"], **{k: position(q)[k] for k in ("done", "total")}}
+                         for q in rec["queues"]],
+            "current": current_step(rec), "repairs": fig["repairs"], "parked": fig["parked"]}
+
+
+def parked_tickets(repo_root: Path) -> list[dict]:
+    """Tickets the latest autopilot run parked: ``[{repo, ticket, sprint, autopilot_id, detail}]``."""
+    rec = latest_run(repo_root)
+    if not rec:
+        return []
+    return [{"repo": q["project"], "ticket": int(t), "sprint": s["label"],
+             "autopilot_id": rec["autopilot_id"], "detail": s.get("detail") or ""}
+            for q in rec["queues"] for s in q["sprints"] for t in (s.get("failed") or [])]
 
 
 STOP_TEXT = {

@@ -198,6 +198,26 @@ def emit_event(rec: dict, type: str, project: str = "", **payload) -> None:
         pass
 
 
+def _persist_repair(rec, project, sprint, level, action, entry, extra) -> None:
+    """Mirror the action into the repair_actions table; never breaks a run."""
+    try:
+        from .repair import audit  # noqa: PLC0415
+        kind = extra.get("kind")
+        if kind not in audit.KINDS:
+            kind = "retry" if action in ("preflight_fix",) else None
+        if kind is None:
+            return
+        detail = {k: v for k, v in extra.items()
+                  if k not in ("kind", "evidence_links", "commit_sha", "ticket")}
+        detail.update(action=action, ok=entry["ok"])
+        audit.record(rec["autopilot_id"], project, sprint, level, kind,
+                     ticket=extra.get("ticket"), detail=detail,
+                     evidence_links=extra.get("evidence_links"),
+                     commit_sha=extra.get("commit_sha"))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def log_repair(rec: dict, project: str, sprint: str, level: str, action: str,
                ok: bool, reversible: bool = False, **extra) -> dict:
     """Record one automatic repair in the run's action log (RP6)."""
@@ -205,6 +225,7 @@ def log_repair(rec: dict, project: str, sprint: str, level: str, action: str,
              "project": project, "sprint": sprint, "level": level,
              "action": action, "ok": ok, "reversible": reversible, **extra}
     rec["actions"].append(entry)
+    _persist_repair(rec, project, sprint, level, action, entry, extra)
     emit_event(rec, "repair_applied", project, sprint=sprint, level=level,
                action=action, ok=ok)
     return entry

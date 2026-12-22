@@ -70,7 +70,7 @@ def build_ops(project: str):
     from project_resolver import resolve_project_path, resolve_project_repo
     from services.sprint_manager.autopilot_runner import AutopilotOps
     from services.sprint_manager.dispatch_runner import (
-        list_dispatch_runs, load_project_config, load_run,
+        list_dispatch_runs, load_project_config, load_run, run_state,
     )
     from services.sprint_manager.overnight_runner import start_overnight
     from services.sprint_manager.ticket_retry import open_issue_numbers_for_label
@@ -87,6 +87,13 @@ def build_ops(project: str):
             data = load_run(run_id, repo_root) or {}
             if data.get("status") not in ("queued", "running"):
                 failed = list(data.get("failed_tickets") or [])
+                if data.get("status") == "interrupted":
+                    # Restart mid-run: tickets that never finished (in-progress
+                    # or still queued) must be reported, not dropped (#3045).
+                    st = (run_state(run_id, repo_root) or {}).get("ticket_statuses") or []
+                    for t in st:
+                        if t["status"] in ("running", "queued") and t["issue"] not in failed:
+                            failed.append(t["issue"])
                 return {"ok": data.get("status") == "done" and not failed, "failed": failed}
             time.sleep(5)
 
@@ -115,7 +122,23 @@ def build_ops(project: str):
 
     def dispatch(sprint: str, tickets: list[int]) -> dict:
         cwd = Path(resolve_project_path(project))
+        # Same helper the HTTP dispatch endpoints use. Unlike them, a missing
+        # sprint branch is fatal here: without it reviewer, documentor, sprint
+        # guard, full-suite gate and sprint PR are all skipped.
+        from services.sprint_manager.sprint_branch import ensure_sprint_branch
+        try:
+            sprint_branch = ensure_sprint_branch(sprint, repo, cwd=str(cwd)) if repo else None
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"sprint branch unavailable for {sprint}: {exc}") from exc
+        if not sprint_branch:
+            raise RuntimeError(f"sprint branch unavailable for {sprint}: no repo resolved")
+        # Same active-run check as HTTP dispatch (#3044): never start a second
+        # run on this project's clones.
+        from .sprints import _reuse_or_refuse_active
+        if _reuse_or_refuse_active(repo_root, sprint, repo) is not None:
+            raise RuntimeError(f"a dispatch is already active for {repo}; not starting {sprint}")
         run = start_overnight(sprint, tickets, repo=repo, repo_root=repo_root, cwd=cwd,
+                              sprint_branch=sprint_branch,
                               max_retries=0, config=load_project_config(cwd), started_by="autopilot",
                               github_client=github_client, background=False)
         last = (run.dispatch_run_ids or [None])[-1]
@@ -125,8 +148,24 @@ def build_ops(project: str):
             failed = [run.last_failed_issue]
         return {"run_id": last, "ok": run.status == "done" and not failed, "failed": failed}
 
+    def stop_run(run_id: str, kill: bool) -> None:
+        from services.sprint_manager import dispatch_runner as dr
+        if kill:
+            dr.request_stop(run_id, repo_root)  # flag + end the running step
+        else:  # finish_current_step: flag only, honoured at the step boundary
+            p = dr.stop_flag_path(run_id, repo_root)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(dr._now(), encoding="utf-8")
+
     def wrap_up(sprint: str) -> dict:
-        return {"ok": True}  # reviewer/documentor/PR already run inside dispatch
+        # Reviewer/documentor/PR run inside dispatch; only report ok when the
+        # run actually opened a sprint PR on a sprint branch.
+        runs = list_dispatch_runs(repo_root, statuses=frozenset({"queued", "running", "paused", "done", "failed", "stopped"}), sprint_label=sprint, repo=repo)
+        for data in runs:
+            if data.get("sprint_branch") and data.get("sprint_pr_number") and not data.get("sprint_pr_error"):
+                return {"ok": True}
+        err = next((d.get("sprint_pr_error") for d in runs if d.get("sprint_pr_error")), None)
+        return {"ok": False, "reason": err or "no sprint branch/PR from dispatch (reviewer and gate did not run)"}
 
     def merge(sprint: str) -> dict:
         from .sprints import CompleteAfterDispatchBody, complete_after_dispatch_endpoint
@@ -147,23 +186,23 @@ def build_ops(project: str):
         return _pct(get_usage_summary("today"))
 
     def mark_pending_signoff(sprint: str) -> None:
-        """Add the merged sprint to the pending-signoff list. No UAT deploy,
+        """Record the merged sprint as awaiting UAT (not the planner draft status). No UAT deploy,
         no sign-off: the operator does that in the morning."""
         import json
-        from services.sprint_manager.sprint_planner import PENDING_SIGNOFF_STATUS
+        from services.sprint_manager.sprint_planner import AWAITING_UAT_STATUS
         path = Path(resolve_project_path(project)) / ".commander" / "sprints" / f"{sprint}.json"
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {"label": sprint, "project": project}
-        data["status"] = PENDING_SIGNOFF_STATUS
+        data["status"] = AWAITING_UAT_STATUS
         data["merged_by"] = "autopilot"
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         tmp.replace(path)
 
-    return AutopilotOps(active_run=active_run, wait_run=wait_run, readiness=readiness,
+    return AutopilotOps(stop_run=stop_run, active_run=active_run, wait_run=wait_run, readiness=readiness,
                         preflight_fix=preflight_fix, open_tickets=open_tickets,
                         dispatch=dispatch, wrap_up=wrap_up, merge=merge,
                         merged_tickets=merged_tickets, usage_pct=usage_pct,
@@ -244,6 +283,29 @@ def autopilot_preview(body: AutopilotStartBody):
     return _preview(body)
 
 
+def _project_key(project: str) -> str:
+    from project_resolver import resolve_project_repo
+    try:
+        return resolve_project_repo(project) or project
+    except Exception:  # noqa: BLE001
+        return project
+
+
+def _refuse_if_autopilot_active(projects: list[str]) -> None:
+    """409 when an active autopilot run already covers any of these projects (#3044)."""
+    from services.sprint_manager import autopilot_view as av
+    wanted = {_project_key(p) for p in projects}
+    for rec in av.list_runs(_repo_root()):
+        if not av.is_active(rec):
+            continue
+        for p in rec.get("queues") or []:
+            if _project_key(p.get("project", "")) in wanted:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"autopilot run {rec.get('autopilot_id')} is already active "
+                           f"for {p.get('project')}; stop it first")
+
+
 @router.post("/api/autopilot")
 def autopilot_start(body: AutopilotStartBody):
     """Start an autopilot run. Never started implicitly; no schedule field."""
@@ -258,6 +320,7 @@ def autopilot_start(body: AutopilotStartBody):
             projects.append({"project": q["project"], "sprints": runnable})
     if not projects:
         raise HTTPException(status_code=422, detail="no runnable sprints")
+    _refuse_if_autopilot_active([p["project"] for p in projects])
     rec = ar.new_run_record(
         projects, policy.model_dump(),
         resolve_stop_at(policy.stop_at).isoformat())

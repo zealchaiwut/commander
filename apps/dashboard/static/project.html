@@ -8550,7 +8550,6 @@
     .proj-header-issues-link.hidden { display: none; }
     .sub-tabs-actions { margin-left: auto; display: flex; align-items: center; padding-bottom: 6px; }
     .proj-ar-current { padding: 4px 12px; font-size: 12px; color: var(--text-muted); }
-    .proj-ar-item.is-active { font-weight: 600; }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
     .shell-stale-hint { font-size: 12px; color: var(--text-muted); margin-right: 6px; }
@@ -9476,15 +9475,8 @@
               <span class="shell-synced-line" id="shell-synced-line" role="status" hidden></span>
               <button class="proj-create-item" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" role="menuitem" type="button"
                       onclick="closeCreateMenu();openBulkCreate()" title="Draft many issues at once">Bulk create</button>
-              <button class="proj-create-item" role="menuitem" type="button"
+              <button class="proj-create-item" id="shell-refresh-now-btn" role="menuitem" type="button"
                       onclick="closeCreateMenu();_smgmtArRefreshNow(event)">Refresh now</button>
-              <div class="smgmt-ar-menu-divider"></div>
-              <div class="proj-ar-current" role="presentation">Auto-refresh: <span id="smgmt-ar-pill-label">30s</span></div>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="5"  onclick="_smgmtArSelect(5)">Refresh every 5s</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="15" onclick="_smgmtArSelect(15)">Refresh every 15s</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="30" onclick="_smgmtArSelect(30)">Refresh every 30s</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="60" onclick="_smgmtArSelect(60)">Refresh every 1m</button>
-              <button class="proj-create-item proj-ar-item" role="menuitem" data-interval="0" onclick="_smgmtArTurnOff()">Auto-refresh off</button>
               <div class="smgmt-ar-menu-divider"></div>
               <div class="proj-ar-current" id="proj-menu-repo" data-ref="project.header.repo" role="presentation"></div>
             </div>

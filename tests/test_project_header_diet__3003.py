@@ -75,9 +75,7 @@ def test_ac1_header_has_exactly_the_six_items():
 def test_ac2_resync_bulk_refresh_are_in_menu():
     ids = {i for i, in_menu, _ in _header() if in_menu}
     assert {"shell-resync-btn", "proj-bulk-create-btn"} <= ids
-    assert "smgmt-ar-pill-label" in ids  # refresh interval current value
-    classes = " ".join(c for _, in_menu, c in _header() if in_menu)
-    assert "proj-ar-item" in classes
+    assert "shell-refresh-now-btn" in ids  # interval is set in Global settings only (#3004)
 
 
 def test_ac3_empty_grey_pill_gone():

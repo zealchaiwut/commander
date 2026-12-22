@@ -438,6 +438,7 @@ def init_db():
         _create_advisor_suggestions_table(conn)
         _create_advisor_look_ahead_table(conn)
         _create_advisor_dismissed_table(conn)
+        _create_repair_actions_table(conn)
         conn.commit()
         # Stamp the schema level (never downgrade a DB written by a newer build).
         if get_schema_version(conn) < SCHEMA_VERSION:
@@ -1890,6 +1891,30 @@ def _create_agent_runs_table(conn: sqlite3.Connection) -> None:
             pass
     # Make sprint_label nullable on existing DBs that created it as NOT NULL (issue #2246).
     _maybe_make_sprint_label_nullable(conn)
+
+
+def _create_repair_actions_table(conn: sqlite3.Connection) -> None:
+    """Autopilot repair audit log (#3022). One row per automatic repair."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS repair_actions (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            autopilot_id   TEXT NOT NULL,
+            project        TEXT NOT NULL DEFAULT '',
+            sprint         TEXT NOT NULL DEFAULT '',
+            ticket         INTEGER,
+            level          TEXT NOT NULL DEFAULT '',
+            kind           TEXT NOT NULL,
+            detail         TEXT NOT NULL DEFAULT '{}',
+            evidence_links TEXT NOT NULL DEFAULT '[]',
+            commit_sha     TEXT,
+            undoable       INTEGER NOT NULL DEFAULT 0,
+            created_at     TEXT NOT NULL,
+            undone_at      TEXT
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_repair_actions_run ON repair_actions (autopilot_id, id)"
+    )
 
 
 def _create_advisor_suggestions_table(conn: sqlite3.Connection) -> None:

@@ -304,9 +304,33 @@ def autopilot_report(autopilot_id: str):
 
 
 @router.get("/api/autopilot/{autopilot_id}/actions")
-def autopilot_actions(autopilot_id: str):
-    """The repair log: every automatic repair applied during the run."""
-    return {"autopilot_id": autopilot_id, "actions": _load_or_404(autopilot_id).get("actions") or []}
+def autopilot_actions(autopilot_id: str, limit: int = 100, offset: int = 0):
+    """The repair log (paged, oldest first so the newest is last)."""
+    from services.sprint_manager.repair import audit
+    rec = _load_or_404(autopilot_id)
+    limit = max(1, min(limit, 500))
+    offset = max(0, offset)
+    rows = audit.list_actions(autopilot_id, limit=limit, offset=offset)
+    if not rows and offset == 0 and audit.count_actions(autopilot_id) == 0:
+        rows = rec.get("actions") or []  # runs recorded before the table existed
+        return {"autopilot_id": autopilot_id, "actions": rows[offset:offset + limit],
+                "total": len(rows), "limit": limit, "offset": offset}
+    return {"autopilot_id": autopilot_id, "actions": rows,
+            "total": audit.count_actions(autopilot_id), "limit": limit, "offset": offset}
+
+
+@router.post("/api/repairs/{action_id}/undo")
+def repair_undo(action_id: int):
+    """Undo a reversible repair; 409 for non-undoable kinds, no-op if already undone."""
+    from services.sprint_manager.repair import audit
+    try:
+        return audit.undo(action_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"unknown repair action: {action_id}")
+    except audit.NotUndoable as exc:
+        raise HTTPException(status_code=409, detail=f"repair kind {exc} is not undoable")
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @router.post("/api/autopilot/{autopilot_id}/pause")

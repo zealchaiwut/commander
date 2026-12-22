@@ -39,13 +39,14 @@ export function rowHref(row) {
   return (row && row.href) || "#";
 }
 
-export const TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
+export const TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready", parked: "Parked" };
 const KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
 const TYPE_COLOR = {
   failed: "background:var(--red-bg);color:var(--red)",
   merge: "background:var(--green-bg);color:var(--green)",
   uat: "background:var(--blue-bg);color:var(--blue)",
   not_ready: "background:var(--amber-bg);color:var(--amber)",
+  parked: "background:var(--amber-bg);color:var(--amber)",
 };
 
 export function rowType(row) {
@@ -205,6 +206,24 @@ export async function loadAttention(root, fetcher) {
   return data;
 }
 
+/** "Autopilot running · 2 projects · ends ~02:30"; empty string when no run is active (#3030). */
+export function autopilotChipText(ap) {
+  if (!ap || !ap.active) return "";
+  const d = new Date(ap.est_end || ap.stop_at || "");
+  const t = isNaN(d.getTime()) ? "" : " · ends ~" + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  const n = Number(ap.project_count) || 0;
+  return "Autopilot running · " + n + " project" + (n === 1 ? "" : "s") + t;
+}
+
+export async function loadAutopilotChip(root, fetcher) {
+  const host = root.querySelector('[data-ref="overview.autopilot-chip"]');
+  if (!host) return;
+  let text = "";
+  try { text = autopilotChipText((await (fetcher || _json)("/api/status")).autopilot); } catch (_) { /* hide chip */ }
+  host.textContent = text;
+  host.hidden = !text;
+}
+
 export async function loadUsage(root, fetcher) {
   const host = root.querySelector('[data-ref="overview.usage"]');
   if (!host) return;
@@ -250,6 +269,7 @@ export function mount(root) {
     }
   });
   loadUsage(root);
+  loadAutopilotChip(root);
   if (globalThis.commanderOverviewTable) globalThis.commanderOverviewTable.loadProjects(root);
   if (globalThis.commanderOverviewEnv) globalThis.commanderOverviewEnv.loadEnvironments(root);
   return loadAttention(root).catch((e) => {

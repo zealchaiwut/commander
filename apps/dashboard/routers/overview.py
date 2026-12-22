@@ -62,6 +62,7 @@ def _base(slug: str) -> str:
 # UX-A6 (#2839): the mock's four public types, one per internal kind.
 TYPE_OF_KIND = {"failed": "failed", "ready_to_merge": "merge",
                 "uat_waiting": "uat", "not_ready": "not_ready"}
+PARKED_REASON = "Parked by autopilot"
 
 
 def _row(kind: str, repo: str, slug: str, name: str, sprint: str | None,
@@ -264,7 +265,40 @@ def collect_attention_rows() -> list[dict]:
         except Exception:  # unknown / deleted / unreadable project
             continue
     rows = [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+    rows = _mark_parked(rows)
     return drop_running_not_ready(rows, _running_pairs())
+
+
+def _mark_parked(rows: list[dict]) -> list[dict]:
+    """Tickets the latest autopilot run parked surface as ``parked`` rows (#3030).
+
+    A parked ticket that already has a failed row is relabelled in place (no
+    duplicate); one without is added after the failed rows. Never raises."""
+    try:
+        from services.sprint_manager.autopilot_view import parked_tickets  # noqa: PLC0415
+        from .sprints import _commander_repo_root  # noqa: PLC0415
+        parked = parked_tickets(_commander_repo_root())
+    except Exception:
+        return rows
+    by_key = {(r["repo"], r["ticket"]): r for r in rows if r["kind"] == "failed"}
+    names = {p["repo"]: p for p in projects_module.load_projects()}
+    extra: list[dict] = []
+    for p in parked:
+        href = f"/autopilot/{quote(p['autopilot_id'], safe='')}"
+        existing = by_key.get((p["repo"], p["ticket"]))
+        if existing:
+            existing.update(type="parked", reason=PARKED_REASON, href=href)
+            continue
+        slug = p["repo"].split("/")[-1]
+        proj = names.get(p["repo"])
+        name = _project_identity(p["repo"], proj, slug)["name"] if proj else slug
+        row = _row("failed", p["repo"], slug, name, p["sprint"], p["ticket"],
+                   p["detail"], href, [{"type": "open_night", "label": "Open night", "href": href}],
+                   reason=PARKED_REASON)
+        row["type"] = "parked"
+        extra.append(row)
+    idx = max((i for i, r in enumerate(rows) if r["kind"] == "failed"), default=-1) + 1
+    return rows[:idx] + extra + rows[idx:]
 
 
 def _last_run_stats(repo: str) -> dict:

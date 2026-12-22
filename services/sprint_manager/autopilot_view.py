@@ -186,8 +186,24 @@ def global_summary(repo_root: Path) -> dict:
         return {"active": False, "ever_run": bool(runs),
                 "autopilot_id": runs[-1]["autopilot_id"] if runs else None,
                 "status": runs[-1].get("status") if runs else None, "stop_at": None}
+    fig = report_figures(rec)
     return {"active": True, "ever_run": True, "autopilot_id": rec["autopilot_id"],
-            "status": display_status(rec, repo_root), "stop_at": rec.get("stop_at")}
+            "status": display_status(rec, repo_root), "stop_at": rec.get("stop_at"),
+            "est_end": rec.get("est_end") or rec.get("stop_at"),
+            "project_count": len(rec["queues"]),
+            "projects": [{"project": q["project"], **{k: position(q)[k] for k in ("done", "total")}}
+                         for q in rec["queues"]],
+            "current": current_step(rec), "repairs": fig["repairs"], "parked": fig["parked"]}
+
+
+def parked_tickets(repo_root: Path) -> list[dict]:
+    """Tickets the latest autopilot run parked: ``[{repo, ticket, sprint, autopilot_id, detail}]``."""
+    rec = latest_run(repo_root)
+    if not rec:
+        return []
+    return [{"repo": q["project"], "ticket": int(t), "sprint": s["label"],
+             "autopilot_id": rec["autopilot_id"], "detail": s.get("detail") or ""}
+            for q in rec["queues"] for s in q["sprints"] for t in (s.get("failed") or [])]
 
 
 STOP_TEXT = {

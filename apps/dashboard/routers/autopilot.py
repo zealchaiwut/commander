@@ -115,7 +115,18 @@ def build_ops(project: str):
 
     def dispatch(sprint: str, tickets: list[int]) -> dict:
         cwd = Path(resolve_project_path(project))
+        # Same helper the HTTP dispatch endpoints use. Unlike them, a missing
+        # sprint branch is fatal here: without it reviewer, documentor, sprint
+        # guard, full-suite gate and sprint PR are all skipped.
+        from services.sprint_manager.sprint_branch import ensure_sprint_branch
+        try:
+            sprint_branch = ensure_sprint_branch(sprint, repo, cwd=str(cwd)) if repo else None
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"sprint branch unavailable for {sprint}: {exc}") from exc
+        if not sprint_branch:
+            raise RuntimeError(f"sprint branch unavailable for {sprint}: no repo resolved")
         run = start_overnight(sprint, tickets, repo=repo, repo_root=repo_root, cwd=cwd,
+                              sprint_branch=sprint_branch,
                               max_retries=0, config=load_project_config(cwd), started_by="autopilot",
                               github_client=github_client, background=False)
         last = (run.dispatch_run_ids or [None])[-1]
@@ -126,7 +137,14 @@ def build_ops(project: str):
         return {"run_id": last, "ok": run.status == "done" and not failed, "failed": failed}
 
     def wrap_up(sprint: str) -> dict:
-        return {"ok": True}  # reviewer/documentor/PR already run inside dispatch
+        # Reviewer/documentor/PR run inside dispatch; only report ok when the
+        # run actually opened a sprint PR on a sprint branch.
+        runs = list_dispatch_runs(repo_root, statuses=frozenset({"queued", "running", "paused", "done", "failed", "stopped"}), sprint_label=sprint, repo=repo)
+        for data in runs:
+            if data.get("sprint_branch") and data.get("sprint_pr_number") and not data.get("sprint_pr_error"):
+                return {"ok": True}
+        err = next((d.get("sprint_pr_error") for d in runs if d.get("sprint_pr_error")), None)
+        return {"ok": False, "reason": err or "no sprint branch/PR from dispatch (reviewer and gate did not run)"}
 
     def merge(sprint: str) -> dict:
         from .sprints import CompleteAfterDispatchBody, complete_after_dispatch_endpoint

@@ -215,6 +215,7 @@ globalThis.runHeaderInit = runHeaderInit;
 runHeaderInit();
 import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
 import { apBannerInit } from "./run/autopilot-banner.js";
+import { mountNight } from "./autopilot/night.js";
 globalThis.apBannerInit = apBannerInit;
 globalThis.runTicketsUpdate = runTicketsUpdate;
 globalThis.runTicketsInit = runTicketsInit;
@@ -290,3 +291,5 @@ import * as _overviewTable from "./overview/projects-table.js";
 globalThis.commanderOverviewTable = _overviewTable;
 import * as _overviewEnv from "./overview/environments.js";
 globalThis.commanderOverviewEnv = _overviewEnv;
+
+globalThis.commanderAutopilotNight = { mount: (root) => mountNight(root) };

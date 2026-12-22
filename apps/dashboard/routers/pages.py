@@ -152,6 +152,13 @@ async def root(request: Request):
     return _serve_html(_STATIC_DIR / "overview.html")
 
 
+@router.get("/autopilot")
+@router.get("/autopilot/{autopilot_id}")
+async def autopilot_night_page(autopilot_id: str | None = None):
+    """Autopilot night page (#3029): active run, else latest; or one run by id."""
+    return _serve_html(_STATIC_DIR / "autopilot.html")
+
+
 @router.get("/brief")
 async def brief_redirect():
     """Legacy /brief bookmarks → daily brief home at /."""

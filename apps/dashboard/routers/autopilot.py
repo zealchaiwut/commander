@@ -133,9 +133,40 @@ def build_ops(project: str):
             sprint, CompleteAfterDispatchBody(project=project, uat_signoff=False)))
         return {"ok": bool(res.get("ok")) if isinstance(res, dict) else False}
 
+    def merged_tickets(sprint: str) -> list[int]:
+        """Tickets that reached the sprint branch: the tester moved them to UAT."""
+        num = int(sprint.rsplit("-", 1)[-1])
+        issues = github_client.list_issues(num, repo_name=repo)
+        return sorted(i["number"] for i in issues
+                      if github_client.classify_issue(i) == "uat")
+
+    def usage_pct() -> Optional[float]:
+        from services.sprint_manager.overnight_queue import usage_pct as _pct
+        from .usage import get_usage_summary
+        return _pct(get_usage_summary("today"))
+
+    def mark_pending_signoff(sprint: str) -> None:
+        """Add the merged sprint to the pending-signoff list. No UAT deploy,
+        no sign-off: the operator does that in the morning."""
+        import json
+        from services.sprint_manager.sprint_planner import PENDING_SIGNOFF_STATUS
+        path = Path(resolve_project_path(project)) / ".commander" / "sprints" / f"{sprint}.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {"label": sprint, "project": project}
+        data["status"] = PENDING_SIGNOFF_STATUS
+        data["merged_by"] = "autopilot"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(path)
+
     return AutopilotOps(active_run=active_run, wait_run=wait_run, readiness=readiness,
                         preflight_fix=preflight_fix, open_tickets=open_tickets,
-                        dispatch=dispatch, wrap_up=wrap_up, merge=merge)
+                        dispatch=dispatch, wrap_up=wrap_up, merge=merge,
+                        merged_tickets=merged_tickets, usage_pct=usage_pct,
+                        mark_pending_signoff=mark_pending_signoff)
 
 
 def resume_on_startup() -> list[str]:
@@ -168,6 +199,16 @@ def autopilot_get(autopilot_id: str):
     rec = ar.load_run(autopilot_id, _repo_root())
     if rec is None:
         raise HTTPException(status_code=404, detail=f"unknown autopilot run: {autopilot_id}")
+    return rec
+
+
+@router.post("/api/autopilot/{autopilot_id}/resume")
+def autopilot_resume(autopilot_id: str):
+    """Resume a run paused at usage_pause_pct."""
+    from services.sprint_manager import autopilot_runner as ar
+    rec = ar.resume_paused(autopilot_id, build_ops, repo_root=_repo_root())
+    if rec is None:
+        raise HTTPException(status_code=409, detail="run is not paused")
     return rec
 
 

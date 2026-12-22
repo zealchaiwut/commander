@@ -43,6 +43,10 @@ STOP_FAILED = "sprint_failed"
 STOP_REQUESTED = "stopped"
 STOP_AT = "stop_at"
 STOP_MAX_SPRINTS = "max_sprints"
+STOP_NOTHING_MERGED = "nothing_merged"
+STOP_MERGE_FAILED = "merge_failed"
+STOP_USAGE = "usage_pause"
+PAUSED = "paused"
 
 
 def _now() -> str:
@@ -63,6 +67,13 @@ class AutopilotOps:
     wrap_up(sprint) -> {"ok": bool}      review/PR/summary present
     merge(sprint) -> {"ok": bool}
     wait_slot(on_wait, on_acquired) -> None   admission through the ICA cap
+    merged_tickets(sprint) -> [int]      tickets merged into the sprint branch
+        (#3013). When provided, a sprint with parked tickets still merges if at
+        least one ticket merged; when absent the legacy rule applies (any
+        failed ticket parks the sprint).
+    usage_pct() -> float | None          highest usage % now (#3013)
+    mark_pending_signoff(sprint) -> None record a merged sprint for the
+        morning sign-off list. Autopilot never deploys UAT or signs off.
     """
     active_run: Callable[[], Optional[dict]]
     wait_run: Callable[[str], dict]
@@ -73,6 +84,9 @@ class AutopilotOps:
     wrap_up: Callable[[str], dict]
     merge: Callable[[str], dict]
     wait_slot: Optional[Callable[[Callable[[], None], Callable[[], None]], None]] = None
+    merged_tickets: Optional[Callable[[str], list]] = None
+    usage_pct: Optional[Callable[[], Optional[float]]] = None
+    mark_pending_signoff: Optional[Callable[[str], None]] = None
 
 
 def default_wait_slot(on_wait: Callable[[], None], on_acquired: Callable[[], None]) -> None:
@@ -171,7 +185,9 @@ class _QueueRunner:
         self.repo_root = repo_root
         self.stop_at = stop_at
         self.now_fn = now_fn
-        self.max_sprints = int((rec.get("policy") or {}).get("max_sprints_per_queue") or 10)
+        policy = rec.get("policy") or {}
+        self.max_sprints = int(policy.get("max_sprints_per_queue") or 10)
+        self.usage_pause_pct = float(policy.get("usage_pause_pct") or 90)
 
     def _save(self) -> None:
         save_run(self.rec, self.repo_root)
@@ -188,6 +204,15 @@ class _QueueRunner:
         if self.stop_at and self.now_fn() >= self.stop_at:
             return STOP_AT
         return None
+
+    def _usage_exceeded(self) -> bool:
+        if self.ops.usage_pct is None:
+            return False
+        try:
+            pct = self.ops.usage_pct()
+        except Exception:  # noqa: BLE001 — unreadable usage must not stop a run
+            return False
+        return pct is not None and pct >= self.usage_pause_pct
 
     def _attach_existing(self) -> None:
         """A sprint already running for this project becomes sprint 1."""
@@ -221,7 +246,10 @@ class _QueueRunner:
                 if s["state"] not in TERMINAL_SPRINT:
                     s["state"] = "failed" if s["state"] != "queued" else "skipped"
                     s["detail"] = f"runner error: {exc}"
-        q["state"] = "done" if q["stop_reason"] is None else "stopped"
+        if q["stop_reason"] == STOP_USAGE:
+            q["state"] = PAUSED
+        else:
+            q["state"] = "done" if q["stop_reason"] is None else "stopped"
         self._save()
 
     def _loop(self) -> None:
@@ -234,6 +262,12 @@ class _QueueRunner:
             reason = q["stop_reason"] or self._boundary_stop()
             if reason is None and started >= self.max_sprints:
                 reason = STOP_MAX_SPRINTS
+            if reason is None and self._usage_exceeded():
+                # Pause, not stop: remaining sprints stay queued so the run
+                # can be resumed once usage allows.
+                q["stop_reason"] = STOP_USAGE
+                self._save()
+                return
             if reason:
                 q["stop_reason"] = q["stop_reason"] or reason
                 self._set(sprint, "skipped", f"queue stopped: {q['stop_reason']}")
@@ -241,7 +275,7 @@ class _QueueRunner:
             started += 1
             self._run_sprint(sprint)
             if sprint["state"] == "failed":
-                q["stop_reason"] = STOP_FAILED
+                q["stop_reason"] = sprint.get("stop_reason") or STOP_FAILED
             elif sprint["state"] == "parked" and sprint.get("detail") == "not ready":
                 q["stop_reason"] = STOP_NOT_READY
 
@@ -281,7 +315,19 @@ class _QueueRunner:
             self._set(sprint, "running")
             result = self._execute(sprint)
             sprint["failed"] = list(result.get("failed") or [])
-            if not result.get("ok"):
+            if self.ops.merged_tickets is not None:
+                # Parked (failed/needs-human) tickets do not fail the sprint on
+                # their own: success is judged on what actually merged.
+                merged = list(self.ops.merged_tickets(label) or [])
+                sprint["merged"] = merged
+                if result.get("crashed"):
+                    self._set(sprint, "failed", result.get("error") or "dispatch failed")
+                    return
+                if not merged:
+                    sprint["stop_reason"] = STOP_NOTHING_MERGED
+                    self._set(sprint, "failed", "nothing merged")
+                    return
+            elif not result.get("ok"):
                 if result.get("crashed"):
                     self._set(sprint, "failed", result.get("error") or "dispatch failed")
                 else:
@@ -297,8 +343,11 @@ class _QueueRunner:
         if state == "merging":
             self._set(sprint, "merging")
             if not self.ops.merge(label).get("ok"):
+                sprint["stop_reason"] = STOP_MERGE_FAILED
                 self._set(sprint, "failed", "merge failed")
                 return
+            if self.ops.mark_pending_signoff is not None:
+                self.ops.mark_pending_signoff(label)
         self._set(sprint, "done")
 
     def _execute(self, sprint: dict) -> dict:
@@ -362,8 +411,9 @@ def execute_autopilot(
     for t in threads:
         t.join()
     stopped = stop_requested(rec["autopilot_id"], repo_root)
-    rec["status"] = "stopped" if stopped else "done"
-    rec["finished_at"] = _now()
+    paused = any(q["state"] == PAUSED for q in rec["queues"])
+    rec["status"] = "stopped" if stopped else (PAUSED if paused else "done")
+    rec["finished_at"] = None if rec["status"] == PAUSED else _now()
     save_run(rec, repo_root)
     return rec
 
@@ -383,6 +433,26 @@ def start_autopilot(
     threading.Thread(target=execute_autopilot, kwargs=kwargs,
                      name=f"autopilot-{rec['autopilot_id']}", daemon=True).start()
     return rec
+
+
+def resume_paused(
+    autopilot_id: str,
+    ops_for: Callable[[str], AutopilotOps],
+    *,
+    repo_root: Path,
+    background: bool = True,
+) -> Optional[dict]:
+    """Resume a run paused for usage; the paused queues pick up at the next
+    queued sprint. Returns the record, or None if it is not paused."""
+    rec = load_run(autopilot_id, repo_root)
+    if rec is None or rec.get("status") != PAUSED or stop_requested(autopilot_id, repo_root):
+        return None
+    for q in rec["queues"]:
+        if q["state"] == PAUSED:
+            q["state"] = "running"
+            q["stop_reason"] = None
+    rec["status"] = "running"
+    return start_autopilot(rec, ops_for, repo_root=repo_root, background=background)
 
 
 def resume_interrupted(

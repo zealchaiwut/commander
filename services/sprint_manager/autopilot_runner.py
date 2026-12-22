@@ -19,6 +19,7 @@ machine is testable without GitHub, agents or a server.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -209,6 +210,33 @@ def log_repair(rec: dict, project: str, sprint: str, level: str, action: str,
     return entry
 
 
+# ── notifications (#3016) ────────────────────────────────────────────────────
+
+
+def _default_notify(title: str, body: str, link: str) -> None:
+    import notifier  # noqa: PLC0415 — dashboard module, only importable in-server
+    notifier.NtfyNotifier().send(title, body, link)
+
+
+notify_sink: Callable[[str, str, str], None] = _default_notify
+
+
+def _run_link(rec: dict) -> str:
+    base = (os.environ.get("COMMANDER_PUBLIC_URL") or "http://localhost:8000").rstrip("/")
+    return f"{base}/autopilot/{rec['autopilot_id']}"
+
+
+def notify(rec: dict, kind: str, title: str, body: str) -> None:
+    """Send one ntfy if the policy allows ``kind``; never raises. No per-ticket kind."""
+    flags = (rec.get("policy") or {}).get("notify") or {}
+    if not flags.get(kind, True):
+        return
+    try:
+        notify_sink(title, body, _run_link(rec))
+    except Exception:  # noqa: BLE001 — a notification must not break a run
+        pass
+
+
 def new_run_record(
     projects: list[dict], policy: dict, stop_at_resolved: Optional[str] = None,
 ) -> dict:
@@ -312,6 +340,8 @@ class _QueueRunner:
             q["state"] = "done" if q["stop_reason"] is None else "stopped"
             if q["state"] == "stopped":
                 emit_event(self.rec, "queue_stopped", q["project"], reason=q["stop_reason"])
+                notify(self.rec, "stop", f"Queue stopped: {q['project']}",
+                       f"Stopped: {q['stop_reason']}")
         self._save()
 
     def _loop(self) -> None:
@@ -342,6 +372,14 @@ class _QueueRunner:
             for t in sprint.get("failed") or []:
                 emit_event(self.rec, "ticket_parked", q["project"],
                            sprint=sprint["label"], ticket=t)
+            if sprint.get("failed"):  # one message per sprint, not per ticket
+                ids = ", ".join(f"#{t}" for t in sprint["failed"])
+                notify(self.rec, "parked", f"Ticket parked: {q['project']}",
+                       f"{sprint['label']}: {ids}")
+            if sprint.get("needs_human"):
+                ids = ", ".join(f"#{t}" for t in sprint["needs_human"])
+                notify(self.rec, "needs_human", f"Needs you: {q['project']}",
+                       f"{sprint['label']}: {ids}")
             if sprint["state"] == "done":
                 emit_event(self.rec, "sprint_merged", q["project"], sprint=sprint["label"],
                            merged=sprint.get("merged") or [])
@@ -402,6 +440,8 @@ class _QueueRunner:
             self._set(sprint, "running")
             result = self._execute(sprint)
             sprint["failed"] = list(result.get("failed") or [])
+            if result.get("needs_human"):
+                sprint["needs_human"] = list(result["needs_human"])
             if self.ops.merged_tickets is not None:
                 # Parked (failed/needs-human) tickets do not fail the sprint on
                 # their own: success is judged on what actually merged.
@@ -505,6 +545,10 @@ def execute_autopilot(
     rec["finished_at"] = None if rec["status"] == PAUSED else _now()
     if rec["status"] != PAUSED:
         emit_event(rec, "autopilot_finished", status=rec["status"])
+        if not rec.get("report_notified"):
+            rec["report_notified"] = True
+            notify(rec, "morning_report", "Autopilot morning report",
+                   "Your overnight autopilot run has finished.")
     save_run(rec, repo_root)
     return rec
 

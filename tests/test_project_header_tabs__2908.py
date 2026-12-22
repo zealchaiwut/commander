@@ -76,8 +76,7 @@ def test_ac_health_strip_only_in_history_view(page):
 
 def test_ac_refresh_default_on_30s(page):
     html, ids = page
-    # the served pill label defaults to 30s and the red off state is gone
-    m = re.search(r'id="smgmt-ar-pill-label">([^<]*)<', html)
-    assert m and m.group(1) == "30s"
+    # the ticker defaults to 30s and the red off state is gone
+    assert re.search(r"let _arInterval\s*=\s*30\b", html)
     off = re.search(r"\.smgmt-ar-pill\.is-off\s*\{([^}]*)\}", html)
     assert off and "red" not in off.group(1)

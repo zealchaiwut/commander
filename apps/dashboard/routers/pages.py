@@ -279,6 +279,12 @@ async def settings_dev_report_page():
     return _serve_html(_STATIC_DIR / "report.html")
 
 
+@router.get("/design")
+async def design_page():
+    """Storybook-style page showing every design-system component (#3002)."""
+    return _serve_html(_STATIC_DIR / "design.html")
+
+
 @router.get("/report")
 async def report_page():
     """Old Dev Report URL — redirects to its Global settings home (#2860)."""

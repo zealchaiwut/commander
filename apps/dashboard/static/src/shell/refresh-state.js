@@ -19,5 +19,7 @@ export function resolveAutoRefreshInterval(raw) {
 /** Which of the Live chip / stale hint to show. Never both. */
 export function headerFreshness(liveState, staleText) {
   const live = liveState === "live";
-  return { showLive: live, staleText: live ? "" : staleText || "" };
+  // Stale text is shown only while Paused ("offline"); never while Live or pending.
+  const paused = liveState === "offline" || liveState === "paused";
+  return { showLive: live, staleText: paused ? staleText || "" : "" };
 }

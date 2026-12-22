@@ -1,4 +1,4 @@
-/* Overview page: environments table + disabled Remote dispatch placeholder (issue #2496).
+/* Overview page: environments table (issue #2496).
  *
  * Rows come from the existing GET /api/deploy/overview; per-env status from
  * GET /api/projects/{slug}/environments/{env}/run-state. No new endpoints.
@@ -26,7 +26,7 @@ export function shortSha(sha) {
 export function driftInfo(n) {
   if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return { text: EMPTY, behind: false };
   if (n === 0) return { text: "In sync", behind: false };
-  return { text: n + (n === 1 ? " commit behind" : " commits behind"), behind: true };
+  return { text: n + " behind", behind: true };
 }
 
 export function rowHtml(card, state) {
@@ -35,9 +35,10 @@ export function rowHtml(card, state) {
   const d = driftInfo(card.commits_behind);
   const stale = card.drift_stale === true && typeof card.commits_behind === "number";
   const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
-  const driftCell = (d.behind
-    ? '<span class="ov-chip" style="background:var(--amber-bg);color:var(--amber)">' + esc(d.text) + "</span>"
-    : esc(d.text)) + (stale ? '<span class="ov-stale" title="Drift is older than 5 minutes' + esc(age) + '"> stale</span>' : "");
+  const tip = stale ? ' title="Drift is older than 5 minutes' + esc(age) + '"' : "";
+  const driftCell = d.text === EMPTY ? esc(d.text)
+    : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' +
+      (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc(d.text) + "</span>";
   return '<tr data-ref="overview.environments.row" data-project="' + esc(card.project) + '" data-env="' + esc(card.env) + '">' +
     '<td style="font-weight:600">' + esc(card.env) + "</td>" +
     '<td class="ovt-mono">' + esc(card.branch || EMPTY) + "</td>" +

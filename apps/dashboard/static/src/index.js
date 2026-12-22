@@ -75,6 +75,9 @@ import {
   _psCleanupPaneClose,
   _psCleanupPaneConfirm,
 } from "./settings/cleanup.js";
+import { deployChipHtml, deployDate, confirmThen } from "./deploy/deploy-ui.js";
+import { pickRepo, rejectedBlockHtml, draftCheckboxHtml } from "./bulk-create/create-ui.js";
+import { shouldShowSuggestion } from "./settings/estimation.js";
 import "./sprint-board/index.js";
 import { failureDrawerInit } from "./sprint-board/failure-drawer.js";
 failureDrawerInit();
@@ -132,6 +135,13 @@ root.testFilesCleanupConfirm = testFilesCleanupConfirm;
 root.psStaleBranchesScan = psStaleBranchesScan;
 root.psPruneMergedBranches = psPruneMergedBranches;
 root.psCleanupLogClear = psCleanupLogClear;
+root.shouldShowSuggestion = shouldShowSuggestion;
+root.bcPickRepo = pickRepo;
+root.bcRejectedBlockHtml = rejectedBlockHtml;
+root.bcDraftCheckboxHtml = draftCheckboxHtml;
+root.deployChipHtml = deployChipHtml;
+root.deployDate = deployDate;
+root.confirmThen = confirmThen;
 root.psCleanupModalConfirm = psCleanupModalConfirm;
 root._psCleanupModalClose = _psCleanupModalClose;
 root._psCleanupPaneClose = _psCleanupPaneClose;

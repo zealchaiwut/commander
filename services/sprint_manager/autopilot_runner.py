@@ -66,8 +66,9 @@ class AutopilotOps:
     open_tickets(sprint) -> [int]
     dispatch(sprint, tickets) -> {"run_id", "ok": bool, "failed": [int]}
         overnight dispatch, continue-past-failure; blocks until it ends
-    wrap_up(sprint) -> {"ok": bool}      review/PR/summary present
-    merge(sprint) -> {"ok": bool}
+    wrap_up(sprint, run_id) -> {"ok": bool}  the current run is done with its
+        own sprint PR (#3048)
+    merge(sprint, run_id) -> {"ok": bool}    merge that run's PR only
     wait_slot(on_wait, on_acquired) -> None   admission through the ICA cap
     merged_tickets(sprint) -> [int]      tickets merged into the sprint branch
         (#3013). When provided, a sprint with parked tickets still merges if at
@@ -83,8 +84,8 @@ class AutopilotOps:
     preflight_fix: Callable[[str], dict]
     open_tickets: Callable[[str], list]
     dispatch: Callable[[str, list], dict]
-    wrap_up: Callable[[str], dict]
-    merge: Callable[[str], dict]
+    wrap_up: Callable[..., dict]
+    merge: Callable[..., dict]
     wait_slot: Optional[Callable[[Callable[[], None], Callable[[], None]], None]] = None
     merged_tickets: Optional[Callable[[str], list]] = None
     usage_pct: Optional[Callable[[], Optional[float]]] = None
@@ -543,14 +544,17 @@ class _QueueRunner:
             state = "wrap_up"
         if state == "wrap_up":
             self._set(sprint, "wrap_up")
-            wrap = self.ops.wrap_up(label)
+            if not sprint.get("run_id"):
+                self._set(sprint, "failed", "no dispatch run recorded for this sprint")
+                return
+            wrap = _with_run_id(self.ops.wrap_up, label, sprint.get("run_id"))
             if not wrap.get("ok"):
                 self._set(sprint, "failed", wrap.get("reason") or "wrap-up failed")
                 return
             state = "merging"
         if state == "merging":
             self._set(sprint, "merging")
-            if not self.ops.merge(label).get("ok"):
+            if not _with_run_id(self.ops.merge, label, sprint.get("run_id")).get("ok"):
                 sprint["stop_reason"] = STOP_MERGE_FAILED
                 self._set(sprint, "failed", "merge failed")
                 return
@@ -567,8 +571,10 @@ class _QueueRunner:
             sprint["attached"] = True
             self._save()
             return self._watch_stop(sprint, lambda: self.ops.wait_run(active["run_id"]))  # no new dispatch
-        if sprint["attached"] and sprint["run_id"]:
-            # Attached run already finished (e.g. while we were down).
+        if sprint.get("run_id"):
+            # Our own or an attached run, saved at creation (#3049): finished or
+            # interrupted while we were down. Running/queued tickets of an
+            # interrupted run come back in ``failed`` and are parked.
             res = self._watch_stop(sprint, lambda: self.ops.wait_run(sprint["run_id"]))
             if res.get("ok") or res.get("failed"):
                 return res
@@ -578,13 +584,46 @@ class _QueueRunner:
         self._wait_slot()
         sprint["tickets"] = tickets
         self._save()
+        def on_created(run_id: str) -> None:
+            sprint["run_id"] = run_id
+            self._save()  # persisted before any ticket finishes (#3049)
+
         try:
-            res = self._watch_stop(sprint, lambda: self.ops.dispatch(label, tickets))
+            res = self._watch_stop(sprint, lambda: _dispatch_with_callback(self.ops.dispatch, label, tickets, on_created))
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "crashed": True, "error": str(exc), "failed": []}
         sprint["run_id"] = res.get("run_id")
         self._save()
         return res
+
+
+def _dispatch_with_callback(fn: Callable, label: str, tickets: list, cb: Callable) -> dict:
+    """Call dispatch with ``on_run_created`` when the op accepts it (#3049)."""
+    import inspect
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return fn(label, tickets)
+    if "on_run_created" in params or any(p.kind is p.VAR_KEYWORD for p in params.values()):
+        return fn(label, tickets, on_run_created=cb)
+    return fn(label, tickets)
+
+
+def _with_run_id(fn: Callable, label: str, run_id: Optional[str]) -> dict:
+    """Call a wrap_up/merge op with the current run id (#3048).
+
+    Ops that predate the run_id parameter (single-argument callables) are
+    still called with the label only.
+    """
+    import inspect
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return fn(label)
+    if any(p.kind is p.VAR_POSITIONAL for p in params) or len(
+            [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]) >= 2:
+        return fn(label, run_id)
+    return fn(label)
 
 
 def _parse_stop_at(rec: dict) -> Optional[datetime]:

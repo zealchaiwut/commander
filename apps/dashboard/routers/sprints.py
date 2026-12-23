@@ -700,6 +700,8 @@ class CompleteAfterDispatchBody(BaseModel):
     uat_signoff: bool = False
     preview: bool = False
     dry_run: bool = False
+    # Autopilot passes its current run so only that run's PR is merged (#3048).
+    run_id: str | None = None
 
 
 def _finish_summary_error(finish_result) -> str | None:
@@ -787,6 +789,7 @@ async def complete_after_dispatch_endpoint(
         list_uat_fn=lambda repo_name=None: github_client.list_open_uat_issues(
             repo_name=repo_name
         ),
+        run_id=body.run_id,
     )
     if not lookup.get("ok"):
         raise HTTPException(

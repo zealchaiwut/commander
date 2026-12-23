@@ -3873,6 +3873,15 @@
       padding: 12px 16px;
       margin-bottom: 16px;
     }
+    .smgmt-focus-guide:empty { display: none; }
+    .plan-draft-head { display: flex; align-items: center; gap: 10px; }
+    .plan-draft-meta { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+    .plan-draft-spacer { flex: 1; }
+    .plan-run-overnight { height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #4F46E5; color: #4F46E5; background: transparent; border-radius: 8px; font: 600 13px Inter, system-ui, sans-serif; letter-spacing: 0; text-transform: none; cursor: pointer; }
+    .plan-run-overnight[disabled] { opacity: .45; cursor: not-allowed; }
+    .plan-empty-draft { text-align: center; }
+    .plan-empty-draft-title { font-weight: 600; }
+    .plan-empty-draft-hint { font-weight: 400; color: #71717A; margin-top: 2px; }
     .smgmt-focus-guide-title {
       font-size: 12px; font-weight: 700; letter-spacing: .08em;
       text-transform: uppercase; color: var(--text-muted);
@@ -9592,10 +9601,6 @@
           <!-- Focus Guide (issue #1044) — synthesized from board state by _smgmtFocusGuideHtml -->
           <div class="smgmt-focus-guide" id="smgmt-focus-guide" aria-live="polite"></div>
 
-          <div class="plan-overnight-bar" style="display:flex;justify-content:flex-end;padding:0 0 10px">
-            <button type="button" class="plan-row-btn" id="plan-run-overnight" data-ref="ap.run-overnight"
-                    onclick="smgmtOpenRunOvernight()"><i class="ti ti-moon"></i> Run overnight</button>
-          </div>
           <div class="plan-split">
             <div id="smgmt-sprint-list" class="smgmt-sprint-list">
               <div id="smgmt-loading"><div class="skel-block" role="status" aria-busy="true" aria-label="Loading sprints"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div><div class="skel skel-row" style="width:56%"></div></div></div>

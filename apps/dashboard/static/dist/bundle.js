@@ -8850,12 +8850,24 @@ ${log || ""}`;
       cards += `</div>`;
     }
     {
-      const draftLabel = draftLabels.length === 1 ? "Draft: 1" : `Draft: ${draftLabels.length}`;
-      cards += sectionLabel(draftLabel, "smgmt-section-draft");
-      cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
-      cards += draftLabels.map(_buildCard).join("");
-      cards += planNewSprintTargetHtml();
-      cards += `</div>`;
+      const allDraftTickets = draftLabels.flatMap((l) => bySprint[l] || []);
+      const est = _smgmtTicketsEstBreakdown(allDraftTickets);
+      const n = allDraftTickets.length;
+      const meta = n ? `${n} ticket${n === 1 ? "" : "s"}${est.totalMin ? ` \xB7 ${_smgmtFmtBudgetHours(est.totalMin)}` : ""}` : "";
+      const anyReady = draftLabels.some((l) => {
+        const rd = planGetReadiness(l);
+        return rd && rd.ready;
+      });
+      const tip = anyReady ? "" : ' title="No sprint is ready to run yet"';
+      cards += `<div class="plan-draft-head smgmt-section-label smgmt-section-draft"><span class="plan-draft-title">DRAFT \xB7 ${draftLabels.length}</span>` + (meta ? `<span class="plan-draft-meta">${escHtml(meta)}</span>` : "") + `<span class="plan-draft-spacer"></span><span class="plan-run-overnight-wrap"${tip}><button type="button" class="plan-run-overnight" id="plan-run-overnight" data-ref="ap.run-overnight"${anyReady ? "" : " disabled"} onclick="smgmtOpenRunOvernight()"><i class="ti ti-moon"></i> Run overnight</button></span></div>`;
+      if (draftLabels.length === 0) {
+        cards += `<div class="smgmt-sprint-unit plan-new-sprint plan-empty-draft" data-ref="plan.new-sprint" role="button" tabindex="0"><div class="plan-empty-draft-title">No draft sprints.</div><div class="plan-empty-draft-hint">Turn backlog tickets into a sprint with Bulk create.</div></div>`;
+      } else {
+        cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
+        cards += draftLabels.map(_buildCard).join("");
+        cards += planNewSprintTargetHtml();
+        cards += `</div>`;
+      }
     }
     planPatchHtml(listEl, cards || '<div class="loading-msg">No sprints found.</div>');
     const _pfLabels = orderedLabels.filter((l) => !_smgmtRunningLabels.has(l) && !_smgmtFinishedLabels.has(l));
@@ -8868,6 +8880,15 @@ ${log || ""}`;
           const g = document.getElementById("smgmt-focus-guide");
           if (g && _lastGuideArgs)
             g.innerHTML = _smgmtFocusGuideHtml(..._lastGuideArgs);
+          const rb = document.getElementById("plan-run-overnight");
+          if (rb && draftLabels.some((x) => {
+            const r = planGetReadiness(x);
+            return r && r.ready;
+          })) {
+            rb.disabled = false;
+            if (rb.parentElement)
+              rb.parentElement.removeAttribute("title");
+          }
         });
       }
     }
@@ -10435,11 +10456,6 @@ ${log || ""}`;
         text: draftRd && !draftRd.ready ? escHtml(planReadinessSentence(draftDisplay, draftRd)) : `Finish planning ${escHtml(draftDisplay)}: ${goalNote} \xB7 ${headroomH}h headroom left`,
         priority: "low"
       });
-    } else {
-      steps.push({
-        text: "No draft sprint yet. Create one to start planning.",
-        priority: "low"
-      });
     }
     const resolved = [];
     for (const label of lineageLabels) {
@@ -10457,9 +10473,8 @@ ${log || ""}`;
       }
       resolved.push({ text: `${text}: resolved`, resolved: true });
     }
-    if (steps.length === 0) {
-      steps.push({ text: "Board is up to date.", priority: "low" });
-    }
+    if (steps.length === 0 && resolved.length === 0)
+      return "";
     const allSteps = [
       ...steps.map((s, i) => ({ ...s, num: i + 1 })),
       ...resolved.map((s) => ({ ...s, num: null }))
@@ -10471,6 +10486,24 @@ ${log || ""}`;
       return `<div class="smgmt-focus-step"><span class="smgmt-focus-num smgmt-focus-num--${s.priority}">${s.num}</span><span class="smgmt-focus-text">${s.text}</span></div>`;
     }).join("");
     return `<div class="smgmt-focus-guide-title">What to do, in order</div>` + stepHtml;
+  }
+  function _smgmtTicketsEstBreakdown(tickets) {
+    const sizeCounts = { S: 0, M: 0, L: 0, XL: 0 };
+    let totalMin = 0;
+    for (const t of tickets || []) {
+      const sz = _smgmtTicketSize(t);
+      if (sz && sizeCounts[sz] !== void 0)
+        sizeCounts[sz]++;
+      totalMin += _sizeMinutes(sz) || 0;
+    }
+    return { totalMin, sizeCounts };
+  }
+  function _smgmtFmtBudgetHours(minutes) {
+    if (minutes >= 60) {
+      const h = minutes / 60;
+      return Number.isInteger(h) ? `${h}h` : `${Math.round(h * 10) / 10}h`;
+    }
+    return `${minutes}m`;
   }
   function smgmtAddToDraft(issueNum, draftLabel) {
     if (!draftLabel)

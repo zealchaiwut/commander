@@ -37,7 +37,7 @@ def test_ac6_8_10_breakpoint_exactly_767_mobile_only():
 
 
 def test_ac7_desktop_only_screens():
-    assert _node("[m.isDesktopOnly('/project/x','?view=history'),m.isDesktopOnly('/project/x/deploy',''),m.isDesktopOnly('/project/x',''),m.isDesktopOnly('/project/x/bulk-create','')]") == [True, True, False, False]
+    assert _node("[m.isDesktopOnly('/project/x','?view=history'),m.isDesktopOnly('/project/x/deploy',''),m.isDesktopOnly('/project/x',''),m.isDesktopOnly('/project/x/bulk-create','')]") == [False, True, False, False]  # History is a mobile screen since #3061
 
 
 def test_existing_2932_frontend_suite():

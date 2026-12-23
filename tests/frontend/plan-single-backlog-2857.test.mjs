@@ -20,37 +20,9 @@ test('test_single_backlog__plan_renders_exactly_one_panel', () => {
   delete globalThis.document;
 });
 
-test('test_single_backlog__panel_contains_all_moved_controls', () => {
+test('test_single_backlog__panel_is_read_only_after_3057', () => {
   const h = planBacklogPanelHtml(state);
-  for (const s of ['S', 'M', 'L', 'XL']) assert.match(h, new RegExp(`data-filter="${s}"`));
   assert.match(h, /data-filter="unestimated"/);
-  assert.match(h, /data-bl-action="estimate"[^>]*>Estimate unsized/);
-  assert.match(h, /data-bl-action="cleanup"[^>]*>Clean up backlog/);
-  assert.match(h, /<select class="plan-bl-ms"[^>]*aria-label="Filter by milestone"/);
-  assert.match(h, /<option value="M1">/);
-});
-
-test('test_single_backlog__moved_controls_call_same_api', async () => {
-  const calls = []; let cleaned = 0;
-  globalThis.fetch = async (url, opts) => { calls.push([String(url), (opts || {}).method]); return { ok: true }; };
-  globalThis._smgmtRepo = () => 'o/r';
-  globalThis._smgmtShowToast = () => {};
-  globalThis._blCleanupBacklog = () => { cleaned++; };
-  let click;
-  const doc = { addEventListener: (ev, fn) => { if (ev === 'click') click = fn; }, querySelectorAll: () => [] };
-  planBacklogInit(doc);
-  const ev = (act) => ({
-    preventDefault() {},
-    target: { closest: (s) => (s === '[data-bl-action]' ? { dataset: { blAction: act } } : null) },
-  });
-  // seed backlog state via render
-  const mount = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
-  globalThis.document = { getElementById: () => mount };
-  planBacklogRender(tickets);
-  click(ev('estimate'));
-  await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(calls, [['/api/issues/2/estimate?repo=o%2Fr', 'POST']]);
-  click(ev('cleanup'));
-  assert.equal(cleaned, 1);
-  delete globalThis.document;
+  assert.match(h, /<select class="plan-bl-size"/);
+  assert.doesNotMatch(h, /data-bl-action|Estimate unsized|Clean up backlog|plan-bl-ms|Filter by milestone/);
 });

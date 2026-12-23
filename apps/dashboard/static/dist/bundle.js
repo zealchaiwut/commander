@@ -8051,27 +8051,13 @@ ${log || ""}`;
 
   // apps/dashboard/static/src/sprint-board/plan-backlog.js
   var _esc7 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "sit"];
-  var PLAN_BACKLOG_CHIPS = [...PLAN_BACKLOG_FILTERS, "S", "M", "L", "XL", "unestimated"];
-  var FILTER_TEXT = {
-    all: "All",
-    ready: "Ready",
-    "needs-ac": "Needs AC",
-    sit: "SIT",
-    S: "S",
-    M: "M",
-    L: "L",
-    XL: "XL",
-    unestimated: "Unestimated"
-  };
-  var _milestone = (t) => t && t.milestone && t.milestone.title || "";
+  var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "unestimated"];
+  var PLAN_BACKLOG_SIZES = ["S", "M", "L", "XL"];
+  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "No estimate" };
   var _labelNames = (t) => (t.labels || []).map((l) => typeof l === "string" ? l : l && l.name || "");
   function planTicketHasAc(t) {
     const body = (t && t.body || "").trim();
     return /^#{1,6}\s+(acceptance\s+criteria|acceptance)\b/im.test(body);
-  }
-  function planTicketIsSit(t) {
-    return _labelNames(t).some((n) => n.toLowerCase() === "sit");
   }
   function planTicketSize(t) {
     for (const n of _labelNames(t)) {
@@ -8081,133 +8067,64 @@ ${log || ""}`;
     }
     return null;
   }
-  function planFilterTickets(tickets, search, filter, milestone = "") {
+  function planSearchTickets(tickets, search) {
     const q = String(search || "").trim().toLowerCase().replace(/^#/, "");
-    return (tickets || []).filter((t) => {
-      if (q && !(String(t.title || "").toLowerCase().includes(q) || String(t.number).includes(q))) {
+    return (tickets || []).filter((t) => !q || String(t.title || "").toLowerCase().includes(q) || String(t.number).includes(q));
+  }
+  function planBacklogCounts(tickets, search) {
+    const base = planSearchTickets(tickets, search);
+    return {
+      all: base.length,
+      ready: base.filter(planTicketHasAc).length,
+      "needs-ac": base.filter((t) => !planTicketHasAc(t)).length,
+      unestimated: base.filter((t) => !planTicketSize(t)).length
+    };
+  }
+  function planFilterTickets(tickets, search, filter, size = "") {
+    return planSearchTickets(tickets, search).filter((t) => {
+      if (size && planTicketSize(t) !== size)
         return false;
-      }
-      if (milestone && _milestone(t) !== milestone)
-        return false;
-      if (["S", "M", "L", "XL"].includes(filter))
-        return planTicketSize(t) === filter;
       if (filter === "unestimated")
         return !planTicketSize(t);
       if (filter === "ready")
         return planTicketHasAc(t);
       if (filter === "needs-ac")
         return !planTicketHasAc(t);
-      if (filter === "sit")
-        return planTicketIsSit(t);
       return true;
     });
   }
-  function planBacklogRowHtml(t) {
+  function planBacklogRowHtml(t, repo = "") {
     const size = planTicketSize(t);
     const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
     const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
-    return `<div class="plan-bl-row" draggable="true" data-issue="${_esc7(t.number)}"><span class="plan-bl-handle" data-ref-role="drag-handle" aria-hidden="true">\u22EE\u22EE</span><div class="plan-bl-main"><div><span class="mono plan-ticket-num">#${_esc7(t.number)}</span> <span class="plan-bl-title">${_esc7(t.title)}</span></div><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
+    const url = `https://github.com/${repo}/issues/${t.number}`;
+    return `<div class="plan-bl-row" data-issue="${_esc7(t.number)}"><div class="plan-bl-main"><a class="plan-bl-link" href="${_esc7(url)}" target="_blank" rel="noopener"><span class="mono plan-ticket-num">#${_esc7(t.number)}</span> <span class="plan-bl-title">${_esc7(t.title)}</span></a><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
   }
-  function planBacklogListHtml(tickets, search, filter, milestone = "") {
-    const shown = planFilterTickets(tickets, search, filter, milestone);
+  function planBacklogListHtml(tickets, search, filter, size = "", repo = "") {
+    const shown = planFilterTickets(tickets, search, filter, size);
     if (!shown.length) {
       const msg = (tickets || []).length ? "No tickets match your search." : "No backlog tickets.";
       return `<div class="plan-bl-empty" data-ref-role="empty">${msg}</div>`;
     }
-    return shown.map(planBacklogRowHtml).join("");
+    return shown.map((t) => planBacklogRowHtml(t, repo)).join("");
+  }
+  function planBacklogFootHtml(state) {
+    const n = planFilterTickets(state.tickets, state.search, state.filter, state.size).length;
+    return `<div data-role="showing">Showing ${n} of ${state.tickets.length}</div><div class="plan-bl-foot-hint">To put tickets in a sprint, use Bulk create.</div>`;
+  }
+  function planBacklogFiltersHtml(state) {
+    const counts = planBacklogCounts(state.tickets, state.search);
+    const chips = PLAN_BACKLOG_FILTERS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]} ${counts[f]}</button>`).join("");
+    const opts = ["", ...PLAN_BACKLOG_SIZES].map((z) => `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size \u25BE"}</option>`).join("");
+    return chips + `<select class="plan-bl-size" aria-label="Filter by size">${opts}</select>`;
   }
   function planBacklogPanelHtml(state) {
-    const chips = PLAN_BACKLOG_CHIPS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]}</button>`).join("");
-    const mss = [...new Set(state.tickets.map(_milestone).filter(Boolean))];
-    const msSel = mss.length ? `<select class="plan-bl-ms" aria-label="Filter by milestone"><option value="">All milestones</option>` + mss.map((m) => `<option value="${_esc7(m)}"${state.milestone === m ? " selected" : ""}>${_esc7(m)}</option>`).join("") + `</select>` : "";
-    const item = (act, text) => `<button type="button" role="menuitem" class="plan-row-menu-item" data-bl-action="${act}">${text}</button>`;
-    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><a href="#" class="plan-bl-suggest" data-bl-action="suggest">Suggest fill</a><span class="plan-row-spacer"></span><button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false" aria-label="Backlog actions" data-bl-menu-trigger>\u22EF</button><div class="plan-row-menu plan-bl-menu" role="menu" hidden>${item("estimate", "Estimate unsized")}${item("cleanup", "Clean up backlog")}</div></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search backlog\u2026" aria-label="Search backlog" value="${_esc7(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter">${chips}</div>${msSel}</div><div class="plan-bl-error" role="alert" data-role="error" hidden></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.milestone)}</div><div class="plan-bl-foot"><a href="https://github.com/${_esc7(state.repo || "")}/issues" target="_blank" rel="noopener" data-role="view-all">View all ${state.tickets.length} in Issues</a></div><div class="plan-bl-drop-hint">Drop tickets here or create a new draft sprint</div></aside>`;
-  }
-  function planDropTarget(unit, y) {
-    if (!unit)
-      return null;
-    const isDraft = unit.querySelector(
-      '[data-ref="plan.sprint-row-ready"], [data-ref="plan.sprint-not-ready"]'
-    );
-    if (!isDraft)
-      return null;
-    const card = unit.querySelector("[data-label]");
-    const label = card && card.dataset.label;
-    if (!label)
-      return null;
-    const rows = Array.from(unit.querySelectorAll(".plan-ticket-row[data-issue]"));
-    let index = rows.length;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i].getBoundingClientRect();
-      if (y < r.top + r.height / 2) {
-        index = i;
-        break;
-      }
-    }
-    return { label, index, existing: rows.map((r) => Number(r.dataset.issue)) };
+    return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><span class="plan-bl-sub">tickets not in a sprint</span></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search number or title\u2026" aria-label="Search backlog" value="${_esc7(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter" data-role="filters">${planBacklogFiltersHtml(state)}</div></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.size, state.repo)}</div><div class="plan-bl-foot" data-role="foot">${planBacklogFootHtml(state)}</div></aside>`;
   }
   function planNewSprintTargetHtml() {
-    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint<span class="plan-new-sprint-hint"> \u2014 drop a ticket here</span></div>`;
+    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint</div>`;
   }
-  function planNextSprintLabel(labels) {
-    let max = 0;
-    for (const l of labels || []) {
-      const m = /^sprint-(\d+)/.exec(String(l));
-      if (m)
-        max = Math.max(max, Number(m[1]));
-    }
-    return `sprint-${max + 1}`;
-  }
-  async function planDropNewSprint({ issue, labels, fetch: f = globalThis.fetch }) {
-    const label = planNextSprintLabel(labels);
-    try {
-      await _post3(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
-    } catch (e) {
-      return { ok: false, error: `Could not create ${label}: ${e.message}` };
-    }
-    return { ok: true, label };
-  }
-  async function _post3(f, url, body) {
-    const res = await f(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) {
-      let detail = "";
-      try {
-        detail = (await res.json()).detail || "";
-      } catch (_) {
-      }
-      throw new Error(detail || `HTTP ${res.status}`);
-    }
-  }
-  async function planDropTicket({ issue, label, index, existing, repo, fetch: f = globalThis.fetch }) {
-    try {
-      await _post3(f, "/api/sprint-planning/assign", { issue, sprint_label: label });
-    } catch (e) {
-      return { ok: false, error: `Could not add #${issue} to ${label}: ${e.message}` };
-    }
-    const base = (existing || []).filter((n) => n !== issue);
-    if (index < base.length) {
-      const order = [...base.slice(0, index), issue, ...base.slice(index)];
-      try {
-        await _post3(
-          f,
-          `/api/sprints/${encodeURIComponent(label)}/tickets/reorder`,
-          { issue_numbers: order, project: repo }
-        );
-      } catch (e) {
-        try {
-          await _post3(f, "/api/sprint-planning/assign", { issue, sprint: null });
-        } catch (_) {
-        }
-        return { ok: false, error: `Could not reorder #${issue} in ${label}: ${e.message}` };
-      }
-    }
-    return { ok: true };
-  }
-  var _state = { tickets: [], search: "", filter: "all", milestone: "", repo: "" };
+  var _state = { tickets: [], search: "", filter: "all", size: "", repo: "" };
   function _mount2() {
     return typeof document !== "undefined" ? document.getElementById("plan-backlog-mount") : null;
   }
@@ -8217,26 +8134,16 @@ ${log || ""}`;
       return;
     const list = m.querySelector('[data-role="list"]');
     if (list)
-      planPatchHtml(list, planBacklogListHtml(_state.tickets, _state.search, _state.filter, _state.milestone));
+      planPatchHtml(list, planBacklogListHtml(_state.tickets, _state.search, _state.filter, _state.size, _state.repo));
     const count = m.querySelector('[data-role="count"]');
     if (count)
       count.textContent = String(_state.tickets.length);
-    const all = m.querySelector('[data-role="view-all"]');
-    if (all)
-      all.textContent = `View all ${_state.tickets.length} in Issues`;
-    m.querySelectorAll("[data-filter]").forEach((b) => {
-      const on = b.dataset.filter === _state.filter;
-      b.classList.toggle("is-active", on);
-      b.setAttribute("aria-pressed", String(on));
-    });
-  }
-  function _showError(msg) {
-    const m = _mount2();
-    const el = m && m.querySelector('[data-role="error"]');
-    if (!el)
-      return;
-    el.textContent = msg || "";
-    el.hidden = !msg;
+    const foot = m.querySelector('[data-role="foot"]');
+    if (foot)
+      foot.innerHTML = planBacklogFootHtml(_state);
+    const filters = m.querySelector('[data-role="filters"]');
+    if (filters)
+      filters.innerHTML = planBacklogFiltersHtml(_state);
   }
   function planBacklogRender(tickets) {
     _state.tickets = tickets || [];
@@ -8251,69 +8158,6 @@ ${log || ""}`;
       _refreshList();
     }
   }
-  async function _handleNewSprintDrop(issue) {
-    const g = globalThis;
-    const res = await planDropNewSprint({ issue, labels: g._smgmtKnownSprintLabels || [] });
-    if (!res.ok) {
-      _showError(res.error);
-      return;
-    }
-    _showError("");
-    _state.tickets = _state.tickets.filter((t) => t.number !== issue);
-    _refreshList();
-    if (typeof g.loadSprintMgmt === "function")
-      g.loadSprintMgmt(true);
-  }
-  async function _handleDrop(issue, unit, y) {
-    const g = globalThis;
-    const target = planDropTarget(unit, y);
-    if (!target)
-      return;
-    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
-    const res = await planDropTicket({ issue, ...target, repo });
-    if (!res.ok) {
-      _showError(res.error);
-      return;
-    }
-    _showError("");
-    _state.tickets = _state.tickets.filter((t) => t.number !== issue);
-    _refreshList();
-    if (typeof g.loadSprintMgmt === "function")
-      g.loadSprintMgmt(true);
-  }
-  async function _estimateUnsized() {
-    const g = globalThis;
-    const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
-    const toast = typeof g._smgmtShowToast === "function" ? g._smgmtShowToast : () => {
-    };
-    const todo = _state.tickets.filter((t) => !planTicketSize(t));
-    if (!repo) {
-      toast("No repo configured, cannot estimate");
-      return;
-    }
-    if (!todo.length) {
-      toast("No unsized backlog tickets");
-      return;
-    }
-    let ok = 0;
-    for (const t of todo) {
-      try {
-        const r = await g.fetch(`/api/issues/${t.number}/estimate?repo=${encodeURIComponent(repo)}`, { method: "POST" });
-        if (r.ok)
-          ok++;
-      } catch (_) {
-      }
-    }
-    toast(`Estimated ${ok} of ${todo.length} ticket${todo.length === 1 ? "" : "s"}`);
-    if (ok && typeof g.loadSprintMgmt === "function")
-      g.loadSprintMgmt(true);
-  }
-  function _closeBlMenu(doc) {
-    doc.querySelectorAll(".plan-bl-menu").forEach((m) => {
-      m.hidden = true;
-    });
-    doc.querySelectorAll("[data-bl-menu-trigger]").forEach((b) => b.setAttribute("aria-expanded", "false"));
-  }
   function planBacklogInit(doc = globalThis.document) {
     if (!doc || doc.__planBacklogInit)
       return;
@@ -8325,73 +8169,17 @@ ${log || ""}`;
       _refreshList();
     });
     doc.addEventListener("change", (e) => {
-      if (!(e.target.closest && e.target.closest(".plan-bl-ms")))
+      if (!(e.target.closest && e.target.closest(".plan-bl-size")))
         return;
-      _state.milestone = e.target.value;
+      _state.size = e.target.value;
       _refreshList();
     });
     doc.addEventListener("click", (e) => {
-      const g = globalThis;
-      const trig = e.target.closest && e.target.closest("[data-bl-menu-trigger]");
-      if (trig) {
-        const menu = trig.parentElement.querySelector(".plan-bl-menu");
-        const open = menu.hidden;
-        _closeBlMenu(doc);
-        menu.hidden = !open;
-        trig.setAttribute("aria-expanded", String(open));
-        return;
-      }
-      const act = e.target.closest && e.target.closest("[data-bl-action]");
-      if (act) {
-        e.preventDefault();
-        _closeBlMenu(doc);
-        const a = act.dataset.blAction;
-        if (a === "estimate")
-          _estimateUnsized();
-        else if (a === "cleanup" && typeof g._blCleanupBacklog === "function")
-          g._blCleanupBacklog(null);
-        else if (a === "suggest" && typeof g.smgmtPlanNextSprint === "function")
-          g.smgmtPlanNextSprint();
-        return;
-      }
-      if (!(e.target.closest && e.target.closest(".plan-bl-menu")))
-        _closeBlMenu(doc);
       const b = e.target.closest && e.target.closest(".plan-bl-chip[data-filter]");
       if (!b)
         return;
       _state.filter = b.dataset.filter;
       _refreshList();
-    });
-    doc.addEventListener("dragstart", (e) => {
-      const row = e.target.closest && e.target.closest(".plan-bl-row");
-      if (!row)
-        return;
-      e.dataTransfer.setData("text/plain", row.dataset.issue);
-      e.dataTransfer.setData("application/x-plan-backlog-issue", row.dataset.issue);
-      e.dataTransfer.effectAllowed = "move";
-    });
-    doc.addEventListener("dragover", (e) => {
-      if (e.target.closest && e.target.closest(".plan-new-sprint")) {
-        e.preventDefault();
-        return;
-      }
-      const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
-      if (unit && planDropTarget(unit, e.clientY))
-        e.preventDefault();
-    });
-    doc.addEventListener("drop", (e) => {
-      const unit = e.target.closest && e.target.closest(".smgmt-sprint-unit");
-      if (!unit)
-        return;
-      const raw = e.dataTransfer.getData("application/x-plan-backlog-issue");
-      if (!raw)
-        return;
-      e.preventDefault();
-      if (unit.classList && unit.classList.contains("plan-new-sprint")) {
-        _handleNewSprintDrop(Number(raw));
-        return;
-      }
-      _handleDrop(Number(raw), unit, e.clientY);
     });
   }
 
@@ -11733,7 +11521,7 @@ ${log || ""}`;
       return "";
     }
   }
-  async function _post4(f, url, body) {
+  async function _post3(f, url, body) {
     const headers = { "Content-Type": "application/json" };
     if (_token2())
       headers.Authorization = "Bearer " + _token2();
@@ -11813,7 +11601,7 @@ ${log || ""}`;
           const sprint = row.getAttribute("data-sprint"), project = row.getAttribute("data-project");
           if (confirmFn && !confirmFn(`Sign off ${sprint}? This closes its UAT tickets.`))
             return;
-          await _post4(f, `/api/sprints/${encodeURIComponent(sprint)}/uat-signoff`, { project });
+          await _post3(f, `/api/sprints/${encodeURIComponent(sprint)}/uat-signoff`, { project });
           for (const q of st.run.queues)
             for (const s of q.sprints)
               if (q.project === project && s.label === sprint)
@@ -11821,7 +11609,7 @@ ${log || ""}`;
           return paint();
         }
         if (act === "retry") {
-          await _post4(
+          await _post3(
             f,
             `/api/sprints/${encodeURIComponent(row.getAttribute("data-sprint"))}/retry-child`,
             { project: row.getAttribute("data-project"), tickets: [Number(row.getAttribute("data-ticket"))] }
@@ -11830,7 +11618,7 @@ ${log || ""}`;
         }
         if (act === "undo") {
           e.preventDefault();
-          await _post4(f, `/api/repairs/${encodeURIComponent(t.getAttribute("data-action-id"))}/undo`);
+          await _post3(f, `/api/repairs/${encodeURIComponent(t.getAttribute("data-action-id"))}/undo`);
           return load();
         }
       } catch (err) {
@@ -12492,7 +12280,7 @@ ${log || ""}`;
     menu.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
   }
-  async function _post5(fetchFn, action, num2, repo) {
+  async function _post4(fetchFn, action, num2, repo) {
     const res = await fetchFn(
       `/api/issues/${num2}/${action}?repo=${encodeURIComponent(repo)}`,
       { method: "POST" }
@@ -12502,7 +12290,7 @@ ${log || ""}`;
   }
   async function closeIssueWithUndo({ num: num2, repo, fetchFn, showToast: showToast2, onClosed, onRestored }) {
     try {
-      await _post5(fetchFn, "close", num2, repo);
+      await _post4(fetchFn, "close", num2, repo);
     } catch (e) {
       showToast2(`Failed to close #${num2}: ${e.message}`, "error");
       return false;
@@ -12513,7 +12301,7 @@ ${log || ""}`;
       label: "Undo",
       handler: async () => {
         try {
-          await _post5(fetchFn, "reopen", num2, repo);
+          await _post4(fetchFn, "reopen", num2, repo);
           if (onRestored)
             onRestored(num2);
         } catch (e) {

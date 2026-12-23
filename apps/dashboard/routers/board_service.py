@@ -700,6 +700,7 @@ def assemble_board(project: str) -> dict[str, Any]:
         merged_branches = github_client.peek_merged_sprint_branches(project)
     except Exception:
         merged_branches = set()
+    live_labels = {r["sprint_label"] for r in live_runs}
     resolved: dict[str, dict] = {}
     sprint_lifecycle: dict[str, str] = {}
     for label in list(all_sprint_labels):
@@ -722,6 +723,8 @@ def assemble_board(project: str) -> dict[str, Any]:
     # 6. Issues grouped by sprint label; unassigned = backlog
     issues_by_sprint: dict[str, list[dict]] = {}
     for iss in all_issues:
+        if _SUMMARY_TITLE_RE.match(iss.get("title", "")):
+            continue  # the run's report, not a ticket
         for sl in _issue_sprint_labels(iss):
             issues_by_sprint.setdefault(sl, []).append(iss)
     unassigned_issues = [i for i in all_issues if not _issue_sprint_labels(i)]
@@ -746,6 +749,9 @@ def assemble_board(project: str) -> dict[str, Any]:
             lbl = f"sprint-{m.group(1)}"
             if lbl in all_sprint_labels:
                 finished_set.add(lbl)
+    # The summary issue is posted when a run STARTS, so it must never hide a
+    # sprint with a live run.
+    finished_set -= live_labels
 
     # 9. Group sprint labels by rerun chain root
     chain_groups: dict[str, list[str]] = {}
@@ -776,11 +782,12 @@ def assemble_board(project: str) -> dict[str, Any]:
             if not active_members:
                 continue  # whole chain merged, History only
             # Lineage lists only chains that still have an open ticket (#2992).
-            if not any(issues_by_sprint.get(m) for m in members_sorted):
+            live_members = [m for m in active_members if m in live_labels]
+            if not live_members and not any(issues_by_sprint.get(m) for m in members_sorted):
                 continue
 
             # Use the latest non-finished member as the card's data source
-            latest = active_members[-1]
+            latest = (live_members or active_members)[-1]
             lc = sprint_lifecycle.get(latest, "unknown")
             sprint_issues = issues_by_sprint.get(latest, [])
             card = _build_sprint_card(latest, project, sprint_issues, est_dir, lc)

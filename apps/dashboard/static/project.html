@@ -15442,6 +15442,14 @@ function _smgmtLiveHeartbeatSec() {
 }
 
 /** Toggle empty state vs the run shell (header + metrics + rail + inspector). */
+/** The server says `label` is running though the board did not: switch to it. */
+function _smgmtAdoptRunning(label) {
+  if (_smgmtRunningLabels.has(label)) return;
+  _smgmtRunningLabels.add(label);
+  _smgmtLivePollRestart();
+  _smgmtRunningViewUpdate(label, null);
+}
+
 function _smgmtRunningViewUpdate(label, live) {
   const emptyEl = document.getElementById('smgmt-running-empty');
   const shellEl = document.getElementById('smgmt-run-shell');

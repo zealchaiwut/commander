@@ -398,6 +398,10 @@ def get_sprint_management_issues(repo: str):
     #                  summary-only sprint may still need its merge card — it
     #                  stays on the board while it has open tickets.
     finished_map = _finished_sprint_summaries(repo)
+    # The summary issue is posted when a run starts; a live run is not finished.
+    from services.sprint_manager.sprint_state import running_sprints  # noqa: PLC0415
+    for run in running_sprints(repo):
+        finished_map.pop(run["sprint_label"], None)
     merged_set: set[str] = set(_locally_signed_off_sprint_labels(project_root))
     # Treat any sprint the lifecycle DB marks completed as merged, so the board
     # honours DB-level sign-offs (Merge Sprint, bulk complete, reconciler

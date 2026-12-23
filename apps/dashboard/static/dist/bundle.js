@@ -7488,6 +7488,87 @@ ${log || ""}`;
     return `${done}/${total}`;
   }
 
+  // apps/dashboard/static/src/sprint-board/plan-readiness.js
+  var _store = /* @__PURE__ */ new Map();
+  function planSetReadiness(label, rd) {
+    if (rd)
+      _store.set(label, rd);
+    else
+      _store.delete(label);
+  }
+  function planGetReadiness(label) {
+    return _store.get(label) || null;
+  }
+  var _fmtH = (h) => Number.isInteger(h) ? String(h) : String(Math.round(h * 10) / 10);
+  function planUnestimatedCount(rd) {
+    const c = (rd && rd.checks || []).find((x) => x.key === "unestimated");
+    return c ? c.count || 0 : 0;
+  }
+  function planEstimateText(rd) {
+    if (!rd)
+      return "";
+    const missing = planUnestimatedCount(rd);
+    const total = rd.ticket_count || 0;
+    if (missing > 0 && missing >= total)
+      return "not estimated";
+    if (missing > 0)
+      return `~${_fmtH(rd.estimate_hours)}h + ${missing} not estimated`;
+    return `about ${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h estimate`;
+  }
+  var _created = /* @__PURE__ */ new Map();
+  function planSetCreatedAt(label, ts) {
+    if (ts)
+      _created.set(label, ts);
+    else
+      _created.delete(label);
+  }
+  function planDraftAgeText(createdAt, now = Date.now()) {
+    const ms = Date.parse(createdAt || "");
+    if (isNaN(ms))
+      return "";
+    const days = Math.floor((now - ms) / 864e5);
+    return days > 7 ? `draft for ${days} days` : "";
+  }
+  function planDraftAgeFor(label, now) {
+    return planDraftAgeText(_created.get(label), now);
+  }
+  function planReadinessSentence(display, rd) {
+    if (!rd)
+      return `${display}: checking readiness`;
+    if (rd.ready)
+      return `${display} ready to run`;
+    const parts = [];
+    for (const c of rd.checks || []) {
+      if (c.ok)
+        continue;
+      if (c.key === "missing-ac")
+        parts.push(`add AC to ${c.count} ticket${c.count === 1 ? "" : "s"}`);
+      else if (c.key === "unestimated")
+        parts.push(`estimate ${c.count} ticket${c.count === 1 ? "" : "s"}`);
+      else if (c.key === "collisions")
+        parts.push(`resolve ${c.count} branch collision${c.count === 1 ? "" : "s"}`);
+      else if (c.key === "budget") {
+        const over = Math.round((rd.estimate_minutes - rd.budget_minutes) / 60 * 10) / 10;
+        parts.push(`trim ${_fmtH(over)}h`);
+      }
+    }
+    return `${display} not ready: ${parts.join(", ")}`;
+  }
+  var _SIZE_MIN = { S: 5, M: 15, L: 30, XL: 60 };
+  function planSizeLetter(size) {
+    const m = /^(?:size-)?(S|M|L|XL)$/i.exec(String(size || "").trim());
+    return m ? m[1].toUpperCase() : null;
+  }
+  function planSizeChipText(size, sizeMinutes) {
+    const letter = planSizeLetter(size);
+    if (!letter)
+      return "";
+    let mins = typeof sizeMinutes === "function" ? sizeMinutes(letter) : 0;
+    if (!mins)
+      mins = _SIZE_MIN[letter];
+    return `${letter}, ${mins}m`;
+  }
+
   // apps/dashboard/static/src/sprint-board/plan-rows.js
   var _esc5 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   function planPrimaryActionFor(state) {
@@ -7513,18 +7594,23 @@ ${log || ""}`;
     const legacy = (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
     return snapshotProgress(live, { done: legacy, total: live.total_count || fallbackTotal || 0 });
   }
-  function planMenuHtml(label, display, canDelete) {
+  function planMenuHtml(label, display, canDelete, ticketCount = 0) {
     const l = _esc5(label);
-    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
+    const hasTickets = ticketCount > 0;
+    const delOk = canDelete && !hasTickets;
+    const delDisabled = delOk ? "" : ` disabled aria-disabled="true" title="${hasTickets ? "Move the tickets to backlog first" : "Only draft sprints can be deleted"}"`;
+    const moveDisabled = hasTickets ? "" : ' disabled aria-disabled="true" title="No tickets to move"';
     const item = (act, text, extra = "", cls = "") => `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
     return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
       aria-label="${_esc5(display)} actions" data-menu-trigger="${l}">\u22EF</button>
     <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
+      ${item("edit", "Edit sprint")}
+      ${item("move-to-backlog", ticketCount === 1 ? "Move ticket to backlog" : "Move tickets to backlog", moveDisabled)}
       ${item("preflight", "Preflight")}
       ${item("reconcile", "Reconcile")}
       ${item("copy-dispatch", "Copy dispatch command")}
       ${item("copy-overnight", "Copy overnight command")}
-      ${item("delete", "Delete draft", delDisabled, " plan-row-menu-item--danger")}
+      ${item("delete", "Delete empty sprint", delDisabled, " plan-row-menu-item--danger")}
     </div>`;
   }
   function planSprintRowHtml(label, opts) {
@@ -7554,10 +7640,10 @@ ${log || ""}`;
     const toggle = state === "running" ? `<button type="button" class="plan-row-btn plan-row-expand" data-expand-toggle="${l}" data-ref="plan.sprint-row.expander" aria-expanded="${open ? "true" : "false"}" aria-controls="plan-tickets-${l}" aria-label="${_esc5(display)} tickets">\u25BE</button>` : "";
     return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${toggle}${chip2}<b class="plan-row-name">${_esc5(display)}</b>
-    <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
+    ${toggle}${chip2}<b class="plan-row-name smgmt-sprint-name">${_esc5(display)}</b>
+    <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}${state === "running" ? "" : planDraftAgeFor(label) ? ` \xB7 ${_esc5(planDraftAgeFor(label))}` : ""}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
-    ${planMenuHtml(label, display, canDelete)}
+    ${planMenuHtml(label, display, canDelete, ticketCount)}
   </div>`;
   }
   var _openMenu = null;
@@ -7597,6 +7683,11 @@ ${log || ""}`;
       return g.smgmtReconcileSprint(label);
     if (act === "delete")
       return g.smgmtDeleteSprint(label);
+    if (act === "edit")
+      return g.smgmtStartRename(label, { stopPropagation() {
+      } });
+    if (act === "move-to-backlog")
+      return g.smgmtMoveSprintTicketsToBacklog(label);
     const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
     const text = planCommandFor(
       act === "copy-overnight" ? "overnight" : "dispatch",
@@ -7722,60 +7813,6 @@ ${log || ""}`;
     planPatchChildren(el, tpl);
   }
 
-  // apps/dashboard/static/src/sprint-board/plan-readiness.js
-  var _store = /* @__PURE__ */ new Map();
-  function planSetReadiness(label, rd) {
-    if (rd)
-      _store.set(label, rd);
-    else
-      _store.delete(label);
-  }
-  function planGetReadiness(label) {
-    return _store.get(label) || null;
-  }
-  var _fmtH = (h) => Number.isInteger(h) ? String(h) : String(Math.round(h * 10) / 10);
-  function planEstimateText(rd) {
-    if (!rd)
-      return "";
-    return `about ${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h estimate`;
-  }
-  function planReadinessSentence(display, rd) {
-    if (!rd)
-      return `${display}: checking readiness`;
-    if (rd.ready)
-      return `${display} ready to run`;
-    const parts = [];
-    for (const c of rd.checks || []) {
-      if (c.ok)
-        continue;
-      if (c.key === "missing-ac")
-        parts.push(`add AC to ${c.count} ticket${c.count === 1 ? "" : "s"}`);
-      else if (c.key === "unestimated")
-        parts.push(`estimate ${c.count} ticket${c.count === 1 ? "" : "s"}`);
-      else if (c.key === "collisions")
-        parts.push(`resolve ${c.count} branch collision${c.count === 1 ? "" : "s"}`);
-      else if (c.key === "budget") {
-        const over = Math.round((rd.estimate_minutes - rd.budget_minutes) / 60 * 10) / 10;
-        parts.push(`trim ${_fmtH(over)}h`);
-      }
-    }
-    return `${display} not ready: ${parts.join(", ")}`;
-  }
-  var _SIZE_MIN = { S: 5, M: 15, L: 30, XL: 60 };
-  function planSizeLetter(size) {
-    const m = /^(?:size-)?(S|M|L|XL)$/i.exec(String(size || "").trim());
-    return m ? m[1].toUpperCase() : null;
-  }
-  function planSizeChipText(size, sizeMinutes) {
-    const letter = planSizeLetter(size);
-    if (!letter)
-      return "";
-    let mins = typeof sizeMinutes === "function" ? sizeMinutes(letter) : 0;
-    if (!mins)
-      mins = _SIZE_MIN[letter];
-    return `${letter}, ${mins}m`;
-  }
-
   // apps/dashboard/static/src/sprint-board/plan-not-ready.js
   var PLAN_COLLAPSED_ROWS = 5;
   var _esc6 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -7860,7 +7897,7 @@ ${log || ""}`;
   }
   function _ticketRowHtml(t, sizeMinutes) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
-    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">not estimated</span>';
     return `<div class="plan-ticket-row" data-issue="${_esc6(t.number)}"><span class="mono plan-ticket-num">#${_esc6(t.number)}</span><span class="plan-ticket-title">${_esc6(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
@@ -7877,9 +7914,9 @@ ${log || ""}`;
     const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
     const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc6(error)}</div>` : "";
     return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
-    <div class="plan-not-ready-head" style="position:relative">${chip2}<b class="plan-row-name">${_esc6(display)}</b>
-      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc6(planEstimateText(pf.sprint_readiness))}` : ""}</span>
-      <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true)}</div>
+    <div class="plan-not-ready-head" style="position:relative">${chip2}<b class="plan-row-name smgmt-sprint-name">${_esc6(display)}</b>
+      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc6(planEstimateText(pf.sprint_readiness))}` : ""}${planDraftAgeFor(label) ? ` \xB7 ${_esc6(planDraftAgeFor(label))}` : ""}</span>
+      <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true, rows.length)}</div>
     ${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
@@ -8731,6 +8768,8 @@ ${log || ""}`;
       );
     }
     const _planStates = data.sprint_plan_states || {};
+    for (const [l, ts] of Object.entries(data.sprint_created_at || {}))
+      planSetCreatedAt(l, ts);
     const _buildCard = (label) => {
       const tickets = bySprint[label] || [];
       if (_smgmtResolvedAncestors.has(label)) {

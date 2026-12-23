@@ -541,9 +541,20 @@ def get_sprint_management_issues(repo: str):
         for lbl in renderable_sprint_labels
     }
 
+    sprint_created_at: dict[str, str] = {}
+    for lbl in sprint_issues_map:
+        try:
+            row = db.get_sprint(lbl, repo)
+        except Exception:
+            row = None
+        ts = (row or {}).get("created_at")
+        if ts:
+            sprint_created_at[lbl] = ts
+
     return {
         "sprints": sprints,
         "order": order,
+        "sprint_created_at": sprint_created_at,
         "issues": result_issues,
         "empty_sprint_labels": empty_sprint_labels,
         "placeholder_sprint": placeholder_sprint,

@@ -12008,6 +12008,15 @@ ${log || ""}`;
         idle = await r.json();
     } catch (_) {
     }
+    const last = idle && idle.last_run;
+    if (idle && (idle.running || last && last.status === "running")) {
+      m.innerHTML = "";
+      _idleSig = "";
+      const label = idle.sprint_label || last && last.sprint_label;
+      if (label && typeof globalThis._smgmtAdoptRunning === "function")
+        globalThis._smgmtAdoptRunning(label);
+      return;
+    }
     const sig = JSON.stringify(idle);
     if (sig !== _idleSig || !m.firstChild) {
       _idleSig = sig;

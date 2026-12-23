@@ -390,13 +390,11 @@ async def create_ticket_from_draft(
     if not title:
         raise HTTPException(400, detail="Title is required")
 
-    labels: list[str] = ["backlog"]
-    if sprint_label:
-        labels.append(sprint_label)
-    for lbl in extra_labels:
-        lbl = lbl.strip()
-        if lbl and lbl not in labels:
-            labels.append(lbl)
+    # A ticket joining a sprint carries one numeric sprint label and no "backlog".
+    extras = [x for x in dict.fromkeys(lbl.strip() for lbl in extra_labels) if x and x != "backlog"]
+    numeric = re.compile(r"^sprint-\d+$")
+    chosen = sprint_label or next((x for x in extras if numeric.match(x)), "")
+    labels: list[str] = [chosen or "backlog"] + [x for x in extras if not numeric.match(x)]
 
     try:
         number, url = srv.github_client.create_issue(

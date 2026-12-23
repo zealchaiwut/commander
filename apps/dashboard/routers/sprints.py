@@ -509,6 +509,16 @@ def get_run_idle(project: str):
     from .brief_service import _build_up_next  # noqa: PLC0415
 
     repo = resolve_project_repo(project)
+    from .mirror_staleness import add_stale  # noqa: PLC0415
+    from services.sprint_manager.sprint_state import running_sprints  # noqa: PLC0415
+    live = running_sprints(repo, repo_root=_commander_repo_root())
+    if live:  # a run in progress is never the "last run"
+        return add_stale({
+            "running": True,
+            "sprint_label": live[0]["sprint_label"],
+            "run_id": live[0]["run_id"],
+            "last_run": None, "next_sprint": None, "repo": repo,
+        }, [repo])
     runs = [r for r in list_dispatch_runs(
                 _commander_repo_root(),
                 statuses={"queued", "running", "paused", "done", "failed", "stopped", "interrupted"},
@@ -523,8 +533,8 @@ def get_run_idle(project: str):
             reason = f"{bad.get('step')} {(bad.get('detail') or '').strip()}".strip()
         else:
             reason = last.get("error") or last.get("stop_reason") or None
-    from .mirror_staleness import add_stale  # noqa: PLC0415
     return add_stale({
+        "running": False,
         "last_run": ({"run_id": last.get("run_id"), "status": last.get("status"),
                       "sprint_label": last.get("sprint_label"),
                       "finished_at": last.get("finished_at") or None,

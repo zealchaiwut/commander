@@ -530,12 +530,6 @@ export function _smgmtRender(data) {
   planBacklogInit();
   planBacklogRender(unassigned);
 
-  if (order.length === 0 && sprints.length === 0) {
-    listEl.innerHTML =
-      '<div class="loading-msg">No sprints yet. Create one with + New Sprint.</div>';
-    return;
-  }
-
   // Finished sprints (executive summary posted) — hide empty columns so stale
   // GitHub labels do not resurrect as READY TO MERGE zombies when order is [].
   const _finishedSet = new Set(data.finished_sprints || []);

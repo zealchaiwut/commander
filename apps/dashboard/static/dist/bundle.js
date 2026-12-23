@@ -8675,10 +8675,6 @@ ${log || ""}`;
     _smgmtRenderBacklog(unassigned);
     planBacklogInit();
     planBacklogRender(unassigned);
-    if (order.length === 0 && sprints.length === 0) {
-      listEl.innerHTML = '<div class="loading-msg">No sprints yet. Create one with + New Sprint.</div>';
-      return;
-    }
     const _finishedSet = new Set(data.finished_sprints || []);
     const _mergedSet = new Set(data.merged_sprints || []);
     const orderedLabelsRaw = order.length > 0 ? order.filter((l) => /^sprint-\d+(\.\d+)*$/.test(l)) : [...sprints].sort((a, b) => a - b).map((n) => `sprint-${n}`);

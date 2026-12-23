@@ -270,6 +270,14 @@ export async function runIdleUpdate(project, f = globalThis.fetch) {
     const r = await f(`/api/run/idle?project=${encodeURIComponent(project)}`);
     if (r.ok) idle = await r.json();
   } catch (_) { /* fall through to empty messages */ }
+  const last = idle && idle.last_run;
+  if (idle && (idle.running || (last && last.status === "running"))) {
+    m.innerHTML = "";
+    _idleSig = "";
+    const label = idle.sprint_label || (last && last.sprint_label);
+    if (label && typeof globalThis._smgmtAdoptRunning === "function") globalThis._smgmtAdoptRunning(label);
+    return;
+  }
   const sig = JSON.stringify(idle);
   if (sig !== _idleSig || !m.firstChild || m.querySelector(".run-skeleton")) { _idleSig = sig; m.innerHTML = idleHtml(idle); }
 }

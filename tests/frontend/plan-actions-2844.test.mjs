@@ -7,10 +7,10 @@ import { planNotReadyHtml } from '../../apps/dashboard/static/src/sprint-board/p
 import { planAutoRefresh, planRefreshShouldSkip } from '../../apps/dashboard/static/src/sprint-board/plan-refresh.js';
 import { planSizeChipText } from '../../apps/dashboard/static/src/sprint-board/plan-readiness.js';
 
-test('test_plan_actions__menu_five_items_and_copy_writes_curl', async () => {
+test('test_plan_actions__menu_items_and_copy_writes_curl', async () => {
   const html = planSprintRowHtml('sprint-7', { state: 'ready', display: 'Sprint 7', ticketCount: 2, live: null, canDelete: true });
   const items = [...html.matchAll(/data-menu-action="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(items, ['preflight', 'reconcile', 'copy-dispatch', 'copy-overnight', 'delete']);
+  assert.deepEqual(items, ['edit', 'move-to-backlog', 'preflight', 'reconcile', 'copy-dispatch', 'copy-overnight', 'delete']);
 
   // Drive the real click handler with a fake document and stubbed clipboard.
   const written = []; const toasts = [];

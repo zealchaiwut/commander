@@ -438,6 +438,7 @@ def post_mirror_resync(request: Request, project: str):
     removed = sum(1 for n in before if n not in after)
     changed = sum(1 for n, v in after.items() if n in before and before[n] != v)
     try:
+        github_client.invalidate_issue_lists(repo)
         from routers.board_cache import invalidate_board  # noqa: PLC0415
         invalidate_board(repo)
     except Exception as exc:

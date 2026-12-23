@@ -7182,8 +7182,8 @@ def _compose_ticket_labels(sprint_label: str, item_labels: list[str]) -> list[st
     """
     extras = [lbl for lbl in item_labels if lbl and not _SPRINT_LABEL_RE.match(lbl)]
     if sprint_label:
-        return [sprint_label] + extras
-    return ["backlog"] + extras
+        return [sprint_label] + [lbl for lbl in extras if lbl != "backlog"]
+    return ["backlog"] + [lbl for lbl in extras if lbl != "backlog"]
 
 
 
@@ -7206,7 +7206,8 @@ async def _post_ticket_body_to_github(job_id: str, index: int, body_text: str) -
     await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(t)})
 
     issue_repo = t.get("_repo") or job.get("repo") or None
-    labels = ["backlog"] + job.get("default_labels", [])
+    chosen = job.get("sprint_label") or ""
+    labels = _compose_ticket_labels("" if chosen == "NEW" else chosen, job.get("default_labels", []))
 
     # Use the stored title if available, otherwise derive from body first line
     title = t.get("title") or ""

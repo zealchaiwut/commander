@@ -23,7 +23,7 @@ import { planRunTicketsFill, planIsExpanded, planRunTicketsSubscribe } from "../
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
-import { planGetReadiness, planReadinessSentence } from "./plan-readiness.js";
+import { planGetReadiness, planReadinessSentence, planSetCreatedAt } from "./plan-readiness.js";
 import { planBacklogRender, planBacklogInit, planNewSprintTargetHtml } from "./plan-backlog.js";
 import { planPatchHtml } from "./plan-refresh.js";
 
@@ -620,6 +620,7 @@ export function _smgmtRender(data) {
 
   // ── Categorize sprints into Lineage / Ready to merge / Rework / Running / Draft ─
   const _planStates = data.sprint_plan_states || {};
+  for (const [l, ts] of Object.entries(data.sprint_created_at || {})) planSetCreatedAt(l, ts);
 
   const _buildCard = (label) => {
     const tickets = bySprint[label] || [];

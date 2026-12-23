@@ -20033,6 +20033,35 @@ function smgmtCancelRename(label, origN, nameEl) {
   nameEl.textContent = sprintLabelDisplay(label);
 }
 
+/** Sprint card menu: remove the sprint label from its open tickets (back to Backlog), after confirm. */
+async function smgmtMoveSprintTicketsToBacklog(label) {
+  const displayName = sprintLabelDisplay(label);
+  const tickets = (_smgmtData?.issues || []).filter(t => t.sprint_label === label);
+  if (!tickets.length) return;
+  const n = tickets.length;
+  if (!confirm(`Move ${n} ticket${n !== 1 ? 's' : ''} from ${displayName} to backlog?\n\nThis removes the ${label} label from ${n === 1 ? 'it' : 'them'}. The sprint itself is kept.`)) return;
+  _smgmtBoardLock(`Moving tickets from ${displayName} to backlog…`);
+  try {
+    for (const t of tickets) {
+      const resp = await fetch('/api/sprint-planning/assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue: t.number, sprint: null }),
+      });
+      if (!resp.ok) {
+        const d = await resp.json().catch(() => ({}));
+        throw new Error(d.detail || `Server error ${resp.status}`);
+      }
+    }
+    _smgmtShowToast(`Moved ${n} ticket${n !== 1 ? 's' : ''} to backlog.`);
+    await loadSprintMgmt();
+  } catch (e) {
+    alert('Failed to move tickets: ' + e.message);
+  } finally {
+    _smgmtBoardUnlock();
+  }
+}
+
 async function smgmtDeleteSprint(label) {
   const repo = _smgmtRepo();
   if (!repo) return;

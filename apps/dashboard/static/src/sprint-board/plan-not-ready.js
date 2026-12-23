@@ -8,7 +8,7 @@
 
 import { planMenuHtml } from "./plan-rows.js";
 import { planPatchHtml } from "./plan-refresh.js";
-import { planSetReadiness, planEstimateText, planSizeChipText } from "./plan-readiness.js";
+import { planSetReadiness, planEstimateText, planSizeChipText, planDraftAgeFor } from "./plan-readiness.js";
 
 export const PLAN_COLLAPSED_ROWS = 5;
 
@@ -100,7 +100,7 @@ function _ticketRowHtml(t, sizeMinutes) {
     : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
   const size = t.size
     ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc(t.size)}">${_esc(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>`
-    : '<span class="plan-chip plan-chip--none" data-chip="size">unestimated</span>';
+    : '<span class="plan-chip plan-chip--none" data-chip="size">not estimated</span>';
   return `<div class="plan-ticket-row" data-issue="${_esc(t.number)}"><span class="mono plan-ticket-num">#${_esc(t.number)}</span>` +
     `<span class="plan-ticket-title">${_esc(t.title)}</span>${ac}${size}</div>`;
 }
@@ -132,9 +132,9 @@ export function planNotReadyHtml(label, opts) {
   const err = error
     ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc(error)}</div>` : "";
   return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
-    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name">${_esc(display)}</b>
-      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` · ${_esc(planEstimateText(pf.sprint_readiness))}` : ""}</span>
-      <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true)}</div>
+    <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name smgmt-sprint-name">${_esc(display)}</b>
+      <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` · ${_esc(planEstimateText(pf.sprint_readiness))}` : ""}${planDraftAgeFor(label) ? ` · ${_esc(planDraftAgeFor(label))}` : ""}</span>
+      <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true, rows.length)}</div>
     ${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;

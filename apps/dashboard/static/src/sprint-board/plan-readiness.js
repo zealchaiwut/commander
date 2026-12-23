@@ -18,10 +18,39 @@ export function planGetReadiness(label) {
 
 const _fmtH = (h) => (Number.isInteger(h) ? String(h) : String(Math.round(h * 10) / 10));
 
-/** "about 4.5h of 3h estimate" — estimate versus budget. */
+/** Count of tickets with no estimate, from the server's readiness object. */
+export function planUnestimatedCount(rd) {
+  const c = ((rd && rd.checks) || []).find((x) => x.key === "unestimated");
+  return c ? c.count || 0 : 0;
+}
+
+/**
+ * Estimate wording. All tickets missing -> "not estimated"; some missing ->
+ * "~1.2h + 2 not estimated"; none missing -> "about 4.5h of 3h estimate".
+ */
 export function planEstimateText(rd) {
   if (!rd) return "";
+  const missing = planUnestimatedCount(rd);
+  const total = rd.ticket_count || 0;
+  if (missing > 0 && missing >= total) return "not estimated";
+  if (missing > 0) return `~${_fmtH(rd.estimate_hours)}h + ${missing} not estimated`;
   return `about ${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h estimate`;
+}
+
+const _created = new Map();
+export function planSetCreatedAt(label, ts) {
+  if (ts) _created.set(label, ts); else _created.delete(label);
+}
+
+/** "draft for N days" once a draft is older than 7 days, else "". */
+export function planDraftAgeText(createdAt, now = Date.now()) {
+  const ms = Date.parse(createdAt || "");
+  if (isNaN(ms)) return "";
+  const days = Math.floor((now - ms) / 86400000);
+  return days > 7 ? `draft for ${days} days` : "";
+}
+export function planDraftAgeFor(label, now) {
+  return planDraftAgeText(_created.get(label), now);
 }
 
 /**

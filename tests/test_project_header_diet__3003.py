@@ -62,20 +62,26 @@ def _header():
 
 def test_ac1_header_has_exactly_the_six_items():
     top = {i for i, in_menu, _ in _header() if not in_menu}
-    for need in ("proj-mobile-switcher", "proj-header-issues-link", "env-chip", "proj-live",
-                 "proj-create-btn"):
+    # #3053: name (not a dropdown), Issues, env, Live, Resync, Bulk create
+    for need in ("proj-header-issues-link", "env-chip", "proj-live",
+                 "shell-resync-btn", "proj-bulk-create-btn"):
         assert need in top, need
     assert any(i == "proj-header-name" for i, _, _ in _header())
     # removed controls must not be top-level
-    for gone in ("shell-resync-btn", "proj-bulk-create-btn", "smgmt-ar-pill-wrap",
+    for gone in ("proj-mobile-switcher", "proj-create-btn", "smgmt-ar-pill-wrap",
                  "proj-header-pill", "proj-header-gh-link", "proj-header-repo"):
         assert gone not in top, gone
 
 
-def test_ac2_resync_bulk_refresh_are_in_menu():
-    ids = {i for i, in_menu, _ in _header() if in_menu}
-    assert {"shell-resync-btn", "proj-bulk-create-btn"} <= ids
-    assert "shell-refresh-now-btn" in ids  # interval is set in Global settings only (#3004)
+def test_ac2_resync_bulk_top_level_refresh_in_more_menu():
+    # #3053: the ··· menu is gone; Resync and Bulk create are top-level, Refresh now is in More ▾
+    top = {i for i, in_menu, _ in _header() if not in_menu}
+    assert {"shell-resync-btn", "proj-bulk-create-btn"} <= top
+    assert "proj-create-menu" not in {i for i, _, _ in _header()}
+    from fastapi.testclient import TestClient
+    page = TestClient(server.app).get("/project/commander/sprint-mgmt").text
+    more = page[page.index('id="stab-group-more"'):]
+    assert 'id="shell-refresh-now-btn"' in more.split("</nav>")[0]  # interval is set in Global settings only (#3004)
 
 
 def test_ac3_empty_grey_pill_gone():

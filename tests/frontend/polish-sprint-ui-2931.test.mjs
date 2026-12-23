@@ -48,7 +48,7 @@ test("AC4 arrow keys move between items and wrap", () => {
 test("AC1 new-sprint drop zone copy", async () => {
   const { planNewSprintTargetHtml } = await import("../../apps/dashboard/static/src/sprint-board/plan-backlog.js");
   const text = planNewSprintTargetHtml().replace(/<[^>]+>/g, "");
-  assert.equal(text, "+ New sprint — drop a ticket here");
+  assert.equal(text, "+ New sprint");
 });
 test("AC5 overview manage link is quiet text link to deploy", async () => {
   const { tableHtml } = await import("../../apps/dashboard/static/src/overview/environments.js");

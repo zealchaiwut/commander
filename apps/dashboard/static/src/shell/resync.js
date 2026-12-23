@@ -30,11 +30,12 @@ export function syncedToastText(res) {
  * Run one resync and drive the button through idle -> Syncing -> idle.
  * @returns {Promise<boolean>} true on success
  */
-export async function runResync({ project, button, fetchFn, toast, reload, onSynced }) {
+export async function runResync({ project, button, fetchFn, toast, reload, onSynced, inline, clock, setTimeoutFn }) {
   if (button.disabled) return false;
   const idleLabel = button.textContent;
+  let ok = false, resultLabel = "", isError = false;
   button.disabled = true;
-  button.textContent = "Syncing";
+  button.textContent = inline ? "⟳ Syncing…" : "Syncing";
   button.setAttribute("aria-busy", "true");
   try {
     const resp = await fetchFn("/api/mirror/resync?project=" + encodeURIComponent(project), {
@@ -49,18 +50,35 @@ export async function runResync({ project, button, fetchFn, toast, reload, onSyn
         ? "Retry in " + retry + "s" : "HTTP " + resp.status);
       throw new Error(reason);
     }
-    toast(syncedToastText(body), "success");
+    if (!inline) toast(syncedToastText(body), "success");
     if (onSynced) onSynced(body.last_synced_at);
     if (reload) await reload();
-    return true;
+    ok = true;
+    if (inline) {
+      const d = new Date(clock ? clock() : Date.now());
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      resultLabel = "Synced " + hh + ":" + mm;
+    }
   } catch (e) {
-    toast("Resync failed: " + (e && e.message ? e.message : e), "error");
-    return false;
+    const msg = e && e.message ? e.message : String(e);
+    if (inline) { resultLabel = "Resync failed: " + msg; isError = true; }
+    else toast("Resync failed: " + msg, "error");
   } finally {
     button.disabled = false;
-    button.textContent = idleLabel;
     button.removeAttribute("aria-busy");
+    if (inline && resultLabel) {
+      button.textContent = resultLabel;
+      if (button.classList) button.classList.toggle("is-error", isError);
+      (setTimeoutFn || setTimeout)(() => {
+        button.textContent = idleLabel;
+        if (button.classList) button.classList.remove("is-error");
+      }, isError ? 8000 : 5000);
+    } else {
+      button.textContent = idleLabel;
+    }
   }
+  return ok;
 }
 
 /** Render the "Last synced" line; stale -> existing stale hint after 5 min. */
@@ -73,14 +91,14 @@ export function renderSyncedLine(el, iso, now) {
 }
 
 /** Wire button + line; ticks every 30 s. Returns {setSynced, stop}. */
-export function initResync({ button, line, getProject, fetchFn, toast, reload, setIntervalFn, clock }) {
+export function initResync({ button, line, getProject, fetchFn, toast, reload, setIntervalFn, clock, inline }) {
   let iso = null;
   const now = () => (clock ? clock() : Date.now());
   const paint = () => renderSyncedLine(line, iso, now());
   const timer = (setIntervalFn || setInterval)(paint, TICK_MS);
   button.addEventListener("click", () => {
     runResync({
-      project: getProject(), button, fetchFn, toast, reload,
+      project: getProject(), button, fetchFn, toast, reload, inline, clock,
       onSynced: (ts) => { iso = ts || iso; paint(); },
     });
   });

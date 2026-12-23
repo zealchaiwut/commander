@@ -8560,6 +8560,8 @@
     .shell-resync-btn { font-size: 12px; }
     .shell-resync-btn:disabled { opacity: .6; cursor: progress; }
     .proj-live[hidden], .env-chip[hidden] { display: none; }
+    .subtab-badge:empty { display: none; }
+    .shell-resync-btn-error, #shell-resync-btn.is-error { color: #fca5a5; }
     .proj-skel { display: inline-block; height: 12px; border-radius: 6px; background: var(--surface-2, #e4e4e7); }
     .proj-live-skel { width: 44px; margin-right: 6px; }
     .env-chip { font: 600 12px var(--font-mono, monospace); padding: 2px 8px; border-radius: 9px;
@@ -9444,8 +9446,6 @@
           <div class="proj-header-icon" id="proj-header-icon">
             <i class="ti ti-folder"></i>
           </div>
-          <select id="proj-mobile-switcher" class="proj-mobile-switcher" aria-label="Switch project"
-                  onchange="projMobileSwitch(this.value)"></select>
           <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
           <a class="proj-header-issues-link hidden" id="proj-header-issues-link" data-ref="project.header.issues"
              href="#" target="_blank" rel="noopener noreferrer"
@@ -9459,28 +9459,10 @@
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
-          <button class="btn-primary" id="proj-new-ticket-btn" data-ref="project.header.new-ticket" type="button"
-                  onclick="openNewTicket()" title="Draft one issue with the BA">
-            <i class="ti ti-plus"></i> New ticket
-          </button>
-          <div class="proj-create-wrap" id="proj-create-wrap">
-            <button class="btn-ghost" id="proj-create-btn" data-ref="project.header.menu-trigger" type="button"
-                    onclick="toggleCreateMenu(event)" aria-haspopup="true" aria-expanded="false"
-                    aria-label="More actions" title="More actions">
-              <i class="ti ti-dots"></i>
-            </button>
-            <div class="proj-create-menu hidden" id="proj-create-menu" data-ref="project.header.menu" role="menu">
-              <button class="proj-create-item" id="shell-resync-btn" data-ref="project.header.resync" role="menuitem" type="button"
-                      title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
-              <span class="shell-synced-line" id="shell-synced-line" role="status" hidden></span>
-              <button class="proj-create-item" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" role="menuitem" type="button"
-                      onclick="closeCreateMenu();openBulkCreate()" title="Draft many issues at once">Bulk create</button>
-              <button class="proj-create-item" id="shell-refresh-now-btn" role="menuitem" type="button"
-                      onclick="closeCreateMenu();_smgmtArRefreshNow(event)">Refresh now</button>
-              <div class="smgmt-ar-menu-divider"></div>
-              <div class="proj-ar-current" id="proj-menu-repo" data-ref="project.header.repo" role="presentation"></div>
-            </div>
-          </div>
+          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button"
+                  title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
+          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
+                  onclick="openBulkCreate()" title="Draft many issues at once">Bulk create</button>
         </div>
       </div>
 
@@ -9504,6 +9486,10 @@
             More <span class="stab-caret" aria-hidden="true">▾</span>
           </button>
           <div class="stab-dropdown" role="menu" aria-labelledby="stab-more-trigger" data-ref="project.tab.more.menu">
+            <button class="stab" role="menuitem" id="shell-refresh-now-btn" data-ref="project.tab.more.refresh-now"
+                    onclick="_smgmtArRefreshNow(event)">
+              <i class="ti ti-refresh"></i>Refresh now
+            </button>
             <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
               <i class="ti ti-rocket"></i>Deploy
@@ -9515,12 +9501,6 @@
           </div>
         </div>
       </nav>
-      <div class="sub-tabs-actions">
-        <button class="btn-primary" id="smgmt-new-sprint-btn" data-ref="project.header.new-sprint"
-                onclick="smgmtOpenNewSprint()" title="Create a new sprint" aria-label="New sprint">
-          <i class="ti ti-plus"></i> New sprint
-        </button>
-      </div>
       <!-- Sprint status pill (GitHub-backed; works cross-machine while traveling) -->
       <div class="snav-wrap">
         <button class="snav-pill hidden" id="snav-pill" onclick="snavTogglePanel(event)"
@@ -11615,7 +11595,8 @@ function _initResyncButton() {
   if (_resyncCtl || !rs || !button) return;
   _resyncCtl = rs.initResync({
     button,
-    line: document.getElementById('shell-synced-line'),
+    line: null,
+    inline: true,
     getProject: () => (_projectData && _projectData.repo) || _slug,
     fetchFn: (u, o) => fetch(u, o),
     toast: (m, k) => showToast(m, k),

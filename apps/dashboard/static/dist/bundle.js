@@ -10929,12 +10929,13 @@ ${log || ""}`;
     const n = (res.added || 0) + (res.changed || 0) + (res.removed || 0);
     return n === 0 ? "Already up to date" : "Synced " + n + " change" + (n === 1 ? "" : "s");
   }
-  async function runResync({ project, button, fetchFn, toast, reload, onSynced }) {
+  async function runResync({ project, button, fetchFn, toast, reload, onSynced, inline, clock, setTimeoutFn }) {
     if (button.disabled)
       return false;
     const idleLabel = button.textContent;
+    let ok = false, resultLabel = "", isError = false;
     button.disabled = true;
-    button.textContent = "Syncing";
+    button.textContent = inline ? "\u27F3 Syncing\u2026" : "Syncing";
     button.setAttribute("aria-busy", "true");
     try {
       const resp = await fetchFn("/api/mirror/resync?project=" + encodeURIComponent(project), {
@@ -10951,20 +10952,43 @@ ${log || ""}`;
         const reason = body && body.detail || (resp.status === 429 && retry ? "Retry in " + retry + "s" : "HTTP " + resp.status);
         throw new Error(reason);
       }
-      toast(syncedToastText(body), "success");
+      if (!inline)
+        toast(syncedToastText(body), "success");
       if (onSynced)
         onSynced(body.last_synced_at);
       if (reload)
         await reload();
-      return true;
+      ok = true;
+      if (inline) {
+        const d = new Date(clock ? clock() : Date.now());
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        resultLabel = "Synced " + hh + ":" + mm;
+      }
     } catch (e) {
-      toast("Resync failed: " + (e && e.message ? e.message : e), "error");
-      return false;
+      const msg = e && e.message ? e.message : String(e);
+      if (inline) {
+        resultLabel = "Resync failed: " + msg;
+        isError = true;
+      } else
+        toast("Resync failed: " + msg, "error");
     } finally {
       button.disabled = false;
-      button.textContent = idleLabel;
       button.removeAttribute("aria-busy");
+      if (inline && resultLabel) {
+        button.textContent = resultLabel;
+        if (button.classList)
+          button.classList.toggle("is-error", isError);
+        (setTimeoutFn || setTimeout)(() => {
+          button.textContent = idleLabel;
+          if (button.classList)
+            button.classList.remove("is-error");
+        }, isError ? 8e3 : 5e3);
+      } else {
+        button.textContent = idleLabel;
+      }
     }
+    return ok;
   }
   function renderSyncedLine(el, iso, now) {
     if (!el)
@@ -10974,7 +10998,7 @@ ${log || ""}`;
     el.classList.toggle("is-stale", stale);
     el.hidden = !el.textContent;
   }
-  function initResync({ button, line, getProject, fetchFn, toast, reload, setIntervalFn, clock }) {
+  function initResync({ button, line, getProject, fetchFn, toast, reload, setIntervalFn, clock, inline }) {
     let iso = null;
     const now = () => clock ? clock() : Date.now();
     const paint = () => renderSyncedLine(line, iso, now());
@@ -10986,6 +11010,8 @@ ${log || ""}`;
         fetchFn,
         toast,
         reload,
+        inline,
+        clock,
         onSynced: (ts) => {
           iso = ts || iso;
           paint();

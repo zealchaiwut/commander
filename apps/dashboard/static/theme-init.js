@@ -12,17 +12,14 @@
         }
       }
     } catch (_) {}
-    return v || 'dark';
+    return v || 'light';
   }
   function resolveTheme(storage, prefersDark) {
-    var v = pick(storage);
-    if (v === 'system') return prefersDark ? 'dark' : 'light';
-    return v === 'light' ? 'light' : 'dark';
+    // One light theme everywhere (#3059): stored value and OS preference are ignored.
+    return 'light';
   }
   function applyTheme() {
-    var dark = false;
-    try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (_) {}
-    var t = resolveTheme(window.localStorage, dark);
+    var t = resolveTheme(window.localStorage, false);
     document.documentElement.setAttribute('data-theme', t);
     document.documentElement.classList.toggle('theme-light', t === 'light');
     return t;

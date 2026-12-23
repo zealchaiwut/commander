@@ -9,6 +9,7 @@
 
 /* ── Light theme defaults ─────────────────────────────────────────────────── */
 :root {
+  color-scheme: light; /* one light theme everywhere (#3059) */
   /* Color palette — backgrounds, surfaces, borders */
   --color-bg:           #f9fafb;
   --color-surface:      #ffffff;

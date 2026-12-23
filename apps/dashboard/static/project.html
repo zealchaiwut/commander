@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <!-- impeccable-disable layout-transition, cramped-padding, tiny-text, all-caps-body, single-font, skipped-heading, ai-color-palette, dark-glow, em-dash-overuse -- pre-existing violations, scoped per-file (issue #1205) -->
   <meta charset="UTF-8">
@@ -12,9 +12,7 @@
     var slug = m ? decodeURIComponent(m[1]) : '';
     var k = 'settings:' + slug + ':theme';
     var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'system';
-    var theme = v === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : (v === 'dark' ? 'dark' : 'light');
+    var theme = 'light'; // one light theme everywhere (#3059)
     document.documentElement.setAttribute('data-theme', theme);
   })();
   </script>
@@ -10667,9 +10665,7 @@ function _settingsKey(name) {
 }
 
 function _applyTheme(value) {
-  let actual = value === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : (value === 'dark' ? 'dark' : 'light');
+  let actual = 'light'; // one light theme everywhere (#3059)
   document.documentElement.setAttribute('data-theme', actual);
   _syncThemeIcon(actual);
 }
@@ -10680,19 +10676,12 @@ function initTheme() {
   const key = _settingsKey('theme');
   const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'system';
   _applyTheme(saved);
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  if (_themeMediaListener) mq.removeEventListener('change', _themeMediaListener);
-  _themeMediaListener = function() {
-    const cur = localStorage.getItem(_settingsKey('theme'));
-    if (cur === 'system') _applyTheme('system');
-  };
-  mq.addEventListener('change', _themeMediaListener);
 }
 
 function toggleTheme() {
   const key = _settingsKey('theme');
   const actual = document.documentElement.getAttribute('data-theme');
-  const next = actual === 'dark' ? 'light' : 'dark';
+  const next = 'light'; // dark theme removed (#3059)
   localStorage.setItem(key, next);
   _applyTheme(next);
   settingsUpdateThemeBtns(next);

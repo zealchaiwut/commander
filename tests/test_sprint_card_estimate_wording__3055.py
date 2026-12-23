@@ -85,6 +85,6 @@ console.log(/data-menu-action="delete"[^>]*disabled/.test(h)+'|'+/Move tickets t
 def test_ac4_ticket_row_says_not_estimated():
     out = _node("""
 const h=N.planNotReadyHtml('sprint-29',{display:'Sprint 29',pf:{dag:{tickets:[{id:'a',number:300,title:'t',size:null}]},warnings:{missing_ac:[]}},sizeMinutes:{}});
-console.log(/not estimated/.test(h)+'|'+/unestimated/.test(h));
+console.log(/data-chip="size">not estimated</.test(h)+'|'+/>unestimated</.test(h));
 """)
     assert out == "true|false"

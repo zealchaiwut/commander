@@ -7729,7 +7729,12 @@
     .smgmt-running-empty-sub { font-size: 13px; color: var(--text-muted); margin: 0; }
 
     /* Running sub-view shell (mock v5): header + metrics + rail + inspector */
-    .run-shell { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 16px; }
+    .run-shell { display: flex; flex-direction: column; gap: 16px; }
+    .run-shell[hidden] { display: none; }
+    /* Run tab layout (#3058): 20px page padding, 16px between every block */
+    #smgmt-subview-running.show { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+    #smgmt-subview-running > :empty, #smgmt-subview-running > [hidden] { display: none; }
+    #smgmt-subview-running .card { margin: 0 !important; }
     .run-head-card {
       border: 1px solid var(--green); border-radius: 10px; background: var(--surface);
       box-shadow: 0 0 0 3px var(--green-bg), 0 1px 3px rgba(0,0,0,.05); overflow: hidden;
@@ -9626,7 +9631,7 @@
              separate ticket. Empty-state keeps the tab from rendering blank. -->
         <div class="smgmt-subview" id="smgmt-subview-running" role="tabpanel" aria-labelledby="stab-run">
           <!-- Active test baseline (issue #2952): the file the sprint-PR gate reads -->
-          <div id="baseline-status-line" data-ref="running.baseline" style="padding:4px 20px;font-size:12px;color:var(--text-muted)" hidden></div>
+          <div id="baseline-status-line" data-ref="running.baseline" style="font-size:12px;color:var(--text-muted)" hidden></div>
           <script>
             (function () {
               var tries = 0;
@@ -9649,11 +9654,6 @@
               load();
             })();
           </script>
-          <div class="smgmt-running-empty" id="smgmt-running-empty">
-            <i class="ti ti-player-play"></i>
-            <p class="smgmt-running-empty-title">No sprint is running</p>
-            <p class="smgmt-running-empty-sub">Start a sprint from the Board to watch it live here.</p>
-          </div>
           <div id="run-idle-mount" aria-live="polite"></div>
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
           <div id="ap-banner-mount" aria-live="polite"></div>

@@ -23,4 +23,10 @@ def test_ac3_spacing_css_20_padding_16_gap_baseline_inside():
     assert "padding: 20px" in body and "gap: 16px" in body
     line = re.search(r'<div id="baseline-status-line"[^>]*>', css).group(0)
     assert "padding" not in line
-    assert 'id="smgmt-running-empty"' not in css
+    # The removed empty-state element must not be served on the live page.
+    from fastapi.testclient import TestClient
+    import sys
+    sys.path.insert(0, str(ROOT / "apps" / "dashboard"))
+    import server
+    served = TestClient(server.app).get("/project/commander/sprint-mgmt").text
+    assert 'id="smgmt-running-empty"' not in served

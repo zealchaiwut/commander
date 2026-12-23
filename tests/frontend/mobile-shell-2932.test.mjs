@@ -81,7 +81,8 @@ test("AC5 chips fed by shared poller; no new timers", () => {
 test("AC7 desktop-only screens show Open on desktop; main views do not", () => {
   const m = mod();
   for (const p of ["/project/c/deploy", "/project/c/settings", "/project/c/tickets", "/settings/dev-report"]) assert.ok(m.isDesktopOnly(p, ""), p);
-  assert.ok(m.isDesktopOnly("/project/c/sprint-mgmt", "?view=history"));
+  // History became a mobile screen in #3061.
+  assert.ok(!m.isDesktopOnly("/project/c/sprint-mgmt", "?view=history"));
   for (const p of ["/", "/project/c/sprint-mgmt", "/project/c/bulk-create"]) assert.ok(!m.isDesktopOnly(p, ""), p);
   const { doc } = run("/project/c/deploy");
   assert.ok(doc.body.classList.set.has("ms-desktop-only"));

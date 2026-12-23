@@ -49,10 +49,12 @@ def test_ux_b6_diagnostics__banner_degraded_with_one_failing_check():
 
 
 def test_ux_b6_diagnostics__light_theme_applied_on_diagnostics_and_report():
+    # #3059: one light theme everywhere; stored value and OS preference are ignored
+    assert _run("theme-init.js", "m.resolveTheme({getItem:k=>k==='theme'?'dark':null,length:0,key:()=>null},true)") == "light"
     assert _run("theme-init.js", "m.resolveTheme({getItem:k=>k==='theme'?'light':null,length:0,key:()=>null},true)") == "light"
     # per-project settings key also honoured
     assert _run("theme-init.js", "m.resolveTheme({getItem:k=>k==='settings:commander:theme'?'light':null,length:1,key:()=>'settings:commander:theme'},true)") == "light"
-    assert _run("theme-init.js", "m.resolveTheme({getItem:()=>null,length:0,key:()=>null},false)") == "dark"
+    assert _run("theme-init.js", "m.resolveTheme({getItem:()=>null,length:0,key:()=>null},false)") == "light"
     c = TestClient(srv.app)
     for path in ("/diagnostics", "/report"):
         r = c.get(path)

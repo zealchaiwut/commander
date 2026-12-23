@@ -146,18 +146,16 @@ def test_ac1_no_hardcoded_hex_colors_in_rules(inline_style):
 
 
 def test_ac2_html_element_dark_theme(html):
-    """<html> must have data-theme=\"dark\" as the default."""
-    assert 'data-theme="dark"' in html, (
-        '<html> must have data-theme="dark" — dark theme is the default; '
-        "no light theme fallback or toggle should exist"
+    """<html> carries the single light theme (one light theme everywhere, #3059)."""
+    assert 'data-theme="light"' in html, (
+        '<html> must have data-theme="light" — #3059 made light the only theme'
     )
 
 
 def test_ac2_no_light_theme_on_html_element(html):
-    """<html> must not have data-theme=\"light\"."""
-    assert 'data-theme="light"' not in html, (
-        '<html data-theme="light"> must be replaced with data-theme="dark" — '
-        "the redesign locks the page to dark theme"
+    """<html> must not be locked to the retired dark theme (#3059)."""
+    assert 'data-theme="dark"' not in html, (
+        '<html data-theme="dark"> is retired — #3059 made light the only theme'
     )
 
 

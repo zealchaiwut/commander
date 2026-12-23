@@ -43,31 +43,31 @@ eval(fs.readFileSync(process.argv[1],'utf8'));
 console.log(JSON.stringify({cls:header.className,html:header.innerHTML}));
 """
     out = json.loads(_node(js, str(SHELL)))
-    html = out["html"]
+    header_markup = out["html"]
     assert "ms-head--proj" in out["cls"]
-    assert 'class="ms-proj-name"' in html and "▾" in html
-    assert "<select" in html  # tap opens the project switcher
-    assert "Issues ↗" in html
-    assert "ms-live-text\">Live" in html
+    assert 'class="ms-proj-name"' in header_markup and "▾" in header_markup
+    assert "<select" in header_markup  # tap opens the project switcher
+    assert "Issues ↗" in header_markup
+    assert "ms-live-text\">Live" in header_markup
     # env chip is on its own full-width row after the title row
-    assert html.index("ms-envrow") > html.index("ms-live")
+    assert header_markup.index("ms-envrow") > header_markup.index("ms-live")
     assert "flex-basis:100%" in _css()
 
 
 def test_ac2_no_new_sprint_button_on_mobile_and_history_reachable():
-    css = _css()
-    assert "display:none!important" in css.split('[data-ref="plan.new-sprint"]')[1].split("}")[0]
+    shell_css = _css()
+    assert "display:none!important" in shell_css.split('[data-ref="plan.new-sprint"]')[1].split("}")[0]
     for sel in ("#smgmt-new-sprint-btn", ".plan-new-sprint"):
-        assert sel in css
+        assert sel in shell_css
     # History is now a mobile screen (was desktop-only)
     assert _node("const m=require(process.argv[1]);console.log(m.isDesktopOnly('/project/commander','?view=history'))",
                  str(SHELL)) == "false"
 
 
 def test_ac3_search_placeholder_served_and_filters_by_number_and_ticket():
-    html = TestClient(server.app).get("/project/commander/history").text
-    assert 'placeholder="Search sprints (number or name)…"' in html
-    assert "Search sprint or #ticket" not in html
+    served = TestClient(server.app).get("/project/commander/history").text
+    assert 'placeholder="Search sprints (number or name)…"' in served
+    assert "Search sprint or #ticket" not in served
     mod = ROOT / "apps/dashboard/static/src/sprint-board/history.js"
     src = (ROOT / "tests/fixtures/hist_search_3061.mjs").read_text()
     r = subprocess.run(["node", "--input-type=module", "-e", src.replace("process.argv[2]", json.dumps(mod.as_uri()))],
@@ -81,25 +81,25 @@ def test_ac3_search_placeholder_served_and_filters_by_number_and_ticket():
 
 
 def test_ac4_status_chips_32px_single_row_scroll_sideways():
-    css = _css()
-    chips = css.split("#smgmt-subview-history .hist-status-chips{")[1].split("}")[0]
+    shell_css = _css()
+    chips = shell_css.split("#smgmt-subview-history .hist-status-chips{")[1].split("}")[0]
     assert "flex-wrap:nowrap" in chips and "overflow-x:auto" in chips
-    chip = css.split("#smgmt-subview-history .hist-status-chip{")[1].split("}")[0]
+    chip = shell_css.split("#smgmt-subview-history .hist-status-chip{")[1].split("}")[0]
     assert "height:32px" in chip and "flex:none" in chip
 
 
 def test_ac5_needs_you_card_actions_full_width_40px_and_square_menu():
-    css = _css()
-    right = css.split(".hist-row-right{")[1].split("}")[0]
+    shell_css = _css()
+    right = shell_css.split(".hist-row-right{")[1].split("}")[0]
     assert "flex:1 1 100%" in right
-    prim = css.split(".hist-row-right .hist-primary-btn{")[1].split("}")[0]
+    prim = shell_css.split(".hist-row-right .hist-primary-btn{")[1].split("}")[0]
     assert "height:40px" in prim and "flex:1" in prim
-    menu = css.split(".hist-row-right .hist-menu-btn{")[1].split("}")[0]
+    menu = shell_css.split(".hist-row-right .hist-menu-btn{")[1].split("}")[0]
     assert "width:40px" in menu and "height:40px" in menu
 
 
 def test_ac6_mobile_chrome_stays_light():
-    css = _css()
-    assert "prefers-color-scheme" not in css
-    assert "#18181b" in css.lower() or "var(--surface" in css
-    assert "background:#000" not in css.lower()
+    shell_css = _css()
+    assert "prefers-color-scheme" not in shell_css
+    assert "#18181b" in shell_css.lower() or "var(--surface" in shell_css
+    assert "background:#000" not in shell_css.lower()

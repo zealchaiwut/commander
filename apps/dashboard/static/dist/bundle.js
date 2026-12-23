@@ -12460,6 +12460,7 @@ ${log || ""}`;
     TYPE_LABEL: () => TYPE_LABEL,
     ageText: () => ageText,
     autopilotChipText: () => autopilotChipText,
+    draftText: () => draftText,
     esc: () => esc3,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
@@ -12527,9 +12528,17 @@ ${log || ""}`;
       return Math.floor(s / 3600) + "h ago";
     return Math.floor(s / 86400) + "d ago";
   }
+  function draftText(ts, now) {
+    const t = Date.parse(ts || "");
+    if (isNaN(t))
+      return "";
+    const d = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 864e5));
+    return d < 1 ? "draft for less than a day" : "draft for " + d + (d === 1 ? " day" : " days");
+  }
   function metaText(row, now) {
     const m = /^sprint-(\d+)/.exec(row.sprint || "");
-    return [row.project, m ? "Sprint " + m[1] : row.sprint, ageText(row.created_at, now)].filter(Boolean).join(", ");
+    const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+    return [row.project, m ? "Sprint " + m[1] : row.sprint, age].filter(Boolean).join(", ");
   }
   function summaryText2(summary) {
     const s = summary || {};
@@ -12866,13 +12875,15 @@ ${log || ""}`;
     const o = opts || {};
     const legend = legendText(counts);
     const s = progressSegments(counts);
+    if (!s.total)
+      return '<span data-ref="overview.projects-table.progress-empty">' + EMPTY + "</span>";
     const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc3(label) + '" aria-label="' + esc3(label) + '"></div>' : "";
     return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc3(legend) + "</div>" : "");
   }
   function shownCounts(p) {
     const c = p.counts || {};
-    if (p.status === "idle" && !c.total && p.last_sprint && p.last_sprint.counts)
-      return p.last_sprint.counts;
+    if (p.status === "idle")
+      return null;
     if (p.progress && Number.isFinite(p.progress.total)) {
       return Object.assign({}, c, { done: p.progress.done || 0, total: p.progress.total });
     }

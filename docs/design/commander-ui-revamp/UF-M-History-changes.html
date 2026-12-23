@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Commander UAT fixes — Mobile History</title>
+<!-- Static export of artboard UF-M-History.dc.html (Autopilot page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-UF-M-History
+     Objects are tagged with data-ref; see canvas-uat-fixes.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:13px}
+a{color:#1D4ED8;text-decoration:none}
+.btn{font:500 13px Inter,sans-serif;height:32px;padding:0 12px;border-radius:6px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.lg{height:40px;padding:0 16px;font-size:14px;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{font:500 11px Inter,sans-serif;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.nav{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:#3F3F46}
+.nav.on{background:#E4E4E7;color:#18181B;font-weight:600}
+.tab{display:inline-flex;align-items:center;gap:6px;padding:10px 2px;color:#52525B;border-bottom:2px solid transparent}
+.tab.on{color:#18181B;font-weight:600;border-bottom-color:#18181B}
+.card{background:#fff;border:1px solid #E4E4E7;border-radius:10px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #F0F0F2}
+.hl{outline:2px dashed #EA580C;outline-offset:3px;border-radius:8px;position:relative}
+.n{position:absolute;top:-11px;left:-11px;width:22px;height:22px;border-radius:50%;background:#EA580C;color:#fff;font:700 12px Inter,sans-serif;display:grid;place-items:center;z-index:5;box-shadow:0 0 0 2px #fff}
+.legend{background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:6px 20px;font-size:12.5px;color:#7C2D12}
+.legend b{color:#C2410C}
+.li{display:flex;gap:8px;align-items:flex-start}
+.li i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:#EA580C;color:#fff;font:700 11px Inter;display:grid;place-items:center;margin-top:1px}
+</style>
+</head>
+<body>
+<div style="width:390px;height:844px;display:flex;flex-direction:column;background:#F4F4F5;overflow:hidden;font-size:14px;position:relative">
+<header style="background:#fff;border-bottom:1px solid #E4E4E7;padding:14px 16px 0">
+<div class="hl" style="display:flex;align-items:center;gap:8px;padding:2px"><span class="n">1</span><span style="width:30px;height:30px;border-radius:7px;background:#3B82F6;display:grid;place-items:center;flex:0 0 auto"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><b style="font-size:16px">Viral Radar</b><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52525B" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><a href="#" style="margin-left:4px">Issues ↗</a><span style="margin-left:auto;display:flex;align-items:center;gap:5px;color:#15803D;font-size:12px"><span style="width:7px;height:7px;border-radius:50%;background:#16A34A"></span>Live</span></div>
+<div style="margin-top:8px"><span class="chip mono" style="background:#FEF3C7;color:#92400E">UAT · :8001 · develop 589edd0f</span></div>
+<div class="hl" style="display:flex;gap:22px;margin-top:6px;padding:0 4px"><span class="n">2</span><a class="tab" href="#">Plan</a><a class="tab" href="#">Run</a><a class="tab on" href="#">History<span class="chip" style="background:#F4F4F5">6</span></a><a class="tab" href="#">More ▾</a></div>
+</header>
+<main style="flex:1;overflow:hidden;padding:12px 16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;gap:16px;font-size:13px;color:#52525B"><span><b style="color:#18181B">64%</b> first-pass</span><span><b style="color:#18181B">36%</b> rework</span><span><b style="color:#18181B">1.4h</b> avg sprint</span></div>
+<div class="hl" style="display:flex;flex-direction:column;gap:8px;padding:2px"><span class="n">3</span>
+<input type="search" placeholder="Search sprints (number or name)…" style="height:40px;border:1px solid #D4D4D8;border-radius:8px;padding:0 12px;font:14px Inter;background:#fff">
+<div style="display:flex;gap:6px;overflow:hidden;white-space:nowrap"><span class="chip" style="background:#18181B;color:#fff;padding:6px 12px;font-size:12px">All 154</span><span class="chip" style="background:#fff;border:1px solid #D4D4D8;padding:6px 12px;font-size:12px">Failed 15</span><span class="chip" style="background:#fff;border:1px solid #D4D4D8;padding:6px 12px;font-size:12px">Partial 68</span><span class="chip" style="background:#fff;border:1px solid #D4D4D8;padding:6px 12px;font-size:12px">Ready to merge 6</span></div></div>
+<div style="font-size:12px;font-weight:700;color:#52525B">Needs you · 6</div>
+<div class="hl" style="display:flex;flex-direction:column;gap:8px;padding:2px"><span class="n">4</span>
+<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span class="chip" style="background:#DCFCE7;color:#166534">Ready to merge</span><b>Sprint 1026</b><span class="mono" style="font-size:12px;color:#71717A">PR #2306</span></div><div style="display:flex;gap:8px"><button class="btn pri" type="button" style="flex:1;height:40px">Merge into develop</button><button class="btn" type="button" style="width:40px;height:40px;padding:0" aria-label="More">···</button></div></div>
+<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span class="chip" style="background:#F4F4F5;color:#3F3F46">Partial</span><b>Sprint 1024</b><span class="mono" style="font-size:12px;color:#71717A">6 not done</span></div><div style="font-size:12px;color:#52525B">#2255, #2256, #2257, #2258, #2259, #2260 back in backlog</div><div style="display:flex;gap:8px"><button class="btn" type="button" style="flex:1;height:40px">Retry 6 failed</button><button class="btn" type="button" style="width:40px;height:40px;padding:0" aria-label="More">···</button></div></div>
+<div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span class="chip" style="background:#FEE2E2;color:#991B1B">Failed</span><b>Sprint 1025</b><span class="mono" style="font-size:12px;color:#71717A">1 not done</span></div><div style="display:flex;gap:8px"><button class="btn" type="button" style="flex:1;height:40px">Retry 1 failed</button><button class="btn" type="button" style="width:40px;height:40px;padding:0" aria-label="More">···</button></div></div>
+</div></main>
+<nav style="display:flex;background:#fff;border-top:1px solid #E4E4E7;padding-bottom:16px"><a href="#" style="flex:1;text-align:center;padding:12px 0;font-size:11px;font-weight:600;color:#18181B">Now</a><a href="#" style="flex:1;text-align:center;padding:12px 0;font-size:11px;font-weight:600;color:#71717A">Plan</a><a href="#" style="flex:1;text-align:center;padding:12px 0;font-size:11px;font-weight:600;color:#71717A">Create</a></nav>
+</div>
+</body>
+</html>

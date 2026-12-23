@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>Commander UAT fixes — Overview light</title>
+<!-- Static export of artboard UF-Overview.dc.html (Autopilot page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-UF-Overview
+     Objects are tagged with data-ref; see canvas-uat-fixes.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:13px}
+a{color:#1D4ED8;text-decoration:none}
+.btn{font:500 13px Inter,sans-serif;height:32px;padding:0 12px;border-radius:6px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.lg{height:40px;padding:0 16px;font-size:14px;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{font:500 11px Inter,sans-serif;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.nav{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:#3F3F46}
+.nav.on{background:#E4E4E7;color:#18181B;font-weight:600}
+.tab{display:inline-flex;align-items:center;gap:6px;padding:10px 2px;color:#52525B;border-bottom:2px solid transparent}
+.tab.on{color:#18181B;font-weight:600;border-bottom-color:#18181B}
+.card{background:#fff;border:1px solid #E4E4E7;border-radius:10px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #F0F0F2}
+.hl{outline:2px dashed #EA580C;outline-offset:3px;border-radius:8px;position:relative}
+.n{position:absolute;top:-11px;left:-11px;width:22px;height:22px;border-radius:50%;background:#EA580C;color:#fff;font:700 12px Inter,sans-serif;display:grid;place-items:center;z-index:5;box-shadow:0 0 0 2px #fff}
+.legend{background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:6px 20px;font-size:12.5px;color:#7C2D12}
+.legend b{color:#C2410C}
+.li{display:flex;gap:8px;align-items:flex-start}
+.li i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:#EA580C;color:#fff;font:700 11px Inter;display:grid;place-items:center;margin-top:1px}
+.hl{outline:none!important}.n,.legend{display:none!important}
+</style>
+</head>
+<body>
+<div style="display:flex;flex-direction:column;min-height:900px">
+<div style="display:flex;flex:1" class="hl"><span class="n" style="top:8px;left:8px">1</span>
+<nav style="flex:0 0 230px;background:#FAFAFA;border-right:1px solid #E4E4E7;padding:16px 12px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box">
+<div style="display:flex;align-items:center;gap:8px;padding:4px 10px 4px"><div style="width:24px;height:24px;border-radius:6px;background:#18181B;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><b style="font-size:14px">Commander</b></div>
+<div style="padding:0 10px 16px"><span class="chip mono" style="background:#FEF3C7;color:#92400E">UAT · :8001 · develop 589edd0f</span></div>
+<a class="nav on" href="#">Overview<span class="chip" style="margin-left:auto;background:#FEE2E2;color:#991B1B">2</span></a>
+<div style="font-size:11px;font-weight:600;color:#71717A;padding:18px 10px 6px;letter-spacing:.04em">PROJECTS</div>
+<a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#3B82F6"></span>Commander<span class="chip" style="margin-left:auto;background:#F4F4F5;color:#52525B">idle</span></a><a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#8B5CF6"></span>Perf Coach<span class="chip" style="margin-left:auto;background:#F4F4F5;color:#52525B">idle</span></a><a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#F97316"></span>Viral Radar<span class="chip" style="margin-left:auto;background:#FEF3C7;color:#92400E">UAT pending</span></a>
+</nav>
+<main style="flex:1;min-width:0;padding:24px 32px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px"><div><h1 style="margin:0;font-size:22px">Overview</h1><div style="color:#52525B">3 projects, 0 running, 2 need attention</div></div><div style="flex:1"></div><span class="chip" style="background:#fff;border:1px solid #E4E4E7;color:#3F3F46;padding:5px 10px">Autopilot night</span><span class="chip" style="background:#fff;border:1px solid #E4E4E7;color:#15803D;padding:5px 10px">● Live</span><span class="chip" style="background:#fff;border:1px solid #E4E4E7;color:#3F3F46;padding:5px 10px">Subscription · 5h</span><span class="chip" style="background:#fff;border:1px solid #E4E4E7;color:#3F3F46;padding:5px 10px">ICA 0 today</span></div>
+<section><b style="font-size:15px">Needs attention</b> <span class="chip" style="background:#F4F4F5">2</span>
+<div class="card" style="margin-top:8px">
+<div style="display:flex;align-items:center;gap:12px;padding:12px 16px"><span class="chip" style="background:#DBEAFE;color:#1E40AF">UAT</span><div style="flex:1"><b>Sprint 38 · 2 tickets waiting for sign-off</b><div style="font-size:12px;color:#71717A">Viral Radar · 45m ago</div></div><button class="btn sm" type="button">Open UAT</button><button class="btn pri sm" type="button">Sign off</button></div>
+<div class="row"><span class="chip" style="background:#FEF3C7;color:#92400E">Not ready</span><div style="flex:1"><b>Sprint 29 · 1 ticket missing AC</b><div style="font-size:12px;color:#71717A">Viral Radar · draft for 22 days</div></div><button class="btn sm" type="button">Fix readiness</button></div>
+</div></section>
+<section><b style="font-size:15px">Projects</b>
+<table class="card" style="width:100%;margin-top:8px;border-collapse:separate;border-spacing:0;font-size:13px;text-align:left">
+<thead><tr style="color:#52525B;font-size:12px"><th style="padding:10px 16px">Project</th><th>Status</th><th>Current sprint</th><th class="hl" style="padding:0 6px"><span class="n">2</span>Progress</th><th>Now on</th><th>Last run</th><th>Backlog</th><th>1st pass</th></tr></thead>
+<tbody><tr style="border-top:1px solid #F0F0F2"><td style="padding:12px 16px"><b>Commander</b><div class="mono" style="font-size:12px;color:#71717A">zealchaiwut/commander</div></td><td><span class="chip" style="background:#F4F4F5;color:#3F3F46">Idle</span></td><td>—</td><td style="color:#A1A1AA">—</td><td style="color:#A1A1AA">—</td><td>Dec 22</td><td>5</td><td>64%</td></tr><tr style="border-top:1px solid #F0F0F2"><td style="padding:12px 16px"><b>Perf Coach</b><div class="mono" style="font-size:12px;color:#71717A">zealchaiwut/perf-coach</div></td><td><span class="chip" style="background:#F4F4F5;color:#3F3F46">Idle</span></td><td>—</td><td style="color:#A1A1AA">—</td><td style="color:#A1A1AA">—</td><td>Dec 22</td><td>2</td><td>75%</td></tr><tr style="border-top:1px solid #F0F0F2"><td style="padding:12px 16px"><b>Viral Radar</b><div class="mono" style="font-size:12px;color:#71717A">zealchaiwut/viral-radar</div></td><td><span class="chip" style="background:#FEF3C7;color:#92400E">UAT pending</span></td><td><span class="hl" style="padding:2px 4px"><span class="n">3</span><a href="#">Sprint 38 · awaiting sign-off</a></span></td><td style="color:#A1A1AA">—</td><td style="color:#A1A1AA">—</td><td>Dec 22</td><td>27</td><td>89%</td></tr></tbody></table></section>
+<section><b style="font-size:15px">Environments</b>
+<table class="card" style="width:100%;margin-top:8px;border-collapse:separate;border-spacing:0;font-size:13px;text-align:left">
+<thead><tr style="color:#52525B;font-size:12px"><th style="padding:10px 16px">Env</th><th>Branch</th><th>Commit</th><th>Status</th><th>Port</th></tr></thead>
+<tbody>
+<tr><td colspan="5" style="padding:8px 16px;background:#FAFAFA;font-size:12px"><b>commander</b> <span class="mono" style="color:#71717A">zealchaiwut/commander</span></td></tr>
+<tr><td style="padding:10px 16px">prd</td><td class="mono">master</td><td class="mono">effd5d5a</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Running</span></td><td class="mono">8000</td></tr>
+<tr style="border-top:1px solid #F0F0F2"><td style="padding:10px 16px">uat</td><td class="mono">develop</td><td class="mono">589edd0f</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Running</span></td><td class="mono">8001</td></tr>
+<tr><td colspan="5" style="padding:8px 16px;background:#FAFAFA;font-size:12px"><b>perf-coach</b> <span class="mono" style="color:#71717A">zealchaiwut/perf-coach</span></td></tr>
+<tr><td style="padding:10px 16px">prd</td><td class="mono">master</td><td class="mono">—</td><td><span class="chip" style="background:#F4F4F5;color:#52525B">Unknown</span></td><td class="mono">8000</td></tr>
+<tr><td style="padding:10px 16px">uat</td><td class="mono">develop</td><td class="mono">36f79e93</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Running</span></td><td class="mono">9001</td></tr>
+</tbody></table></section>
+</main></div></div>
+</body>
+</html>

@@ -6,7 +6,9 @@
  * plan.sprint-row-ready, plan.sprint-actions-menu.
  */
 
+import { snapshotProgress } from "../shared/sprint-progress.js";
 import { planToggleExpanded } from "../run/run-tickets.js";
+import { planDraftAgeFor } from "./plan-readiness.js";
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -39,29 +41,30 @@ export function planCommandFor(kind, label, repo, origin) {
 /** done/total for a running sprint, straight from the live API snapshot. */
 export function planProgress(live, fallbackTotal) {
   if (!live) return { done: 0, total: fallbackTotal || 0 };
-  // Server-computed progress is the single source (#2925); no client recount.
-  if (live.progress && Number.isFinite(live.progress.total)) {
-    return { done: live.progress.done || 0, total: live.progress.total };
-  }
-  const done =
+  const legacy =
     (live.done_count || 0) + (live.failed_count || 0) + (live.skipped_count || 0);
-  return { done, total: live.total_count || fallbackTotal || 0 };
+  return snapshotProgress(live, { done: legacy, total: live.total_count || fallbackTotal || 0 });
 }
 
-/** ⋯ trigger + five-item actions menu (mock board 2). Shared by every draft/running row. */
-export function planMenuHtml(label, display, canDelete) {
+/** ⋯ trigger + actions menu. Delete is only enabled for an empty sprint. */
+export function planMenuHtml(label, display, canDelete, ticketCount = 0) {
   const l = _esc(label);
-  const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
+  const hasTickets = ticketCount > 0;
+  const delOk = canDelete && !hasTickets;
+  const delDisabled = delOk ? "" : ` disabled aria-disabled="true" title="${hasTickets ? "Move the tickets to backlog first" : "Only draft sprints can be deleted"}"`;
+  const moveDisabled = hasTickets ? "" : ' disabled aria-disabled="true" title="No tickets to move"';
   const item = (act, text, extra = "", cls = "") =>
     `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
   return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
       aria-label="${_esc(display)} actions" data-menu-trigger="${l}">⋯</button>
     <div class="plan-row-menu" data-ref="plan.sprint-actions-menu" role="menu" hidden>
+      ${item("edit", "Edit sprint")}
+      ${item("move-to-backlog", ticketCount === 1 ? "Move ticket to backlog" : "Move tickets to backlog", moveDisabled)}
       ${item("preflight", "Preflight")}
       ${item("reconcile", "Reconcile")}
       ${item("copy-dispatch", "Copy dispatch command")}
       ${item("copy-overnight", "Copy overnight command")}
-      ${item("delete", "Delete draft", delDisabled, " plan-row-menu-item--danger")}
+      ${item("delete", "Delete empty sprint", delDisabled, " plan-row-menu-item--danger")}
     </div>`;
 }
 
@@ -103,10 +106,10 @@ function _rowInner(label, display, ticketCount, state, chip, progress, primary, 
     : "";
   return `<div class="plan-row smgmt-sprint-unit-row" id="smgmt-card-${l}" data-label="${l}"
       data-ref="plan.sprint-row-${state}">
-    ${toggle}${chip}<b class="plan-row-name">${_esc(display)}</b>
-    <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}</span>
+    ${toggle}${chip}<b class="plan-row-name smgmt-sprint-name">${_esc(display)}</b>
+    <span class="plan-row-meta">${ticketCount} ticket${ticketCount === 1 ? "" : "s"}${state === "running" ? "" : (planDraftAgeFor(label) ? ` · ${_esc(planDraftAgeFor(label))}` : "")}</span>
     <span class="plan-row-spacer"></span>${progress}${primary}
-    ${planMenuHtml(label, display, canDelete)}
+    ${planMenuHtml(label, display, canDelete, ticketCount)}
   </div>`;
 }
 
@@ -143,6 +146,8 @@ async function _runMenuAction(act, label) {
   if (act === "preflight") return g.smgmtOpenPreflightWarnings(label);
   if (act === "reconcile") return g.smgmtReconcileSprint(label);
   if (act === "delete") return g.smgmtDeleteSprint(label);
+  if (act === "edit") return g.smgmtStartRename(label, { stopPropagation() {} });
+  if (act === "move-to-backlog") return g.smgmtMoveSprintTicketsToBacklog(label);
   const repo = typeof g._smgmtRepo === "function" ? g._smgmtRepo() : "";
   const text = planCommandFor(
     act === "copy-overnight" ? "overnight" : "dispatch",

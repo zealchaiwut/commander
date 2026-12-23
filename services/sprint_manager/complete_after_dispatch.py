@@ -15,8 +15,13 @@ def find_successful_sprint_pr(
     project_root: Path,
     sprint_label: str,
     repo: str,
+    run_id: Optional[str] = None,
 ) -> Optional[dict]:
-    """Return the newest done dispatch run that recorded a sprint_pr_number."""
+    """Return the newest done dispatch run that recorded a sprint_pr_number.
+
+    With ``run_id`` only that run qualifies (#3048): an earlier run's open PR
+    must never stand in for the current run's.
+    """
     done = list_dispatch_runs(
         project_root,
         statuses={"done"},
@@ -25,6 +30,8 @@ def find_successful_sprint_pr(
     )
     # Prefer newest finished_at
     done.sort(key=lambda r: r.get("finished_at") or r.get("started_at") or "", reverse=True)
+    if run_id is not None:
+        done = [r for r in done if r.get("run_id") == run_id]
     for run in done:
         pr = run.get("sprint_pr_number")
         if pr:
@@ -44,9 +51,10 @@ def build_complete_preview(
     sprint_label: str,
     repo: str,
     uat_issues: list[dict] | None = None,
+    run_id: Optional[str] = None,
 ) -> dict:
     """Dry-run payload: PR + UAT issue numbers that would be closed."""
-    pr_info = find_successful_sprint_pr(project_root, sprint_label, repo)
+    pr_info = find_successful_sprint_pr(project_root, sprint_label, repo, run_id=run_id)
     if pr_info is None:
         return {"ok": False, "reason": "no_sprint_pr", "sprint_pr": None, "uat_tickets": []}
     uat = uat_issues or []
@@ -138,6 +146,7 @@ def complete_after_dispatch(
     merge_pr_fn: Optional[Callable[[str, str], tuple[bool, str]]] = None,
     list_uat_fn: Optional[Callable[..., list[dict]]] = None,
     pr_state_fn: Optional[Callable[[str, str], dict]] = None,
+    run_id: Optional[str] = None,
 ) -> dict:
     """Merge the dispatch-opened sprint PR; optionally Finish/UAT-close.
 
@@ -156,6 +165,7 @@ def complete_after_dispatch(
         sprint_label=sprint_label,
         repo=repo,
         uat_issues=uat_issues,
+        run_id=run_id,
     )
     if preview:
         return {"preview": True, **preview_payload}

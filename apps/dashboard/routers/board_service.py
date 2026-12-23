@@ -700,12 +700,14 @@ def assemble_board(project: str) -> dict[str, Any]:
         merged_branches = github_client.peek_merged_sprint_branches(project)
     except Exception:
         merged_branches = set()
+    live_labels = {r["sprint_label"] for r in live_runs}
     resolved: dict[str, dict] = {}
     sprint_lifecycle: dict[str, str] = {}
     for label in list(all_sprint_labels):
         row = lifecycle_by_label.get(label) or {}
-        res = _resolver.resolve_sprint_state(
-            label, project, open_issues=all_issues, live=live_runs,
+        from services.sprint_manager import sprint_view as _sv  # noqa: PLC0415
+        res = _sv.build_sprint_view(  # one sprint model (#2991)
+            label, project, issues=all_issues, live=live_runs, runs=[],
             lifecycle=row.get("state"), merged_branches=merged_branches,
             row=row or None)
         resolved[label] = res
@@ -721,6 +723,8 @@ def assemble_board(project: str) -> dict[str, Any]:
     # 6. Issues grouped by sprint label; unassigned = backlog
     issues_by_sprint: dict[str, list[dict]] = {}
     for iss in all_issues:
+        if _SUMMARY_TITLE_RE.match(iss.get("title", "")):
+            continue  # the run's report, not a ticket
         for sl in _issue_sprint_labels(iss):
             issues_by_sprint.setdefault(sl, []).append(iss)
     unassigned_issues = [i for i in all_issues if not _issue_sprint_labels(i)]
@@ -745,6 +749,9 @@ def assemble_board(project: str) -> dict[str, Any]:
             lbl = f"sprint-{m.group(1)}"
             if lbl in all_sprint_labels:
                 finished_set.add(lbl)
+    # The summary issue is posted when a run STARTS, so it must never hide a
+    # sprint with a live run.
+    finished_set -= live_labels
 
     # 9. Group sprint labels by rerun chain root
     chain_groups: dict[str, list[str]] = {}
@@ -761,6 +768,7 @@ def assemble_board(project: str) -> dict[str, Any]:
         "needs_rework": [],
         "ready_to_merge": [],
         "draft": [],
+        "needs_signoff": [],
         "lineage": [],
         "backlog": {"count": len(unassigned_issues), "tickets": unassigned_issues},
     }
@@ -774,9 +782,13 @@ def assemble_board(project: str) -> dict[str, Any]:
             active_members = [m for m in members_sorted if m not in finished_set]
             if not active_members:
                 continue  # whole chain merged, History only
+            # Lineage lists only chains that still have an open ticket (#2992).
+            live_members = [m for m in active_members if m in live_labels]
+            if not live_members and not any(issues_by_sprint.get(m) for m in members_sorted):
+                continue
 
             # Use the latest non-finished member as the card's data source
-            latest = active_members[-1]
+            latest = (live_members or active_members)[-1]
             lc = sprint_lifecycle.get(latest, "unknown")
             sprint_issues = issues_by_sprint.get(latest, [])
             card = _build_sprint_card(latest, project, sprint_issues, est_dir, lc)
@@ -808,6 +820,13 @@ def assemble_board(project: str) -> dict[str, Any]:
             if lc not in ("running", "draft") and not sprint_issues:
                 card["stale_no_tickets"] = True
             bucket = _card_bucket(lc, _has_run(label))
+            # #3056: UAT-waiting sprints are a sign-off item, never a draft — same
+            # predicate Overview's "Sign off" row uses.
+            if bucket == "draft" and lc != "deleted" and _resolver.uat_waiting_count(
+                    label, [i for i in issues_by_sprint.get(label, [])
+                            if str(i.get("state", "open")).lower() == "open"]):
+                bucket = "needs_signoff"
+                card["uat_count"] = _resolver.uat_waiting_count(label, sprint_issues)
             sections[bucket].append(card)
 
     # 12. Capacity and summaries (DB/settings-only — zero gh calls)

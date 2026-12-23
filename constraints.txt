@@ -138,3 +138,6 @@ yarl==1.24.2
 youtube-transcript-api==1.2.4
 execnet==2.1.2
 pytest-xdist==3.8.0
+http-ece==1.2.3
+py-vapid==1.9.6
+pywebpush==2.0.3

@@ -22,10 +22,9 @@ def test_redesign_home__dark_theme_preserved(client):
     r = client.get("/static/home.html")  # Home page markup; "/" is Overview since #2494
     assert r.status_code == 200
     html = r.text
-    # Check that the html element has data-theme="dark"
-    assert 'data-theme="dark"' in html, "Dark theme attribute missing from <html> tag"
-    # Verify no light theme attribute or toggle is present
-    assert 'data-theme="light"' not in html, "Light theme should not be present"
+    # #3059: one light theme everywhere; the dark attribute is retired
+    assert 'data-theme="light"' in html, "Light theme attribute missing from <html> tag"
+    assert 'data-theme="dark"' not in html, "Dark theme should not be present"
     assert "toggle" not in html.lower() or "toggle-theme" not in html.lower(), "Theme toggle should not be present"
 
 

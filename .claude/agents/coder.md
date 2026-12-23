@@ -247,3 +247,7 @@ Your responsibility ends at **pushing the feature branch**. You must NOT merge t
 - Do **not** run `scripts/finish_feature.py` — that is exclusively the tester's job
 
 Merging is done by the Tester agent via `scripts/finish_feature.py` after tests pass. If you merge the branch yourself, the UAT label will be skipped and the ticket will be stuck in an inconsistent state.
+
+## Never create real GitHub issues to test (issue #2961)
+
+Never create, edit or comment on real GitHub issues to test a feature. To verify ticket-create or estimator flows, run `scripts/serve_scratch.sh <port>` (a scratch server with `COMMANDER_TICKET_SINK=dry-run`; fake issues numbered >= 900000 are written to `.commander/dry-run-tickets.json`) or use mocks. The only real issue writes allowed are label/comment updates on the ticket you are working on.

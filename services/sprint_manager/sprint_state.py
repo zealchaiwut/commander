@@ -127,6 +127,23 @@ def _open_ticket_count(label: str, issues: Iterable[dict]) -> int:
     return n
 
 
+def uat_waiting_count(label: str, open_issues: Iterable[dict]) -> int:
+    """Open tickets of ``label`` sitting at UAT (the "waiting for sign-off" rule).
+
+    The one predicate Plan and Overview share (#3056): a sprint with a count > 0
+    that is not running/completed is waiting for sign-off, whatever its DB
+    lifecycle says (a stale ``draft`` row must not list it as a draft).
+    """
+    n = 0
+    for iss in open_issues:
+        if str(iss.get("state", "open")).lower() != "open":
+            continue
+        names = _label_names(iss)
+        if label in names and "UAT" in names and not (_NON_WORK_LABELS & names):
+            n += 1
+    return n
+
+
 def resolve_sprint_state(
     label: str,
     project: str,

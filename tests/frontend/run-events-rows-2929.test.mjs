@@ -51,7 +51,9 @@ test('AC7: reason from summary field or first line; no raw hides details; missin
   const none = eventRowHtml({ type: 'dispatched', at: '2026-01-01T10:00:00', dispatcher: '' , message: '' }, false);
   assert.ok(!none.includes('run-ev-toggle'));
   assert.equal(eventTicket({ type: 'failure', message: 'no ticket' }), null);
-  assert.match(eventRowHtml(ev({ message: 'no ticket here' }), false), /run-ev-ticket[^>]*>—</);
+  const nh = eventRowHtml(ev({ message: 'no ticket here' }), false);
+  assert.doesNotMatch(nh, /run-ev-ticket/);
+  assert.doesNotMatch(nh, /·—·|>—</);
 });
 
 // ── DOM-driven: click toggling, independence, persistence across refresh ─────

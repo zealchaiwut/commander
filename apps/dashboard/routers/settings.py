@@ -101,6 +101,28 @@ def post_push_subscription(body: dict):
     return {"ok": True}
 
 
+@router.get("/api/notifications/channel")
+def get_notification_channel(secure_context: bool = False):
+    import notifier
+    return notifier.channel_status(secure_context)
+
+
+@router.put("/api/notifications/ntfy")
+def put_notification_ntfy(body: dict):
+    import notifier
+    from fastapi import HTTPException
+    try:
+        return notifier.put_ntfy_config(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/notifications/test")
+def post_notification_test(body: dict = None):
+    import notifier
+    return notifier.send_test((body or {}).get("secure_context") is True)
+
+
 @router.get("/api/projects/{slug}/settings")
 def get_project_settings(slug: str):
     """Return effective project settings (project overrides merged over global)."""

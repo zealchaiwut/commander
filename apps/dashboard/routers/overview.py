@@ -62,6 +62,7 @@ def _base(slug: str) -> str:
 # UX-A6 (#2839): the mock's four public types, one per internal kind.
 TYPE_OF_KIND = {"failed": "failed", "ready_to_merge": "merge",
                 "uat_waiting": "uat", "not_ready": "not_ready"}
+PARKED_REASON = "Parked by autopilot"
 
 
 def _row(kind: str, repo: str, slug: str, name: str, sprint: str | None,
@@ -174,6 +175,7 @@ def _project_rows(proj: dict) -> list[dict]:
     sprints.sort(key=_sprint_sort_key)
     # Completed / hidden sprints are never actionable; the resolver decides (#2853).
     from services.sprint_manager import sprint_state as _resolver  # noqa: PLC0415
+    from services.sprint_manager import sprint_view as _sprint_view  # noqa: PLC0415
     try:
         live = _resolver.running_sprints(repo)
         merged = github_client.peek_merged_sprint_branches(repo)
@@ -183,8 +185,8 @@ def _project_rows(proj: dict) -> list[dict]:
                      if r.get("project") == repo and r.get("label")}
     inactive = {
         s for s in sprints
-        if _resolver.resolve_sprint_state(
-            s, repo, open_issues=issues, live=live,
+        if _sprint_view.build_sprint_view(
+            s, repo, issues=issues, live=live, runs=[],
             lifecycle=(rows_by_label.get(s) or {}).get("state"),
             merged_branches=merged, row=rows_by_label.get(s))["state"]
         in ("completed", "hidden")
@@ -194,8 +196,8 @@ def _project_rows(proj: dict) -> list[dict]:
     inactive |= {s for s in sprints if s not in by_sprint and lifecycle.get(s) != "ready_to_merge"}
     # Failed tickets retried into a child sprint that finished are resolved (#2904).
     inactive |= {s for s in sprints if _child_finished(s, rows_by_label, merged, issues)}
-    running_now = {s for s in sprints if _resolver.resolve_sprint_state(
-        s, repo, open_issues=issues, live=live,
+    running_now = {s for s in sprints if _sprint_view.build_sprint_view(
+        s, repo, issues=issues, live=live, runs=[],
         lifecycle=(rows_by_label.get(s) or {}).get("state"),
         merged_branches=merged, row=rows_by_label.get(s))["state"] == "running"}
     sprints = [s for s in sprints if s not in inactive]
@@ -206,9 +208,8 @@ def _project_rows(proj: dict) -> list[dict]:
                        f"{base}?view=board&sprint={s}&action=finish",
                        reason="Sprint PR ready to merge")
     for s in sprints:
-        if s not in taken and lifecycle.get(s) != "deleted" and any(
-                "UAT" in _labels(i) for i in by_sprint.get(s, [])):
-            n_uat = sum(1 for i in by_sprint.get(s, []) if "UAT" in _labels(i))
+        n_uat = _resolver.uat_waiting_count(s, by_sprint.get(s, []))  # shared with Plan (#3056)
+        if s not in taken and lifecycle.get(s) != "deleted" and n_uat:
             sprint_row("uat_waiting", s, "sign_off", "Sign off",
                        f"{base}?view=history&sprint={s}&action=signoff",
                        reason=f"{n_uat} ticket{'s' if n_uat != 1 else ''} waiting for sign-off",
@@ -234,6 +235,25 @@ def _project_rows(proj: dict) -> list[dict]:
     return rows
 
 
+def drop_running_not_ready(rows: list[dict], running: set[tuple[str, str]]) -> list[dict]:
+    """Drop ``not_ready`` rows whose sprint is running (#2993). The one rule shared
+    by the Overview list/badge, the sidebar badge and sprint history."""
+    return [r for r in rows
+            if not (r["kind"] == "not_ready" and (r.get("repo"), r.get("sprint")) in running)]
+
+
+def _running_pairs() -> set[tuple[str, str]]:
+    out: set[tuple[str, str]] = set()
+    try:
+        from services.sprint_manager import sprint_state  # noqa: PLC0415
+        for proj in projects_module.load_projects():
+            out |= {(proj["repo"], r.get("sprint_label"))
+                    for r in sprint_state.running_sprints(proj["repo"])}
+    except Exception:
+        pass
+    return out
+
+
 def collect_attention_rows() -> list[dict]:
     """All attention rows, severity-ordered. Single source for the Overview list
     and the sidebar badge (#2839)."""
@@ -243,7 +263,41 @@ def collect_attention_rows() -> list[dict]:
             per_project.append(_project_rows(proj))
         except Exception:  # unknown / deleted / unreadable project
             continue
-    return [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+    rows = [r for kind in KIND_ORDER for rs in per_project for r in rs if r["kind"] == kind]
+    rows = _mark_parked(rows)
+    return drop_running_not_ready(rows, _running_pairs())
+
+
+def _mark_parked(rows: list[dict]) -> list[dict]:
+    """Tickets the latest autopilot run parked surface as ``parked`` rows (#3030).
+
+    A parked ticket that already has a failed row is relabelled in place (no
+    duplicate); one without is added after the failed rows. Never raises."""
+    try:
+        from services.sprint_manager.autopilot_view import parked_tickets  # noqa: PLC0415
+        from .sprints import _commander_repo_root  # noqa: PLC0415
+        parked = parked_tickets(_commander_repo_root())
+    except Exception:
+        return rows
+    by_key = {(r["repo"], r["ticket"]): r for r in rows if r["kind"] == "failed"}
+    names = {p["repo"]: p for p in projects_module.load_projects()}
+    extra: list[dict] = []
+    for p in parked:
+        href = f"/autopilot/{quote(p['autopilot_id'], safe='')}"
+        existing = by_key.get((p["repo"], p["ticket"]))
+        if existing:
+            existing.update(type="parked", reason=PARKED_REASON, href=href)
+            continue
+        slug = p["repo"].split("/")[-1]
+        proj = names.get(p["repo"])
+        name = _project_identity(p["repo"], proj, slug)["name"] if proj else slug
+        row = _row("failed", p["repo"], slug, name, p["sprint"], p["ticket"],
+                   p["detail"], href, [{"type": "open_night", "label": "Open night", "href": href}],
+                   reason=PARKED_REASON)
+        row["type"] = "parked"
+        extra.append(row)
+    idx = max((i for i, r in enumerate(rows) if r["kind"] == "failed"), default=-1) + 1
+    return rows[:idx] + extra + rows[idx:]
 
 
 def _last_run_stats(repo: str) -> dict:
@@ -286,7 +340,15 @@ def get_overview_attention():
             except Exception:
                 continue
     by_repo = _counts_service.attention_counts(rows)["by_repo"]
-    return {"count": len(rows), "needs_attention_count": len(rows),
+    running_sprints: list[dict] = []
+    try:
+        from services.sprint_manager import sprint_state  # noqa: PLC0415
+        for proj in projs:
+            running_sprints += [{"repo": proj["repo"], "sprint": r.get("sprint_label")}
+                                for r in sprint_state.running_sprints(proj["repo"])]
+    except Exception:
+        pass
+    return {"count": len(rows), "running_sprints": running_sprints, "needs_attention_count": len(rows),
             "needs_attention_by_repo": by_repo, "rows": rows, "last_results": last_results,
             "summary": {"projects": len(projs), "running": running, "attention": len(rows)}}
 
@@ -396,7 +458,16 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
     last_done = _last_sprint_summary(issues, run)
     last_sprint = home.get("last_sprint") or {}
     first_pass, rework = _quality(srv, repo)
+    view_running = False
+    if sprint:
+        try:  # running status from the shared sprint view (#2991)
+            from services.sprint_manager import sprint_view  # noqa: PLC0415
+            view_running = sprint_view.build_sprint_view(
+                sprint, repo, issues=issues, live=running, runs=[])["running"]
+        except Exception:
+            view_running = bool(live)
     return {
+        "sprint_running": view_running,
         "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
         "color": home.get("color"), "status": home.get("status"),
         "uat_sprint": uat_sprint, "last_sprint": last_done,

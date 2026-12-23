@@ -151,6 +151,40 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
         })
 
     dispatch = dispatch_live_fields(run)
+    try:  # ticket list + status from the shared sprint view (#2991)
+        from services.sprint_manager import sprint_view  # noqa: PLC0415
+        view = sprint_view.build_sprint_view(
+            run.get("sprint_label"), project,
+            live=[{"sprint_label": run.get("sprint_label"), "project": project}])
+        by_num = {i["number"]: i for i in issues_out}
+        for t in view["tickets"]:
+            row = by_num.get(t["number"])
+            if row is None:
+                row = {**issues_out[0], **{"number": t["number"]}} if issues_out else {
+                    "number": t["number"], "agent_status": None, "agent": None,
+                    "elapsed_secs": None, "size": None, "minutes": None,
+                    "dispatch_level": 0, "coder_model": None, "coder_backend": None,
+                    "coder_provider": None, "tester_attempt_count": 0,
+                    "coder_attempt": 0, "pipeline_stage": None, "category": None,
+                    "failure_reason": None}
+                row.update(agent_status=None, agent=None, pipeline_stage=None)
+                issues_out.append(row)
+                by_num[t["number"]] = row
+            row["title"] = row.get("title") or t["title"]
+            if t["status"] == "done":
+                row["status"] = "done"
+            elif t["status"] == "failed" and row.get("status") == "pending":
+                row["status"] = "skipped"
+                row["agent_status"] = "failed"
+        issues_out.sort(key=lambda i: i["number"])
+        total_count = len(issues_out)
+        done_count = sum(1 for i in issues_out if i["status"] == "done")
+        failed_count = sum(1 for i in issues_out if i["agent_status"] == "failed")
+        complete_count = done_count + failed_count
+        pending_count = total_count - complete_count
+        run_state = "running" if view["running"] else view["status"]
+    except Exception:
+        run_state = "running"
     return {
         "sprint_label": run.get("sprint_label"),
         "project": project,
@@ -176,7 +210,7 @@ def _snapshot_from_dispatch(project: str, run: dict) -> dict:
         "active_tester_slots": sum(1 for c in steps if c["step"] == "tester"),
         "max_coder_slots": 1,
         "max_tester_slots": 1,
-        "run_state": "running",
+        "run_state": run_state,
     }
 
 

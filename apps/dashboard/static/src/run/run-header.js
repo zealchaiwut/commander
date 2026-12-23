@@ -5,8 +5,10 @@
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
 
+import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
+import { fmtClock } from "./run-dates.js";
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -34,7 +36,12 @@ export function startedByLabel(run) {
   const v = run && run.started_by;
   if (v === undefined || v === null || String(v).trim() === "") return "Started by unknown";
   const t = String(v).trim();
+  if (t.toLowerCase() === "autopilot") return "Started by Autopilot";
   return `Started by ${t.indexOf("claude-code") === 0 ? "Claude Code" : t}`;
+}
+
+export function isAutopilotRun(run) {
+  return String((run && run.started_by) || "").trim().toLowerCase() === "autopilot";
 }
 
 /** Overnight retries as a number; 0 stays 0. */
@@ -104,13 +111,8 @@ export function remainingSeconds(run) {
   return (vals.reduce((a, b) => a + b, 0) / vals.length) * (c.running + c.queued);
 }
 
-/** "09:41" (UTC, matching the other run timestamps); "" when unparseable. */
-export function clockTime(iso) {
-  const t = _ms(iso);
-  if (t === null) return "";
-  const d = new Date(t);
-  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-}
+/** "09:41" (Asia/Bangkok); "" when missing or unparseable. */
+export function clockTime(iso) { return fmtClock(iso); }
 
 /** Skip button text; names the running ticket. */
 export function skipLabel(run) {
@@ -152,9 +154,31 @@ export function overnightQueueLabel(q) {
 
 /** "done/total" from the server snapshot's `progress`; segment counts only as fallback (#2925). */
 export function progressCount(run, c) {
-  const p = run && run.progress;
-  if (p && Number.isFinite(p.total)) return `${p.done || 0}/${p.total}`;
-  return `${c.done}/${c.total}`;
+  // Tickets only (#2996): wrap-up is never counted, so a 6-ticket sprint cannot read 1/7.
+  if (run && (run.ticket_statuses || []).length) return `${c.done}/${c.total}`;
+  return progressText(run, c);
+}
+
+// Sprint Executive Summary issue (#2958): link when created, error when it could not be.
+export function summaryIssueHtml(run) {
+  if (!run) return "";
+  if (run.summary_issue_error) {
+    return `<div class="run-hdr-error" data-ref="run.header.summary-error" role="alert">Sprint summary issue: ${_esc(run.summary_issue_error)}</div>`;
+  }
+  if (run.summary_issue_url) {
+    return `<div class="run-hdr-note" data-ref="run.header.summary-link"><a href="${_esc(run.summary_issue_url)}" target="_blank" rel="noopener">Sprint summary #${_esc(run.summary_issue_number)}</a></div>`;
+  }
+  return "";
+}
+
+/** Sprint-level wrap-up failure (#2994): message plus a link to its log; "" when none. */
+export function sprintFailureHtml(run) {
+  const sf = run && run.sprint_failure;
+  if (!sf || !sf.message) return "";
+  const link = run.run_id && sf.log_path
+    ? ` <a class="run-hdr-sf-log" data-ref="run.header.sprint-failure-log" target="_blank" rel="noopener" ` +
+      `href="/api/sprints/dispatch/${encodeURIComponent(run.run_id)}/sprint-log">Log</a>` : "";
+  return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc(sf.message)}${link}</div>`;
 }
 
 export function runHeaderHtml(run, opts = {}) {
@@ -186,7 +210,7 @@ export function runHeaderHtml(run, opts = {}) {
     `<span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc(run ? run.status : "none")}">${_esc(runStatusLabel(run, stopping))}</span>` +
     `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc(run ? sprintTitle(run.sprint_label) : "")}</h2>` +
     (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
-    (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? ` at ${_esc(started)}` : ""}</span>` +
+    (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? (isAutopilotRun(run) ? ` ${_esc(started)}` : ` at ${_esc(started)}`) : ""}</span>` +
       (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") : "") +
     `<div class="run-hdr-controls">` +
     btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) +
@@ -194,7 +218,8 @@ export function runHeaderHtml(run, opts = {}) {
     btn("run.header.stop", "Stop", st.stop) +
     `</div></div>` +
     `<div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div>` +
-    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span></div>` +
+    `<span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` +
+    (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div>` +
     `<div class="run-hdr-counters" data-ref="run.header.counters">${_esc(countsLine(run))}</div>` +
     (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` +
       (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") +
@@ -204,6 +229,8 @@ export function runHeaderHtml(run, opts = {}) {
       `</div>` : "") +
     (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") +
     `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc(error)}</div>` +
+    sprintFailureHtml(run) +
+    summaryIssueHtml(run) +
     `</section>`;
 }
 

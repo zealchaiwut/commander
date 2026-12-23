@@ -838,6 +838,27 @@ async def _periodic_orphan_sweep_loop() -> None:
             print(f"[periodic-sweep] db-running sweep error: {exc}")
 
 
+_LIFECYCLE_SWEEP_INTERVAL = 24 * 3600
+
+
+def run_lifecycle_sweep_once() -> dict:
+    """One nightly lifecycle pass over every tracked project (#2992)."""
+    from routers.sprint_lifecycle_sweep import sweep_all_projects  # noqa: PLC0415
+    return sweep_all_projects()
+
+
+async def _lifecycle_sweep_loop() -> None:
+    """Mark finished sprints completed once a day (local DB only)."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            res = await asyncio.to_thread(run_lifecycle_sweep_once)
+            logger.info("[lifecycle-sweep] %s", res)
+        except Exception as exc:
+            logger.warning("[lifecycle-sweep] unexpected error: %s", exc)
+        await asyncio.sleep(_LIFECYCLE_SWEEP_INTERVAL)
+
+
 _STATUS_SYNC_INTERVAL = 30  # seconds
 
 
@@ -959,7 +980,7 @@ class HealthResponse(BaseModel):
 # ── Health check v2 (issue #229) ─────────────────────────────────────────────
 # Global cache: (timestamp, response_dict)
 _health_cache: tuple[float, dict] | None = None
-_HEALTH_CACHE_TTL = 10.0  # seconds
+_HEALTH_CACHE_TTL = 15.0  # seconds (issue #2916)
 
 
 def _health_collect_gh_auth_scopes() -> dict | None:
@@ -6068,6 +6089,11 @@ async def _run_estimator_for_issue(issue_number: int, repo: str) -> None:
     never affected.  Invalidates the open-issues cache after completion so the
     size badge appears on the next dashboard load.
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     stdout_bytes: bytes = b""
@@ -6201,6 +6227,11 @@ async def _run_bulk_estimator_for_ticket(
     State transitions: created → estimating → sized (S/M/L/XL) | estimate_failed.
     Failures post a per-ticket warning comment without blocking other tickets.
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     job = _get_bulk_job(job_id)
@@ -6317,6 +6348,11 @@ async def _run_bulk_draft_estimator_for_ticket(job_id: str, index: int) -> None:
       estimate:       full estimator JSON (persisted to the cache at post)
       estimate_body_hash: hash of the text that was sized (stale-edit detection)
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     job = _get_bulk_job(job_id)
@@ -6421,6 +6457,11 @@ async def _materialise_bulk_estimate(
     cache, adds the size-* + estimated labels, and posts the estimate comment.
     Falls back to a live estimation only if the JSON write fails.
     """
+    import ticket_sink as _ts
+
+    if _ts.is_dry_run():  # dry-run sink: estimator never runs (#2961)
+        return
+
     import logging as _logging
 
     try:
@@ -7141,8 +7182,8 @@ def _compose_ticket_labels(sprint_label: str, item_labels: list[str]) -> list[st
     """
     extras = [lbl for lbl in item_labels if lbl and not _SPRINT_LABEL_RE.match(lbl)]
     if sprint_label:
-        return [sprint_label] + extras
-    return ["backlog"] + extras
+        return [sprint_label] + [lbl for lbl in extras if lbl != "backlog"]
+    return ["backlog"] + [lbl for lbl in extras if lbl != "backlog"]
 
 
 
@@ -7165,7 +7206,8 @@ async def _post_ticket_body_to_github(job_id: str, index: int, body_text: str) -
     await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(t)})
 
     issue_repo = t.get("_repo") or job.get("repo") or None
-    labels = ["backlog"] + job.get("default_labels", [])
+    chosen = job.get("sprint_label") or ""
+    labels = _compose_ticket_labels("" if chosen == "NEW" else chosen, job.get("default_labels", []))
 
     # Use the stored title if available, otherwise derive from body first line
     title = t.get("title") or ""

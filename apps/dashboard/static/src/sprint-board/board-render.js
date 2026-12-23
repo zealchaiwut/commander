@@ -23,7 +23,7 @@ import { planRunTicketsFill, planIsExpanded, planRunTicketsSubscribe } from "../
 import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows.js";
 import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
-import { planGetReadiness, planReadinessSentence } from "./plan-readiness.js";
+import { planGetReadiness, planReadinessSentence, planSetCreatedAt } from "./plan-readiness.js";
 import { planBacklogRender, planBacklogInit, planNewSprintTargetHtml } from "./plan-backlog.js";
 import { planPatchHtml } from "./plan-refresh.js";
 
@@ -148,6 +148,11 @@ export function _smgmtAggToRenderData(agg) {
     }
   }
 
+  // #3056: UAT-waiting sprints are a sign-off item in "What to do", never a draft.
+  const signoffWaiting = (sections.needs_signoff || [])
+    .map((c) => c.label)
+    .filter(Boolean);
+
   // Backlog tickets (no sprint_label)
   for (const t of (sections.backlog || {}).tickets || []) {
     issues.push({ ...t, sprint_label: null });
@@ -189,6 +194,7 @@ export function _smgmtAggToRenderData(agg) {
     sprint_has_run,
     sprint_signoff: {},
     _aggregateBuckets: aggregateBuckets,
+    _signoffWaiting: signoffWaiting,
     _staleNoTicketLabels: staleNoTicketLabels,
   };
 }
@@ -530,12 +536,6 @@ export function _smgmtRender(data) {
   planBacklogInit();
   planBacklogRender(unassigned);
 
-  if (order.length === 0 && sprints.length === 0) {
-    listEl.innerHTML =
-      '<div class="loading-msg">No sprints yet. Create one with + New Sprint.</div>';
-    return;
-  }
-
   // Finished sprints (executive summary posted) — hide empty columns so stale
   // GitHub labels do not resurrect as READY TO MERGE zombies when order is [].
   const _finishedSet = new Set(data.finished_sprints || []);
@@ -620,6 +620,7 @@ export function _smgmtRender(data) {
 
   // ── Categorize sprints into Lineage / Ready to merge / Rework / Running / Draft ─
   const _planStates = data.sprint_plan_states || {};
+  for (const [l, ts] of Object.entries(data.sprint_created_at || {})) planSetCreatedAt(l, ts);
 
   const _buildCard = (label) => {
     const tickets = bySprint[label] || [];
@@ -779,15 +780,39 @@ export function _smgmtRender(data) {
     cards += `</div>`;
   }
 
-  // Section: Draft — pending to run + active planning (single blue frame)
+  // Section: Draft — header row (count · estimate · Run overnight) above the list (#3054)
   {
-    const draftLabel =
-      draftLabels.length === 1 ? "Draft: 1" : `Draft: ${draftLabels.length}`;
-    cards += sectionLabel(draftLabel, "smgmt-section-draft");
-    cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
-    cards += draftLabels.map(_buildCard).join("");
-    cards += planNewSprintTargetHtml();
-    cards += `</div>`;
+    const allDraftTickets = draftLabels.flatMap((l) => bySprint[l] || []);
+    const est = _smgmtTicketsEstBreakdown(allDraftTickets);
+    const n = allDraftTickets.length;
+    const meta = n
+      ? `${n} ticket${n === 1 ? "" : "s"}${est.totalMin ? ` · ${_smgmtFmtBudgetHours(est.totalMin)}` : ""}`
+      : "";
+    const anyReady = draftLabels.some((l) => {
+      const rd = planGetReadiness(l);
+      return rd && rd.ready;
+    });
+    const tip = anyReady ? "" : ' title="No sprint is ready to run yet"';
+    cards +=
+      `<div class="plan-draft-head smgmt-section-label smgmt-section-draft">` +
+      `<span class="plan-draft-title">DRAFT · ${draftLabels.length}</span>` +
+      (meta ? `<span class="plan-draft-meta">${escHtml(meta)}</span>` : "") +
+      `<span class="plan-draft-spacer"></span>` +
+      `<span class="plan-run-overnight-wrap"${tip}>` +
+      `<button type="button" class="plan-run-overnight" id="plan-run-overnight" data-ref="ap.run-overnight"` +
+      `${anyReady ? "" : " disabled"} onclick="smgmtOpenRunOvernight()"><i class="ti ti-moon"></i> Run overnight</button>` +
+      `</span></div>`;
+    if (draftLabels.length === 0) {
+      cards +=
+        `<div class="smgmt-sprint-unit plan-new-sprint plan-empty-draft" data-ref="plan.new-sprint" role="button" tabindex="0">` +
+        `<div class="plan-empty-draft-title">No draft sprints.</div>` +
+        `<div class="plan-empty-draft-hint">Turn backlog tickets into a sprint with Bulk create.</div></div>`;
+    } else {
+      cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
+      cards += draftLabels.map(_buildCard).join("");
+      cards += planNewSprintTargetHtml();
+      cards += `</div>`;
+    }
   }
 
   // #2844: patch in place so focus, scroll and open menus survive auto-refresh.
@@ -804,6 +829,11 @@ export function _smgmtRender(data) {
         // Readiness arrived: refresh the focus guide from the same object.
         const g = document.getElementById("smgmt-focus-guide");
         if (g && _lastGuideArgs) g.innerHTML = _smgmtFocusGuideHtml(..._lastGuideArgs);
+        const rb = document.getElementById("plan-run-overnight");
+        if (rb && draftLabels.some((x) => { const r = planGetReadiness(x); return r && r.ready; })) {
+          rb.disabled = false;
+          if (rb.parentElement) rb.parentElement.removeAttribute("title");
+        }
       });
     }
   }
@@ -2850,6 +2880,15 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
     }
   }
 
+  for (const label of data._signoffWaiting || []) {
+    const display = sprintLabelDisplay(label);
+    const href = `?view=history&sprint=${encodeURIComponent(label)}`;
+    steps.push({
+      text: `Sign off ${escHtml(display)} · <a href="${href}">Open UAT</a>`,
+      priority: "high",
+    });
+  }
+
   const draftLabel = (orderedLabels || []).find((l) => {
     if (_smgmtResolvedAncestors.has(l) || _smgmtRunningLabels.has(l))
       return false;
@@ -2907,11 +2946,6 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
           : `Finish planning ${escHtml(draftDisplay)}: ${goalNote} · ${headroomH}h headroom left`,
       priority: "low",
     });
-  } else {
-    steps.push({
-      text: "No draft sprint yet. Create one to start planning.",
-      priority: "low",
-    });
   }
 
   const resolved = [];
@@ -2932,9 +2966,8 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
     resolved.push({ text: `${text}: resolved`, resolved: true });
   }
 
-  if (steps.length === 0) {
-    steps.push({ text: "Board is up to date.", priority: "low" });
-  }
+  // #3054: no items → no card (never render an empty container).
+  if (steps.length === 0 && resolved.length === 0) return "";
 
   const allSteps = [
     ...steps.map((s, i) => ({ ...s, num: i + 1 })),

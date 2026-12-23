@@ -247,11 +247,17 @@ def test_ac6_run_all_checks_reflects_auth_failure():
             detail="Not authenticated",
         )
 
+    # run_all_checks iterates CHECKS, which holds the original function object,
+    # so patching the module attribute alone ran the real claude probe (passes
+    # only where claude is not logged in). Patch the list entry too.
     original = doctor.check_claude_cli
+    original_checks = list(doctor.CHECKS)
     try:
         doctor.check_claude_cli = failing_check_claude
+        doctor.CHECKS[0] = failing_check_claude
         results = doctor.run_all_checks()
         claude_result = results[0]
         assert not claude_result.ok, "Claude check must be failed in run_all_checks when auth fails"
     finally:
         doctor.check_claude_cli = original
+        doctor.CHECKS[:] = original_checks

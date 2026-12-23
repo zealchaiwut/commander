@@ -22,8 +22,8 @@ def _page():
 def test_header_and_tab_refs_served():
     html = _page()
     assert html.count('data-ref="project.header"') == 1
-    for ref in ("project.header.title", "project.header.repo", "project.header.live",
-                "project.header.new-ticket", "project.header.menu-trigger",
+    for ref in ("project.header.title", "project.header.issues", "project.header.live",
+                "project.header.resync", "project.header.bulk-create",
                 "project.tab.plan", "project.tab.run", "project.tab.history", "project.tab.more"):
         assert f'data-ref="{ref}"' in html, ref
 
@@ -34,7 +34,8 @@ def test_tab_order_and_no_failures_tab():
     order = [nav.index(f'data-ref="project.tab.{t}"') for t in ("plan", "run", "history", "more")]
     assert order == sorted(order)
     assert not re.search(r"Failures|stab-failures|pane-failures", nav)
-    for item in ("Issues", "Brain", "Deploy", "Settings"):
+    # Issues is a header link since #3053/#2908; More holds Refresh now, Deploy, Settings
+    for item in ("Refresh now", "Deploy", "Settings"):
         assert item in nav
 
 

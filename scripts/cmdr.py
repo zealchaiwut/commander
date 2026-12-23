@@ -347,10 +347,84 @@ def fmt_status(d: dict, now=None) -> str:
     return "\n".join(lines)
 
 
+BAR_WIDTH = 15
+REASON_MAX = 80
+
+
+def _reason(f: dict) -> str:
+    """First line of a failure reason, capped so one ticket stays on one line."""
+    text = (str(f.get("reason") or "failed").strip().splitlines() or ["failed"])[0]
+    return text if len(text) <= REASON_MAX else text[:REASON_MAX - 1] + "…"
+
+
+def _usage_line(d: dict) -> str | None:
+    parts = []
+    provs = (d.get("usage") or {}).get("providers") or {}
+    window = (d.get("usage") or {}).get("window") or "today"
+    for name, label in (("subscription", "subscription"), ("ica", "ICA")):
+        p = provs.get(name)
+        if isinstance(p, dict) and p.get("pct") is not None:
+            parts.append(f"{label} {p['pct']:g}% {window}")
+    slots = d.get("ica_slots")
+    if isinstance(slots, dict) and slots.get("provider") == "ica" and slots.get("cap"):
+        parts.append(f"cap {len(slots.get('in_use') or [])}/{slots['cap']} slots busy")
+    return "Usage: " + " · ".join(parts) if parts else None
+
+
+def fmt_brief(d: dict, now=None) -> str:
+    """The commander-status SKILL.md "Output format" block, from /api/status.
+
+    Deterministic: same snapshot and *now* give the same text. One block per
+    project (blank line between); the Usage line closes the last block.
+    """
+    t = time.strftime("%H:%M", now or time.localtime())
+    oq = d.get("overnight_queue")
+    tail = f" · overnight {oq.get('completed', 0)}/{oq.get('total', 0)}" if oq else ""
+    blocks: list[list[str]] = []
+    for p in d.get("projects") or []:
+        name = str(p.get("project") or "?").split("/")[-1]
+        na = p.get("needs_attention") or {}
+        r = p.get("running")
+        lines = []
+        if r:
+            lines.append(f"Commander · {t} · {name} running {r.get('label')}")
+            total = int(r.get("total") or 0)
+            done, failed = int(r.get("done") or 0), int(r.get("failed") or 0)
+            run, queued = int(r.get("running") or 0), int(r.get("queued") or 0)
+            filled = round(BAR_WIDTH * done / total) if total else 0
+            el = r.get("elapsed")
+            eta = f" · ~{_dur(el / done * (queued + run))} left" if done and el is not None else ""
+            lines.append(f"{'█' * filled}{'░' * (BAR_WIDTH - filled)} {done}/{total}  "
+                         f"✓{done} ✕{failed} ●{run} ○{queued}   elapsed {_dur(el)}{eta}")
+            if r.get("current_issue") is not None:
+                lines.append(f"● #{r['current_issue']} {r.get('current_step') or ''} "
+                             f"{_dur(r.get('step_elapsed'))}  {r.get('current_title') or ''}".rstrip())
+        else:
+            lines.append(f"Commander · {t} · {name} idle")
+        fails = [f"✕ #{f.get('issue')} {_reason(f)}" for f in na.get("failed") or []]
+        fails += [f"✕ {s.get('label')} run {s.get('stop_reason')}" for s in na.get("stalled") or []]
+        if fails:
+            lines.append(" · ".join(fails))
+        needs = [f"{u.get('label')} ready to merge" for u in na.get("ready_to_merge") or []]
+        needs += [f"{u.get('label')} UAT sign-off" for u in na.get("uat_sprints") or []
+                  if not (r and r.get("label") == u.get("label"))]
+        needs += [f"#{e.get('issue')} needs-human" for e in na.get("needs_human") or []]
+        if needs:
+            lines.append("Needs you: " + " · ".join(needs))
+        blocks.append(lines)
+    if not blocks:
+        blocks.append([f"Commander · {t} · no projects"])
+    blocks[0][0] += tail
+    usage = _usage_line(d)
+    if usage:
+        blocks[-1].append(usage)
+    return "\n\n".join("\n".join(b) for b in blocks)
+
+
 def cmd_status(c: Client, a):
     c.require("status")
     d = c.get("/api/status", {"project": c.cfg.get("project")})
-    return d, fmt_status(d)
+    return d, (fmt_brief(d) if getattr(a, "brief", False) else fmt_status(d))
 
 
 def cmd_board(c: Client, a):
@@ -562,6 +636,86 @@ def cmd_overnight(c: Client, a):
     return {"queue_id": a.queue_id, "report": text}, text.rstrip("\n")
 
 
+_READINESS = {"ready": "ready", "fix_first": "fix first", "running_joins_first": "running · joins as first",
+              "excluded": "excluded"}
+
+
+def _ap_body(c: Client, a) -> dict:
+    projects = a.ap_projects or ([c.cfg["project"]] if c.cfg.get("project") else [])
+    if not projects:
+        raise CmdrError(EXIT_BAD_INPUT, "project required: use --project X or COMMANDER_PROJECT")
+    if a.sprints and a.all_ready:
+        raise CmdrError(EXIT_BAD_INPUT, "use either --sprints or --all-ready, not both")
+    sprints = [x.strip() for x in a.sprints.split(",") if x.strip()] if a.sprints else "all_ready"
+    if not sprints:
+        raise CmdrError(EXIT_BAD_INPUT, "--sprints must be a comma-separated list")
+    policy: dict = {}
+    if a.until:
+        policy["stop_at"] = a.until
+    if a.no_fixer:
+        policy["repairs"] = {"L3_fixer": False}
+    return {"projects": [{"project": p, "sprints": sprints} for p in projects], "policy": policy}
+
+
+def _hhmm(iso) -> str:
+    return str(iso)[11:16] if iso else "-"
+
+
+def _fmt_ap_queues(d: dict) -> str:
+    lines = []
+    for q in d.get("queues") or []:
+        lines.append(f"{q['project']}")
+        for i, s in enumerate(q.get("sprints") or [], 1):
+            reason = f" ({s['reason']})" if s.get("reason") else ""
+            lines.append(f"  {i}. {s['label']} — {_READINESS.get(s.get('readiness'), s.get('readiness'))}{reason}")
+    lines.append(f"est_end: {_hhmm(d.get('est_end'))}")
+    return "\n".join(lines)
+
+
+def _fmt_ap_status(d: dict | None) -> str:
+    """Fixed block: header line, one line per queue, step, repairs."""
+    if not d:
+        return "autopilot: none"
+    lines = [f"autopilot {d.get('autopilot_id')}: {d.get('status')} · stop at {_hhmm(d.get('stop_at'))}"]
+    for q in d.get("queues") or []:
+        pos = q.get("position") or {}
+        lines.append(f"  {q['project']}: {q.get('state')} · sprint {pos.get('x', 0)}/{pos.get('y', 0)}")
+    cs = d.get("current_step")
+    lines.append(f"step: {cs['project']} {cs['sprint']} {cs['step']}" if cs else "step: -")
+    lines.append(f"repairs: {d.get('repairs_count', 0)} · parked: {len(d.get('parked') or [])}")
+    return "\n".join(lines)
+
+
+def _ap_id(c: Client, a, latest: bool = False) -> str:
+    if a.autopilot_id:
+        return urllib.parse.quote(a.autopilot_id, safe="")
+    d = c.get("/api/autopilot/latest" if latest else "/api/autopilot/active")
+    if not d:
+        raise CmdrError(EXIT_NOT_FOUND, "no autopilot run" if latest else "no active autopilot run")
+    return urllib.parse.quote(d["autopilot_id"], safe="")
+
+
+def cmd_autopilot(c: Client, a):
+    act = a.action
+    if act == "preview":
+        d = c.post("/api/autopilot/preview", _ap_body(c, a))
+        return d, _fmt_ap_queues(d)
+    if act == "start":
+        d = c.post("/api/autopilot", _ap_body(c, a))
+        if not d.get("autopilot_id"):
+            raise CmdrError(EXIT_UNREACHABLE, "server response had no autopilot_id")
+        return d, f"autopilot {d['autopilot_id']}\n" + _fmt_ap_queues(d)
+    if act == "status":
+        d = c.get(f"/api/autopilot/{_ap_id(c, a, True)}") if a.autopilot_id else c.get("/api/autopilot/latest")
+        return d, _fmt_ap_status(d)
+    if act == "report":
+        d = c.get(f"/api/autopilot/{_ap_id(c, a, True)}/report")
+        return d, str(d.get("markdown", "")).rstrip("\n")
+    aid = _ap_id(c, a)
+    d = c.post(f"/api/autopilot/{aid}/{act}")
+    return d, f"{act} requested: {urllib.parse.unquote(aid)}"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cmdr", description="Commander CLI")
     p.add_argument("--url", help=f"Commander base URL (env COMMANDER_URL, default {DEFAULT_URL})")
@@ -573,6 +727,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("version", parents=[common])
     s = sub.add_parser("status", parents=[common])
     s.add_argument("--watch", type=float, metavar="MIN", help="re-poll every MIN minutes")
+    s.add_argument("--brief", action="store_true",
+                   help="the commander-status skill's fixed block, one per project")
+    s.add_argument("--project", dest="status_project", metavar="X",
+                   help="owner/repo (same as the global --project)")
     sub.add_parser("board", parents=[common])
     s = sub.add_parser("runs", parents=[common]); s.add_argument("label")
     s = sub.add_parser("run", parents=[common]); s.add_argument("run_id")
@@ -599,13 +757,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sprints", default="all_ready", help="'all_ready' or comma-separated labels")
     s.add_argument("--signoff", action="store_true"); s.add_argument("--stop-after", metavar="HH:MM")
     s.add_argument("--max-child-retries", type=int, default=2, metavar="N")
+    s = sub.add_parser("autopilot", parents=[common])
+    s.add_argument("action", choices=("start", "preview", "status", "stop", "pause", "resume", "report"))
+    s.add_argument("autopilot_id", nargs="?")
+    s.add_argument("--project", dest="ap_projects", action="append", metavar="X",
+                   help="owner/repo; repeatable (default: global --project)")
+    s.add_argument("--sprints", metavar="a,b"); s.add_argument("--all-ready", action="store_true")
+    s.add_argument("--until", metavar="HH:MM"); s.add_argument("--no-fixer", action="store_true")
+    s.add_argument("--watch", type=float, metavar="MIN", help="status: re-poll every MIN minutes")
     return p
 
 
 COMMANDS = {"version": cmd_version, "status": cmd_status, "board": cmd_board, "runs": cmd_runs,
             "run": cmd_run, "log": cmd_log, "usage": cmd_usage, "ready": cmd_ready,
             "dispatch": cmd_dispatch, "stop": cmd_stop, "retry": cmd_retry, "finish": cmd_finish,
-            "bulk": cmd_bulk, "create-sprint": cmd_create_sprint, "overnight": cmd_overnight}
+            "bulk": cmd_bulk, "create-sprint": cmd_create_sprint, "overnight": cmd_overnight,
+            "autopilot": cmd_autopilot}
 
 
 def _emit(data, text, as_json: bool) -> None:
@@ -618,7 +785,7 @@ def main(argv=None, env=None, out=None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return EXIT_BAD_INPUT if e.code else EXIT_OK
-    cfg = load_config(args.url, args.project, env)
+    cfg = load_config(args.url, getattr(args, "status_project", None) or args.project, env)
     cfg["verbose"] = bool(getattr(args, "verbose", False))
     client = Client(cfg)
     try:
@@ -626,6 +793,17 @@ def main(argv=None, env=None, out=None) -> int:
             raise CmdrError(EXIT_BAD_INPUT, f"overnight {args.action} requires a queue id")
         if args.cmd == "usage" and args.window not in WINDOWS:
             raise CmdrError(EXIT_BAD_INPUT, f"invalid window '{args.window}'; must be one of {', '.join(WINDOWS)}")
+        if args.cmd == "autopilot" and args.action == "status" and args.watch is not None:
+            if args.watch <= 0:
+                raise CmdrError(EXIT_BAD_INPUT, "--watch MIN must be > 0")
+            try:
+                while True:
+                    data, text = cmd_autopilot(client, args)
+                    _emit(data, text, args.json)
+                    sys.stdout.flush()
+                    time.sleep(args.watch * 60)
+            except KeyboardInterrupt:
+                return EXIT_OK
         if args.cmd == "status" and args.watch is not None:
             if args.watch <= 0:
                 raise CmdrError(EXIT_BAD_INPUT, "--watch MIN must be > 0")

@@ -5,7 +5,9 @@
  * Retry posts to /api/sprints/{label}/retry-child. Desktop, light theme.
  */
 
+import { repairsFor, repairsHtml, getActions, onRepairsChange } from "./autopilot-banner.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
+import { parseFailure } from "../sprint-board/failure-drawer.js";
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -32,10 +34,18 @@ export function childSprintLabel(sprintLabel) {
 
 function _failureReason(run, issue) {
   const o = (run.outcomes || []).filter((x) => x.issue === issue && !x.ok).pop();
-  const text = String((o && o.detail) || run.error || "").trim();
-  if (!text) return "Step failed";
-  const first = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] || text;
-  return first.length > 200 ? `${first.slice(0, 197)}…` : first;
+  // A sprint-level failure (#2994) is not this ticket's reason.
+  const text = String((o && o.detail) || (run.sprint_failure ? "" : run.error) || "").trim();
+  return text || "Step failed";
+}
+
+/** One-line failure summary: `step · category · first failing test` (parts omitted when unknown). */
+export function failureSummary(step, reason) {
+  const { chips, items } = parseFailure(reason, "");
+  const cat = chips[0] === "tests_failed" || (!chips.length && items.length) ? "test failure"
+    : chips[0] ? chips[0].replace(/[_-]+/g, " ") : "failure";
+  const test = items[0] ? items[0].split("::").pop() : "";
+  return [step, cat, test].filter(Boolean).join(" · ");
 }
 
 /** One view-model row per ticket, in run order. Exactly one row may be current. */
@@ -54,8 +64,13 @@ export function deriveRows(run) {
     const row = {
       issue: t.issue, title: titles[String(t.issue)] || "", size: (run.ticket_sizes || {})[String(t.issue)] || "", status: t.status, steps,
       failed: t.status === "failed", current: false, currentStep: null,
-      startedAt: null, reason: "", failedStep: null,
+      startedAt: null, reason: "", failedStep: null, summary: "", retryQueued: "",
     };
+    const failedOuts = outs.filter((o) => !o.ok);
+    if (t.status === "queued" && failedOuts.length) {
+      // Reset after a failure and waiting for its next attempt: N = failed attempts so far.
+      row.retryQueued = `retry queued (${failedOuts.length}.1)`;
+    }
     if (t.status === "running" && !currentTaken) {
       currentTaken = true;
       row.current = true;
@@ -66,13 +81,60 @@ export function deriveRows(run) {
     }
     if (row.failed) {
       row.reason = _failureReason(run, t.issue);
-      row.failedStep = run.failed_step ||
+      // run.failed_step is the sprint's wrap-up step when sprint_failure is set (#2994).
+      row.failedStep = (run.sprint_failure ? null : run.failed_step) ||
         ((steps.find((x) => x.state === "failed") || {}).name) || "coder";
       const s = steps.find((x) => x.name === row.failedStep);
       if (s) s.state = "failed";
+      row.summary = failureSummary(row.failedStep, row.reason);
     }
     return row;
   });
+}
+
+const SIZE_EST_S = { XS: 180, S: 300, M: 900, L: 1800, XL: 2700 }; // CLAUDE.md size scale
+
+/** Thin timing bar: estimate envelope (from size) with the actual (coder+tester) fill. "" when neither is known. */
+export function timingBarHtml(r) {
+  const actual = (r.steps || []).reduce((a, s) => a + (Number(s.duration) > 0 ? Number(s.duration) : 0), 0);
+  const est = SIZE_EST_S[String(r.size || "").toUpperCase()] || 0;
+  if (!est && !actual) return "";
+  const max = Math.max(est, actual);
+  const estPct = est ? (est / max * 100) : 0;
+  const actPct = actual / max * 100;
+  const over = est && actual > est;
+  return `<span class="run-tk-bar" data-ref="run.ticket-timing" data-est="${est}" data-actual="${Math.round(actual)}" ` +
+    `style="position:relative;display:inline-block;width:96px;height:6px;flex:none">` +
+    (est ? `<span class="run-tk-bar-est" style="position:absolute;left:0;top:0;height:100%;width:${estPct.toFixed(1)}%;background:var(--surface-2);border:1px solid var(--border);box-sizing:border-box;border-radius:3px"></span>` : "") +
+    (actual ? `<span class="run-tk-bar-act" style="position:absolute;left:0;top:1px;height:4px;width:${actPct.toFixed(1)}%;background:${r.failed || over ? "var(--red)" : "var(--blue)"};border-radius:2px"></span>` : "") +
+    `</span>`;
+}
+
+/** Sprint wrap-up (docs + review + full suite): never a ticket. Null when the run has no tickets. */
+export function deriveWrapUp(run) {
+  if (!run || !(run.ticket_statuses || []).length) return null;
+  const outs = (run.outcomes || []).filter((o) => o.step === "reviewer" || o.step === "documentor");
+  const ticketsDone = run.ticket_statuses.every((t) => t.status === "done" || t.status === "skipped");
+  let status = "queued";
+  if (run.sprint_failure) status = "failed";
+  else if (run.status === "done") status = "done";
+  else if (ticketsDone && run.status === "running") status = "running";
+  const dur = outs.reduce((a, o) => a + (Number(o.duration_s) > 0 ? Number(o.duration_s) : 0), 0);
+  return { status, duration: dur || null, message: run.sprint_failure ? String(run.sprint_failure.message || "") : "" };
+}
+
+export function wrapUpRowHtml(w, repairs = "") {
+  if (!w) return "";
+  const icon = w.status === "done" ? "✓" : w.status === "failed" ? "✕" : w.status === "running" ? "●" : "○";
+  const color = w.status === "done" ? "var(--green)" : w.status === "failed" ? "var(--red)" : w.status === "running" ? "var(--blue)" : "var(--text-sub)";
+  const d = fmtDuration(w.duration);
+  return `<div class="run-tk-wrapup" data-ref="run.wrapup-row" data-status="${_esc(w.status)}" ` +
+    `style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid var(--border)">` +
+    `<span style="color:${color};font-weight:700">${icon}</span>` +
+    `<div style="flex:1;min-width:0"><span class="run-tk-title">Sprint wrap-up</span> ` +
+    `<span style="color:var(--text-sub);font-size:12px">docs · review · full suite</span>` +
+    (w.message ? `<div style="font-size:12px;color:var(--red)">${_esc(w.message)}</div>` : "") + repairs + `</div>` +
+    `<span class="run-tk-status">${_esc(w.status)}${d ? ` · ${_esc(d)}` : ""}</span></div>`;
 }
 
 const CHIP = {
@@ -106,30 +168,30 @@ export function timelineHtml(steps) {
 }
 
 export function rowHtml(r, opts = {}) {
-  const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false } = opts;
+  const { logAttrs = "", retry = {}, nowMs = Date.now(), compact = false, repairs = "" } = opts;
   const icon = r.failed ? "✕" : r.status === "done" ? "✓" : r.status === "skipped" ? "–"
     : r.current ? "●" : "○";
   const iconColor = r.failed ? "var(--red)" : r.status === "done" ? "var(--green)" : r.current ? "var(--blue)" : "var(--text-sub)";
   const attrs = (r.failed ? ' data-ref="run.failure-row"' : r.current ? ' data-ref="run.current-row"' : "") +
     ` data-issue="${_esc(r.issue)}" data-status="${_esc(r.status)}"`;
   const style = r.failed ? "background:var(--red-bg)" : r.current ? "background:var(--blue-bg);box-shadow:inset 3px 0 0 var(--blue)" : "";
-  const chips = r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
-  const tl = timelineHtml(r.steps);
+  const chips = r.retryQueued ? "" : r.steps.map((s) => _chip(s, r.startedAt, nowMs)).join("");
   const sizeChip = r.size ? `<span class="chip run-tk-size" data-ref="run.ticket-size">${_esc(r.size)}</span>` : "";
   const title = `<span class="run-tk-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${r.current ? ";font-weight:600" : ""}">${_esc(r.title || `Ticket #${r.issue}`)}</span>${sizeChip}`;
   let body;
   if (compact) {
-    body = `<div style="flex:1;min-width:0">${title}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.status)}</span>${chips}`;
+    body = `<div style="flex:1;min-width:0">${title}${repairs}</div><span class="run-tk-status" data-ref="run.ticket-status">${_esc(r.retryQueued || r.status)}</span>${chips}${timingBarHtml(r)}`;
   } else if (r.failed) {
-    body = `<div style="flex:1;min-width:0">${title}${tl}` +
-      `<div class="run-tk-reason" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(r.reason)}</div>` +
+    body = `<div style="flex:1;min-width:0">${title}` +
+      `<div class="run-tk-reason" title="${_esc(r.summary)}" style="font-size:12px;color:var(--red);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(r.summary)}</div>` +
       (retry.error ? `<div class="run-tk-error" role="alert" style="font-size:12px;color:var(--red);margin-top:2px">${_esc(retry.error)}</div>` : "") +
-      `</div>${chips}` +
+      `${repairs}</div>${chips}${timingBarHtml(r)}` +
       `<a class="btn sm run-tk-log" href="#" ${logAttrs}>Log</a>` +
       `<button class="btn sm pri run-tk-retry" type="button" data-action="retry" data-issue="${_esc(r.issue)}"` +
       `${retry.pending ? " disabled" : ""}>${retry.pending ? "Retrying…" : "Retry"}</button>`;
   } else {
-    body = `<div style="flex:1;min-width:0">${title}${tl}</div>${chips}`;
+    const rq = r.retryQueued ? `<span class="run-tk-status run-tk-retry-queued" data-ref="run.ticket-status">${_esc(r.retryQueued)}</span>` : "";
+    body = `<div style="flex:1;min-width:0">${title}${repairs}</div>${rq}${chips}${timingBarHtml(r)}`;
   }
   const cls = "row run-tk-row" + (compact ? " run-tk-compact" : "") + (r.current ? " run-tk-current" : "") + (r.failed ? " run-tk-failed" : "");
   return `<div class="${cls}"${attrs} style="display:flex;align-items:center;gap:10px;padding:${compact ? "5px 16px" : "8px 16px"};${style}">` +
@@ -162,7 +224,11 @@ export function runTicketsHtml(run, opts = {}) {
   const filter = FILTERS.includes(opts.filter) ? opts.filter : "all";
   const expanded = opts.expanded || {};
   const g = groupRows(rows);
+  const ap = { project: run && run.repo ? String(run.repo).split("/").pop() : "", sprint: run && run.sprint_label };
+  const matches = (a) => !a.project || String(a.project).split("/").pop() === ap.project;
+  const acts = (opts.repairs || []).filter(matches);
   const one = (r) => rowHtml(r, {
+    repairs: repairsHtml(repairsFor(acts, { project: undefined, sprint: ap.sprint, ticket: r.issue })),
     retry: retryState[r.issue] || {}, nowMs: opts.nowMs,
     logAttrs: opts.logAttrs ? opts.logAttrs(r) : "",
   });
@@ -200,7 +266,7 @@ export function runTicketsHtml(run, opts = {}) {
     : "Retry collects failed tickets into a child sprint.";
   return `<section class="card" data-ref="run.tickets" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="display:flex;align-items:center;gap:8px;padding:12px 16px"><b>Tickets</b>` +
-    `<span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}` +
+    `<span style="margin-left:auto;display:flex;gap:6px" data-ref="run.filters">${pill("all", "All", null)}${pill("failed", "Failed", g.failed.length)}${pill("queued", "Queued", g.queued.length)}</span></div>${list}${filter === "all" ? wrapUpRowHtml(deriveWrapUp(run), repairsHtml(repairsFor(acts, { project: undefined, sprint: ap.sprint, ticket: null }))) : ""}` +
     `<div data-ref="run.child-retry-note" style="padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 10px 10px;color:var(--text-muted);font-size:12px">${note}</div>` +
     `</section>`;
 }
@@ -217,11 +283,11 @@ function _paint() {
   const ph = m && runPlaceholderHtml(_s.pending ? "loading" : runLoadState(), "tickets");
   if (m && ph !== null) { m.innerHTML = ph; _syncTimer(); return; }
   if (m) m.innerHTML = runTicketsHtml(_s.run, {
-    retry: _s.retry, filter: _s.filter, expanded: _s.expanded,
+    retry: _s.retry, filter: _s.filter, expanded: _s.expanded, repairs: getActions(),
     logAttrs: (r) => {
       const run = _s.run || {};
       return `data-fd-log="${_esc(r.issue)}" data-fd-sprint="${_esc(run.sprint_label || "")}" ` +
-        `data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
+        `data-fd-status="${_esc(r.status)}" data-fd-project="${_esc(run.repo || "")}" data-fd-title="${_esc(r.title || "")}" data-fd-reason="${_esc(r.reason || "")}"`;
     },
   });
   _syncTimer();
@@ -363,6 +429,7 @@ export function toggleGroup(key) {
 export function runTicketsInit(doc = globalThis.document) {
   if (!doc || doc.__runTicketsInit) return;
   doc.__runTicketsInit = true;
+  onRepairsChange(() => _paint());
   const cs = globalThis.commanderStatus;
   if (cs && cs.onError) cs.onError(() => _paint());
   doc.addEventListener("click", (e) => {

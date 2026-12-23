@@ -100,8 +100,8 @@ class _SmMergedView:
                 if val is not None:
                     return val
 
-        # Last resort: direct import.
-        import services.sprint_manager.sprint_manager as _sm_mod  # noqa: PLC0415
+        # Last resort: the compat module (sprint_manager.py was deleted, #2249).
+        import services.sprint_manager.summary_compat as _sm_mod  # noqa: PLC0415
         return getattr(_sm_mod, name)
 
 

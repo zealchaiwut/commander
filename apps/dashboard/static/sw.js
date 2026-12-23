@@ -65,3 +65,18 @@ self.addEventListener("fetch", function (e) {
     }));
   }
 });
+
+/* Web Push (issue #2984): show the notification and open its deep link on click. */
+self.addEventListener("push", function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Commander", {
+    body: d.body || "", data: { url: d.url || "/" }, icon: "/static/icons/icon-192.png"
+  }));
+});
+
+self.addEventListener("notificationclick", function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || "/";
+  e.waitUntil(self.clients.openWindow(url));
+});

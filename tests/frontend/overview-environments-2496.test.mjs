@@ -21,7 +21,7 @@ test("prd+uat row per project with branch, short sha, status, port, drift", asyn
   assert.equal((r.host.innerHTML.match(/overview\.environments\.row/g) || []).length, 4);
   assert.ok(r.host.innerHTML.includes("abcdef12"));
   assert.ok(!r.host.innerHTML.includes("abcdef1234567"));
-  assert.ok(r.host.innerHTML.includes("3 commits behind"));
+  assert.ok(r.host.innerHTML.includes("3 behind"));
   assert.ok(r.host.innerHTML.includes("In sync"));
   assert.ok(r.host.innerHTML.indexOf('data-env="prd"') < r.host.innerHTML.indexOf('data-env="uat"'));
 });

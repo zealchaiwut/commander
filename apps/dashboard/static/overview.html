@@ -31,6 +31,8 @@
     .ov-act { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); text-decoration: none; cursor: pointer; margin-left: 6px; }
     .ov-err, .ov-error { color: var(--red); flex-basis: 100%; font-size: 12px; }
     .ov-empty { color: var(--text-sub); padding: 24px; border: 1px dashed var(--border); border-radius: 8px; text-align: center; }
+    .ovt a { color: var(--blue); text-decoration: none; }
+    .ovt a:hover { text-decoration: underline; }
     .ovt { width: 100%; border-collapse: collapse; font-size: 13px; }
     .ovt th { text-align: left; font-size: 12px; color: var(--text-sub); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); }
     .ovt td { padding: 8px 10px; border-top: 1px solid var(--border); vertical-align: top; }
@@ -46,9 +48,10 @@
       <h1>Overview</h1>
       <span class="ov-sub" data-ref="overview.summary" style="color:var(--text-sub);font-size:13px"></span>
     </div>
+    <a class="ov-act" href="/autopilot" data-ref="overview.autopilot-link">Autopilot night</a>
+    <span class="ov-chip" data-ref="overview.autopilot-chip" role="status" hidden></span>
     <span class="ov-live">● Live</span>
     <div data-ref="overview.usage" role="status" aria-live="polite"></div>
-    <button type="button" class="ov-act" data-ref="overview.remote-dispatch" disabled aria-disabled="true" style="margin-left:auto;opacity:.6;cursor:not-allowed">Remote dispatch… <span class="ov-chip" style="background:var(--surface-2);color:var(--text-muted)">later</span></button>
   </header>
   <section aria-label="Needs attention" style="margin-bottom:24px">
     <h2 class="ov-h2" style="margin:0">Needs attention <span data-ref="overview.needs-attention.count" class="ov-chip"></span></h2>

@@ -39,13 +39,14 @@ export function rowHref(row) {
   return (row && row.href) || "#";
 }
 
-export const TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready" };
+export const TYPE_LABEL = { failed: "Failed", merge: "Merge", uat: "UAT", not_ready: "Not ready", parked: "Parked" };
 const KIND_TO_TYPE = { failed: "failed", ready_to_merge: "merge", uat_waiting: "uat", not_ready: "not_ready" };
 const TYPE_COLOR = {
   failed: "background:var(--red-bg);color:var(--red)",
   merge: "background:var(--green-bg);color:var(--green)",
   uat: "background:var(--blue-bg);color:var(--blue)",
   not_ready: "background:var(--amber-bg);color:var(--amber)",
+  parked: "background:var(--amber-bg);color:var(--amber)",
 };
 
 export function rowType(row) {
@@ -64,9 +65,18 @@ export function ageText(ts, now) {
 }
 
 /** "Commander, Sprint 1031, 12m ago" muted line. */
+/** Not-ready drafts read "draft for 22 days" rather than "22d ago". */
+export function draftText(ts, now) {
+  const t = Date.parse(ts || "");
+  if (isNaN(t)) return "";
+  const d = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 86400000));
+  return d < 1 ? "draft for less than a day" : "draft for " + d + (d === 1 ? " day" : " days");
+}
+
 export function metaText(row, now) {
   const m = /^sprint-(\d+)/.exec(row.sprint || "");
-  return [row.project, m ? "Sprint " + m[1] : row.sprint, ageText(row.created_at, now)]
+  const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+  return [row.project, m ? "Sprint " + m[1] : row.sprint, age]
     .filter(Boolean).join(", ");
 }
 
@@ -169,15 +179,58 @@ async function _json(url, init) {
   return r.json();
 }
 
+/** Rows to render for one snapshot: a sprint the sprint view reports as running
+ *  is never listed as not ready (#2993). */
+export function snapshotRows(snapshot) {
+  const snap = snapshot || {};
+  const running = new Set((snap.running_sprints || []).map((r) => (r.repo || "") + "|" + r.sprint));
+  return orderRows(snap.rows).filter((r) =>
+    !(r.kind === "not_ready" && (r.view_status === "running" || running.has((r.repo || "") + "|" + r.sprint))));
+}
+
+/** Render list and badge from ONE snapshot in one call. The list is always
+ *  written before the badge so the badge never shows a number the list lacks. */
+export function renderAttention(snapshot, sinks, now) {
+  const snap = snapshot || {};
+  const rows = snapshotRows(snap);
+  sinks.list(listHtml(rows, snap.last_results, now), rows);
+  // The badge is the API's number (#2856); the server already applied the running-sprint rule.
+  const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
+  const total = apiCount != null ? apiCount : rows.length;
+  if (sinks.summary) sinks.summary(summaryText({ ...(snap.summary || {}), attention: total }));
+  sinks.badge(String(total));
+  return rows;
+}
+
 export async function loadAttention(root, fetcher) {
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
   const data = await (fetcher || _json)("/api/overview/attention");
-  host.innerHTML = listHtml(data.rows, data.last_results);
   const sum = root.querySelector('[data-ref="overview.summary"]');
-  if (sum) sum.textContent = summaryText(data.summary);
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
-  if (cnt) cnt.textContent = String(data.needs_attention_count != null ? data.needs_attention_count : data.count);
+  renderAttention(data, {
+    list: (html) => { host.innerHTML = html; },
+    summary: (t) => { if (sum) sum.textContent = t; },
+    badge: (t) => { if (cnt) cnt.textContent = t; },
+  });
   return data;
+}
+
+/** "Autopilot running · 2 projects · ends ~02:30"; empty string when no run is active (#3030). */
+export function autopilotChipText(ap) {
+  if (!ap || !ap.active) return "";
+  const d = new Date(ap.est_end || ap.stop_at || "");
+  const t = isNaN(d.getTime()) ? "" : " · ends ~" + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  const n = Number(ap.project_count) || 0;
+  return "Autopilot running · " + n + " project" + (n === 1 ? "" : "s") + t;
+}
+
+export async function loadAutopilotChip(root, fetcher) {
+  const host = root.querySelector('[data-ref="overview.autopilot-chip"]');
+  if (!host) return;
+  let text = "";
+  try { text = autopilotChipText((await (fetcher || _json)("/api/status")).autopilot); } catch (_) { /* hide chip */ }
+  host.textContent = text;
+  host.hidden = !text;
 }
 
 export async function loadUsage(root, fetcher) {
@@ -225,6 +278,7 @@ export function mount(root) {
     }
   });
   loadUsage(root);
+  loadAutopilotChip(root);
   if (globalThis.commanderOverviewTable) globalThis.commanderOverviewTable.loadProjects(root);
   if (globalThis.commanderOverviewEnv) globalThis.commanderOverviewEnv.loadEnvironments(root);
   return loadAttention(root).catch((e) => {

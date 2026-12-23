@@ -27,6 +27,8 @@ KNOWN_FIELDS: dict[str, dict[str, Any]] = {
     # History ledger client cache TTL in minutes — how long the pane serves from
     # cache before a reload is needed; a manual "Refresh all" always forces one.
     "history_cache_ttl_min": {"secret": False, "default": 5},
+    # Dashboard auto-refresh interval in seconds (issue #3004): 0=Off, 10, 30, 60.
+    "auto_refresh_seconds": {"secret": False, "default": 30, "choices": [0, 10, 30, 60]},
     # Sprint / workflow defaults
     "sprint_duration_days": {"secret": False, "default": 14},
     # Sprint capacity budget in minutes — drives the capacity bar (issue #801)

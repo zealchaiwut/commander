@@ -107,7 +107,8 @@ def test_needs_attention_populated(tmp_path):
          patch.object(bs, "_sprints_in_state",
                       side_effect=lambda db, states, repo, slug:
                       sprints["ready_to_merge"] if "ready_to_merge" in states else sprints["draft"]), \
-         patch.object(bs, "_sprint_goal", return_value=""):
+         patch.object(bs, "_sprint_goal", return_value=""), \
+         patch("github_client.sprint_ready_to_merge", return_value=True):
         na = sp._needs_attention("own/alpha", tmp_path)
     assert na["failed"] == [{"issue": 1, "title": "f", "reason": "tester failed"}]
     assert [e["issue"] for e in na["waiting_uat"]] == [2]

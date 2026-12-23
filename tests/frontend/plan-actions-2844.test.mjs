@@ -7,10 +7,10 @@ import { planNotReadyHtml } from '../../apps/dashboard/static/src/sprint-board/p
 import { planAutoRefresh, planRefreshShouldSkip } from '../../apps/dashboard/static/src/sprint-board/plan-refresh.js';
 import { planSizeChipText } from '../../apps/dashboard/static/src/sprint-board/plan-readiness.js';
 
-test('test_plan_actions__menu_five_items_and_copy_writes_curl', async () => {
+test('test_plan_actions__menu_items_and_copy_writes_curl', async () => {
   const html = planSprintRowHtml('sprint-7', { state: 'ready', display: 'Sprint 7', ticketCount: 2, live: null, canDelete: true });
   const items = [...html.matchAll(/data-menu-action="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(items, ['preflight', 'reconcile', 'copy-dispatch', 'copy-overnight', 'delete']);
+  assert.deepEqual(items, ['edit', 'move-to-backlog', 'preflight', 'reconcile', 'copy-dispatch', 'copy-overnight', 'delete']);
 
   // Drive the real click handler with a fake document and stubbed clipboard.
   const written = []; const toasts = [];
@@ -36,10 +36,9 @@ test('test_plan_actions__menu_five_items_and_copy_writes_curl', async () => {
 test('test_plan_actions__one_backlog_panel', () => {
   const h = planBacklogPanelHtml({ tickets: [{ number: 1, title: 'a', labels: [] }], search: '', filter: 'all', milestone: '', repo: 'o/r' });
   assert.equal((h.match(/data-ref="plan\.backlog-panel"/g) || []).length, 1);
-  assert.match(h, /Suggest fill/);
-  assert.match(h, /View all 1 in Issues/);
-  assert.match(h, /Estimate unsized/);
-  assert.match(h, /Clean up backlog/);
+  assert.doesNotMatch(h, /Suggest fill|Estimate unsized|Clean up backlog/);
+  assert.match(h, /Showing 1 of 1/);
+  assert.match(h, /use Bulk create/);
 });
 
 test('test_plan_actions__13_tickets_render_5_rows_and_show_8_more', () => {

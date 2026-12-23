@@ -47,9 +47,8 @@ def test_ac_tab_row_plan_run_history_with_new_sprint_on_same_row(page):
     nav = ids["stab-plan"]["ancestors"]
     for t in ("stab-run", "stab-history"):
         assert ids[t]["ancestors"] == nav
-    # New sprint button lives in the actions container, a sibling of the tab nav
-    assert "smgmt-new-sprint-btn" in ids
-    assert "stab-plan" not in ids["smgmt-new-sprint-btn"]["ancestors"]
+    # #3053 removed the header New sprint button; new sprints come from the Plan "+ New sprint" target
+    assert "smgmt-new-sprint-btn" not in ids
     # old toolbar row removed
     assert "smgmt-subtab-board" not in ids
 
@@ -76,8 +75,7 @@ def test_ac_health_strip_only_in_history_view(page):
 
 def test_ac_refresh_default_on_30s(page):
     html, ids = page
-    # the served pill label defaults to 30s and the red off state is gone
-    m = re.search(r'id="smgmt-ar-pill-label">([^<]*)<', html)
-    assert m and m.group(1) == "30s"
+    # the ticker defaults to 30s and the red off state is gone
+    assert re.search(r"let _arInterval\s*=\s*30\b", html)
     off = re.search(r"\.smgmt-ar-pill\.is-off\s*\{([^}]*)\}", html)
     assert off and "red" not in off.group(1)

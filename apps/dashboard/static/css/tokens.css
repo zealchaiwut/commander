@@ -9,6 +9,7 @@
 
 /* ── Light theme defaults ─────────────────────────────────────────────────── */
 :root {
+  color-scheme: light; /* one light theme everywhere (#3059) */
   /* Color palette — backgrounds, surfaces, borders */
   --color-bg:           #f9fafb;
   --color-surface:      #ffffff;
@@ -114,6 +115,18 @@
   --space-8:  32px;
   --space-10: 40px;
   --space-12: 48px;
+
+  /* Design system chips (issue #3002): running blue, done green, failed red, waiting amber, idle grey */
+  --chip-running-fg: #1d4ed8;
+  --chip-running-bg: #dbeafe;
+  --chip-done-fg:    #15803d;
+  --chip-done-bg:    #dcfce7;
+  --chip-failed-fg:  #b91c1c;
+  --chip-failed-bg:  #fee2e2;
+  --chip-waiting-fg: #b45309;
+  --chip-waiting-bg: #fef3c7;
+  --chip-idle-fg:    #4b5563;
+  --chip-idle-bg:    #f3f4f6;
 
   /* Type scale — font sizes */
   --font-size-sm:  12px;                    /* the one 12px step */

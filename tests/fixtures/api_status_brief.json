@@ -1,0 +1,43 @@
+{
+  "projects": [
+    {
+      "project": "zealchaiwut/commander",
+      "running": {
+        "label": "sprint-1031", "run_id": "abc123", "kind": "dispatch", "status": "running",
+        "done": 7, "failed": 2, "running": 1, "queued": 7, "total": 17,
+        "current_issue": 2408, "current_step": "tester",
+        "elapsed": 4200, "step_elapsed": 252,
+        "current_title": "Tiered local DB backups and an automated restore test"
+      },
+      "needs_attention": {
+        "failed": [
+          {"issue": 2403, "title": "x", "reason": "coder timed out (heartbeat)"},
+          {"issue": 2405, "title": "y", "reason": "tester 3 tests failed\nTraceback (most recent call last):"}
+        ],
+        "stalled": [],
+        "ready_to_merge": [{"label": "sprint-1026"}],
+        "needs_human": [],
+        "uat_sprints": [{"label": "sprint-1031"}, {"label": "sprint-1024"}]
+      }
+    },
+    {
+      "project": "zealchaiwut/perf-coach",
+      "running": null,
+      "needs_attention": {
+        "failed": [], "stalled": [{"label": "sprint-180", "stop_reason": "stalled"}],
+        "ready_to_merge": [], "needs_human": [{"issue": 2258}], "uat_sprints": []
+      }
+    },
+    {
+      "project": "zealchaiwut/lookout",
+      "running": null,
+      "needs_attention": {"failed": [], "stalled": [], "ready_to_merge": [], "needs_human": [], "uat_sprints": []}
+    }
+  ],
+  "usage": {"window": "today", "providers": {
+    "subscription": {"total": 10, "pct": 41.0},
+    "ica": {"total": 20, "pct": 62.5}
+  }},
+  "ica_slots": {"provider": "ica", "cap": 2, "in_use": [{"role": "coder"}, {"role": "tester"}], "waiting": 0},
+  "overnight_queue": {"id": "q1", "completed": 2, "total": 5}
+}

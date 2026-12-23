@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <!-- impeccable-disable layout-transition, cramped-padding, tiny-text, all-caps-body, single-font, skipped-heading, ai-color-palette, dark-glow, em-dash-overuse -- pre-existing violations, scoped per-file (issue #1205) -->
   <meta charset="UTF-8">
@@ -12,14 +12,13 @@
     var slug = m ? decodeURIComponent(m[1]) : '';
     var k = 'settings:' + slug + ':theme';
     var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'system';
-    var theme = v === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : (v === 'dark' ? 'dark' : 'light');
+    var theme = 'light'; // one light theme everywhere (#3059)
     document.documentElement.setAttribute('data-theme', theme);
   })();
   </script>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/design.css">
   <script src="/static/diagnostics-banner.js"></script>
   <style>
     /* ── Variables ── */
@@ -1061,8 +1060,8 @@
     .deploy-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--text-sub); }
     .deploy-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
     .deploy-btn:disabled { opacity: .5; cursor: default; }
-    .deploy-btn--primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-    .deploy-btn--primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--blue); }
+    .deploy-btn--primary, .deploy-btn.ds-btn--primary { background: #000; border-color: #000; color: #fff; }
+    .deploy-btn--primary:hover:not(:disabled), .deploy-btn.ds-btn--primary:hover:not(:disabled) { filter: brightness(1.25); background: #000; }
     .deploy-btn--danger { color: var(--error, #ef4444); }
     .deploy-startstop-na {
       display: inline-flex; align-items: center; padding: 7px 0;
@@ -1956,11 +1955,13 @@
     .fd-empty { color: #71717A; font-size: 12px; }
     .fd-mode { border: 1px solid #E4E4E7; border-radius: 8px; padding: 12px 14px; margin: 0; }
     .fd-mode label { display: flex; gap: 8px; padding: 4px 0; }
+    .fd-mode .fd-opt { display: flex; flex-direction: column; gap: 2px; }
+    .fd-mode .fd-label, .fd-mode .fd-desc { display: block; }
+    .fd-body > .fd-retry { justify-content: center; height: 36px; }
     .fd-note, .fd-spec-text { width: 100%; box-sizing: border-box; margin-top: 6px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 8px; font: 12px sans-serif; }
     .fd-error { color: #991B1B; background: #FEE2E2; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
     .fd-ok[role="status"] { color: #166534; background: #DCFCE7; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
     .fd-actions { padding: 14px 20px; border-top: 1px solid #E4E4E7; display: flex; flex-direction: column; gap: 8px; background: #FAFAFA; }
-    .fd-actions .fd-retry { justify-content: center; height: 36px; }
     .fd-row { display: flex; gap: 8px; } .fd-row .btn { flex: 1; justify-content: center; }
     .hist-failed-inline { list-style: none; margin: 0; padding: 6px 14px 8px; font-size: 12px; color: var(--red); }
     .hist-failed-inline .fail-id { font-weight: 700; margin-right: 4px; }
@@ -3870,6 +3871,15 @@
       padding: 12px 16px;
       margin-bottom: 16px;
     }
+    .smgmt-focus-guide:empty { display: none; }
+    .plan-draft-head { display: flex; align-items: center; gap: 10px; }
+    .plan-draft-meta { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+    .plan-draft-spacer { flex: 1; }
+    .plan-run-overnight { height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #4F46E5; color: #4F46E5; background: transparent; border-radius: 8px; font: 600 13px Inter, system-ui, sans-serif; letter-spacing: 0; text-transform: none; cursor: pointer; }
+    .plan-run-overnight[disabled] { opacity: .45; cursor: not-allowed; }
+    .plan-empty-draft { text-align: center; }
+    .plan-empty-draft-title { font-weight: 600; }
+    .plan-empty-draft-hint { font-weight: 400; color: #71717A; margin-top: 2px; }
     .smgmt-focus-guide-title {
       font-size: 12px; font-weight: 700; letter-spacing: .08em;
       text-transform: uppercase; color: var(--text-muted);
@@ -3963,8 +3973,7 @@
     .plan-bl-suggest { font-size: 12px; color: #2563EB; }
     .plan-bl-menu { top: 44px; right: 8px; }
     .plan-bl-ms { margin-top: 8px; width: 100%; height: 30px; font: inherit; font-size: 12px; }
-    .plan-bl-chips-row { flex-wrap: wrap; }
-    .plan-bl-foot { padding: 10px 16px; border-top: 1px solid #F4F4F5; font-size: 12px; }
+        .plan-bl-foot { padding: 10px 16px; border-top: 1px solid #F4F4F5; font-size: 12px; }
     .plan-new-sprint { padding: 14px 16px; border: 1px dashed #A1A1AA; border-radius: 8px; color: #52525B; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
     .plan-new-sprint .plan-new-sprint-hint { font-weight: 400; color: #71717A; }
     .plan-bl-drop-hint { padding: 10px 16px; border-top: 1px dashed #E4E4E7; font-size: 12px; color: #71717A; text-align: center; }
@@ -3974,12 +3983,16 @@
     .plan-bl-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
     .plan-bl-controls { padding: 0 16px 10px; }
     .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
-    .plan-bl-chips-row { display: flex; gap: 6px; margin-top: 8px; }
-    .plan-bl-chip { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
+    .plan-bl-chips-row { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 8px; align-items: center; }
+    .plan-bl-size { height: 26px; font: inherit; font-size: 12px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; min-width: 0; }
+    .plan-bl-sub { font-size: 12px; color: #71717A; }
+    .plan-bl-link { color: inherit; text-decoration: none; }
+    .plan-bl-link:hover { text-decoration: underline; }
+    .plan-bl-foot-hint { color: #71717A; margin-top: 2px; }
+    .plan-bl-chip { font: inherit; font-size: 12px; padding: 3px 6px; white-space: nowrap; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
     .plan-bl-chip.is-active { background: #18181B; color: #fff; border-color: #18181B; }
     .plan-bl-error { margin: 0 16px 8px; padding: 6px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B; font-size: 12px; }
     .plan-bl-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
-    .plan-bl-handle { color: #A1A1AA; cursor: grab; user-select: none; }
     .plan-bl-main { flex: 1; min-width: 0; }
     .plan-bl-chips { display: flex; gap: 4px; margin-top: 4px; }
     .plan-bl-empty { padding: 16px; text-align: center; color: #71717A; font-size: 12px; }
@@ -6424,6 +6437,14 @@
     .bc-rejected-reason { font-size: 12px; margin: 4px 0; }
     .bc-rejected-steps { font-size: 12px; margin: 4px 0 4px 18px; padding: 0; }
 
+    /* Create on the design system (#3007) */
+    .bc-rej-block { border: 1px solid var(--red); background: var(--red-bg); border-radius: 12px; padding: 12px 14px; }
+    .bc-rej-head { color: var(--red); font-weight: 700; font-size: 12px; letter-spacing: .04em; margin-bottom: 8px; }
+    .bc-rej-item { margin-bottom: 8px; border-color: var(--red); }
+    .bc-draft-check { width: 20px; height: 20px; accent-color: #000; }
+    #pane-bulk-create .bc-step-actions, #pane-bulk-create .bc-review-actions { position: sticky; bottom: 0; z-index: 5; background: var(--surface); }
+    #pane-bulk-create .btn-primary { background: #000; border-color: #000; color: #fff; min-height: 44px; }
+
     /* Draft-ready card (issue #374) */
     .bc-card--draft_ready { border-color: var(--blue); }
     .bc-status-dot--draft_ready {
@@ -6947,6 +6968,9 @@
     /* ── Global Settings screen (issue #641) ── */
     .notif-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 0; cursor: pointer; }
     .notif-row input[type=checkbox] { width: 24px; height: 24px; flex: none; margin: 0; }
+    .notif-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; min-width: 0; }
+    .notif-field input { min-height: 44px; box-sizing: border-box; max-width: 100%; }
+    #notif-settings-section .settings-btn { min-height: 44px; min-width: 44px; }
     .notif-row span { min-width: 0; overflow-wrap: anywhere; }
     .gss-page-body { display: flex; flex-direction: column; gap: 16px; }
     .gss-grid { display: flex; flex-direction: column; gap: 16px; }
@@ -7712,7 +7736,12 @@
     .smgmt-running-empty-sub { font-size: 13px; color: var(--text-muted); margin: 0; }
 
     /* Running sub-view shell (mock v5): header + metrics + rail + inspector */
-    .run-shell { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 16px; }
+    .run-shell { display: flex; flex-direction: column; gap: 16px; }
+    .run-shell[hidden] { display: none; }
+    /* Run tab layout (#3058): 20px page padding, 16px between every block */
+    #smgmt-subview-running.show { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+    #smgmt-subview-running > :empty, #smgmt-subview-running > [hidden] { display: none; }
+    #smgmt-subview-running .card { margin: 0 !important; }
     .run-head-card {
       border: 1px solid var(--green); border-radius: 10px; background: var(--surface);
       box-shadow: 0 0 0 3px var(--green-bg), 0 1px 3px rgba(0,0,0,.05); overflow: hidden;
@@ -8535,7 +8564,7 @@
     .proj-header-issues-link:hover { text-decoration: underline; }
     .proj-header-issues-link.hidden { display: none; }
     .sub-tabs-actions { margin-left: auto; display: flex; align-items: center; padding-bottom: 6px; }
-    .proj-header-repo { font: 12px var(--font-mono, monospace); color: var(--text-muted); }
+    .proj-ar-current { padding: 4px 12px; font-size: 12px; color: var(--text-muted); }
     .proj-header-name { margin: 0; }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
     .shell-stale-hint { font-size: 12px; color: var(--text-muted); margin-right: 6px; }
@@ -8546,6 +8575,8 @@
     .shell-resync-btn { font-size: 12px; }
     .shell-resync-btn:disabled { opacity: .6; cursor: progress; }
     .proj-live[hidden], .env-chip[hidden] { display: none; }
+    .subtab-badge:empty { display: none; }
+    .shell-resync-btn-error, #shell-resync-btn.is-error { color: #fca5a5; }
     .proj-skel { display: inline-block; height: 12px; border-radius: 6px; background: var(--surface-2, #e4e4e7); }
     .proj-live-skel { width: 44px; margin-right: 6px; }
     .env-chip { font: 600 12px var(--font-mono, monospace); padding: 2px 8px; border-radius: 9px;
@@ -9404,7 +9435,11 @@
       .fbox-table td:nth-child(6) { display: none; }
     }
 
-  </style>
+      .gss-card-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+    .settings-section.ds-card { margin-bottom: var(--space-4); }
+    .notif-row.ds-switch { justify-content: space-between; width: 100%; position: relative; }
+    .notif-row.ds-switch .ds-switch__track { flex: none; }
+</style>
 </head>
 <body>
 
@@ -9426,79 +9461,23 @@
           <div class="proj-header-icon" id="proj-header-icon">
             <i class="ti ti-folder"></i>
           </div>
-          <select id="proj-mobile-switcher" class="proj-mobile-switcher" aria-label="Switch project"
-                  onchange="projMobileSwitch(this.value)"></select>
           <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
-          <span class="proj-header-repo" id="proj-header-repo" data-ref="project.header.repo"></span>
           <a class="proj-header-issues-link hidden" id="proj-header-issues-link" data-ref="project.header.issues"
              href="#" target="_blank" rel="noopener noreferrer"
              title="Open GitHub issues for this repository">Issues ↗</a>
           <span class="env-chip" id="env-chip" data-ref="project.header.env-chip" hidden></span>
-          <a class="proj-header-gh-link hidden" id="proj-header-gh-link"
-             href="#" target="_blank" rel="noopener noreferrer"
-             title="Open repository on GitHub" aria-label="Open repository on GitHub">
-            <i class="ti ti-brand-github"></i>
-          </a>
         </div>
-        <span id="proj-header-pill" class="hidden" aria-hidden="true"></span>
         <div class="proj-header-row-spacer" aria-hidden="true"></div>
         <div class="proj-header-actions">
-          <!-- Auto-refresh pill (issue #275) — project-wide, left of Create -->
-          <div class="smgmt-ar-pill-wrap" id="smgmt-ar-pill-wrap">
-            <div class="smgmt-ar-pill is-on" id="smgmt-ar-pill">
-              <button type="button" class="smgmt-ar-pill-refresh" id="smgmt-ar-pill-refresh"
-                      onclick="_smgmtArRefreshNow(event)" aria-label="Refresh now" title="Refresh now">
-                <i class="ti ti-refresh"></i>
-              </button>
-              <span class="smgmt-ar-pill-sep" aria-hidden="true"></span>
-              <button type="button" class="smgmt-ar-pill-trigger" id="smgmt-ar-pill-trigger"
-                      onclick="_smgmtArPillClick(event)" aria-haspopup="true" aria-expanded="false"
-                      aria-label="Auto-refresh interval" title="Auto-refresh interval">
-                <span id="smgmt-ar-pill-label">30s</span>
-                <i class="ti ti-chevron-down smgmt-ar-chevron"></i>
-              </button>
-            </div>
-            <div class="smgmt-ar-menu hidden" id="smgmt-ar-menu" role="menu">
-              <button class="smgmt-ar-menu-item" data-interval="5"  onclick="_smgmtArSelect(5)">5s</button>
-              <button class="smgmt-ar-menu-item" data-interval="15" onclick="_smgmtArSelect(15)">15s</button>
-              <button class="smgmt-ar-menu-item" data-interval="30" onclick="_smgmtArSelect(30)">30s</button>
-              <button class="smgmt-ar-menu-item" data-interval="60" onclick="_smgmtArSelect(60)">1m</button>
-              <div class="smgmt-ar-menu-divider"></div>
-              <button class="smgmt-ar-menu-item smgmt-ar-turn-off" onclick="_smgmtArTurnOff()">Turn off</button>
-            </div>
-          </div>
           <span class="proj-skel proj-live-skel" id="proj-live-skel" aria-hidden="true"></span>
           <span class="shell-stale-hint" id="shell-stale-hint" role="status" hidden></span>
-          <span class="shell-synced-line" id="shell-synced-line" role="status" hidden></span>
-          <button class="btn-ghost shell-resync-btn" id="shell-resync-btn" data-ref="project.header.resync" type="button"
-                  aria-label="Resync board from GitHub" title="Fetch the latest issues from GitHub now">
-            <i class="ti ti-refresh" aria-hidden="true"></i> Resync from GitHub
-          </button>
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
-          <button class="btn-primary" id="proj-new-ticket-btn" data-ref="project.header.new-ticket" type="button"
-                  onclick="openNewTicket()" title="Draft one issue with the BA">
-            <i class="ti ti-plus"></i> New ticket
-          </button>
-          <button class="btn-ghost" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
-                  onclick="openBulkCreate()" title="Draft many issues at once">
-            <i class="ti ti-stack-2"></i> Bulk create
-          </button>
-          <div class="proj-create-wrap" id="proj-create-wrap">
-            <button class="btn-ghost" id="proj-create-btn" data-ref="project.header.menu-trigger" type="button"
-                    onclick="toggleCreateMenu(event)" aria-haspopup="true" aria-expanded="false"
-                    aria-label="More actions" title="More actions">
-              <i class="ti ti-dots"></i>
-            </button>
-            <div class="proj-create-menu hidden" id="proj-create-menu" data-ref="project.header.menu" role="menu">
-              <button class="proj-create-item" role="menuitem" type="button"
-                      onclick="closeCreateMenu();_smgmtArRefreshNow(event)">
-                <i class="ti ti-refresh"></i>
-                <span><strong>Refresh now</strong><small>Reload the board and history</small></span>
-              </button>
-            </div>
-          </div>
+          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button"
+                  title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
+          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
+                  onclick="openBulkCreate()" title="Draft many issues at once">Bulk create</button>
         </div>
       </div>
 
@@ -9522,6 +9501,10 @@
             More <span class="stab-caret" aria-hidden="true">▾</span>
           </button>
           <div class="stab-dropdown" role="menu" aria-labelledby="stab-more-trigger" data-ref="project.tab.more.menu">
+            <button class="stab" role="menuitem" id="shell-refresh-now-btn" data-ref="project.tab.more.refresh-now"
+                    onclick="_smgmtArRefreshNow(event)">
+              <i class="ti ti-refresh"></i>Refresh now
+            </button>
             <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
               <i class="ti ti-rocket"></i>Deploy
@@ -9533,12 +9516,6 @@
           </div>
         </div>
       </nav>
-      <div class="sub-tabs-actions">
-        <button class="btn-primary" id="smgmt-new-sprint-btn" data-ref="project.header.new-sprint"
-                onclick="smgmtOpenNewSprint()" title="Create a new sprint" aria-label="New sprint">
-          <i class="ti ti-plus"></i> New sprint
-        </button>
-      </div>
       <!-- Sprint status pill (GitHub-backed; works cross-machine while traveling) -->
       <div class="snav-wrap">
         <button class="snav-pill hidden" id="snav-pill" onclick="snavTogglePanel(event)"
@@ -9657,7 +9634,7 @@
              separate ticket. Empty-state keeps the tab from rendering blank. -->
         <div class="smgmt-subview" id="smgmt-subview-running" role="tabpanel" aria-labelledby="stab-run">
           <!-- Active test baseline (issue #2952): the file the sprint-PR gate reads -->
-          <div id="baseline-status-line" data-ref="running.baseline" style="padding:4px 20px;font-size:12px;color:var(--text-muted)" hidden></div>
+          <div id="baseline-status-line" data-ref="running.baseline" style="font-size:12px;color:var(--text-muted)" hidden></div>
           <script>
             (function () {
               var tries = 0;
@@ -9669,27 +9646,26 @@
                   .then(function (d) {
                     var el = document.getElementById('baseline-status-line');
                     if (!d || !el) return;
-                    el.textContent = 'Test baseline: ' + d.summary + ' — ' + d.path;
+                    if (d.exists === false && typeof baselineChipHtml === 'function') {
+                      el.innerHTML = baselineChipHtml(d);
+                    } else {
+                      el.textContent = 'Test baseline: ' + d.summary;
+                    }
                     el.hidden = false;
                   }).catch(function () {});
               }
               load();
             })();
           </script>
-          <div class="smgmt-running-empty" id="smgmt-running-empty">
-            <i class="ti ti-player-play"></i>
-            <p class="smgmt-running-empty-title">No sprint is running</p>
-            <p class="smgmt-running-empty-sub">Start a sprint from the Board to watch it live here.</p>
-          </div>
           <div id="run-idle-mount" aria-live="polite"></div>
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
+          <div id="ap-banner-mount" aria-live="polite"></div>
           <div class="run-shell" id="smgmt-run-shell" hidden>
             <div id="run-header-mount" aria-live="polite"></div>
             <div id="run-tickets-mount"></div>
             <div id="run-log-mount"></div>
             <div id="run-events-mount"></div>
-            <!-- Running-pane Gantt timeline (issue #1147) -->
-            <div class="rp-timeline-wrap" id="smgmt-rp-timeline" hidden></div>
+            <!-- Timeline card removed (#2996): timing bars live on the ticket rows -->
             <!-- Running metrics strip (issue #803) — folded into run-head gauge; kept for tests -->
             <div class="metrics" id="smgmt-metrics" role="group" aria-label="Sprint metrics" hidden></div>
           </div>
@@ -9712,7 +9688,7 @@
             <span id="hist-status-chips" class="hist-status-chips"></span>
             <label class="hist-search-label"><span class="sr-only" style="position:absolute;left:-9999px">Search sprints and tickets</span>
               <input type="search" id="hist-search-input" class="hist-search" data-ref="history.search"
-                     placeholder="Search sprint or #ticket…" oninput="_histSearchChange(this.value)"></label>
+                     placeholder="Search sprints (number or name)…" oninput="_histSearchChange(this.value)"></label>
           </div>
           <input type="file" id="hist-csv-file" accept=".csv,text/csv" hidden onchange="_histCsvImportPicked(event)">
           <!-- Failed-ticket list (issue #2493): the old Failures tab, now a History filter -->
@@ -10164,54 +10140,67 @@
           </div>
 
           <div class="global-settings-local">
-            <div class="settings-section" data-ref="global-settings.subsections">
-              <div class="settings-section-title">Diagnostics and reports</div>
-              <div class="settings-row"><a href="/settings/diagnostics" data-ref="global-settings.diagnostics"><i class="ti ti-heart-rate-monitor"></i> Diagnostics</a></div>
-              <div class="settings-row"><a href="/settings/dev-report" data-ref="global-settings.dev-report"><i class="ti ti-report"></i> Dev report</a></div>
+            <div class="settings-section ds-card" data-ref="global-settings.subsections">
+              <div class="ds-card__head"><h3>Diagnostics and reports</h3></div>
+              <div class="gss-card-actions">
+                <a class="ds-btn" href="/settings/diagnostics" data-ref="global-settings.diagnostics"><i class="ti ti-heart-rate-monitor"></i> Diagnostics</a>
+                <a class="ds-btn" href="/settings/dev-report" data-ref="global-settings.dev-report"><i class="ti ti-report"></i> Dev report</a>
+              </div>
             </div>
 
-            <div class="settings-section">
-              <div class="settings-section-title">Appearance</div>
+            <div class="settings-section ds-card">
+              <div class="ds-card__head"><h3>Appearance</h3></div>
               <div class="settings-row">
                 <label class="settings-label">Theme</label>
-                <div class="settings-btn-group" id="settings-theme-btns">
-                  <button class="settings-btn" data-value="light" onclick="settingsSetTheme('light')">Light</button>
-                  <button class="settings-btn" data-value="dark" onclick="settingsSetTheme('dark')">Dark</button>
-                  <button class="settings-btn" data-value="system" onclick="settingsSetTheme('system')">System</button>
+                <div class="ds-seg" id="settings-theme-btns" role="group" aria-label="Theme">
+                  <button class="ds-seg__item" data-value="light" onclick="settingsSetTheme('light')">Light</button>
+                  <button class="ds-seg__item" data-value="dark" onclick="settingsSetTheme('dark')">Dark</button>
+                  <button class="ds-seg__item" data-value="system" onclick="settingsSetTheme('system')">System</button>
                 </div>
               </div>
             </div>
 
-            <div class="settings-section" id="notif-settings-section" data-ref="m.notif-toggles">
-              <div class="settings-section-title">Phone notifications</div>
-              <div class="settings-hint" style="margin-bottom:8px">Sent via ntfy (<code>COMMANDER_NTFY_URL</code>). All four are on by default.</div>
+            <div class="settings-section ds-card" id="notif-settings-section" data-ref="m.notif-toggles">
+              <div class="ds-card__head"><h3>Phone notifications</h3></div>
+              <div class="settings-hint" style="margin-bottom:8px">All four are on by default.</div>
               <div id="notif-toggle-list"></div>
+              <div class="settings-hint" id="notif-channel" style="margin:8px 0">Channel: checking…</div>
+              <div id="notif-push-box" hidden>
+                <button class="ds-btn" type="button" id="notif-push-subscribe">Enable Web Push</button>
+              </div>
+              <div id="notif-ntfy-box" hidden>
+                <label class="notif-field">ntfy topic<input type="text" id="notif-ntfy-topic" autocomplete="off" autocapitalize="none"></label>
+                <label class="notif-field">ntfy server (optional)<input type="url" id="notif-ntfy-server" placeholder="https://ntfy.sh" autocomplete="off"></label>
+                <button class="ds-btn" type="button" id="notif-ntfy-save">Save ntfy</button>
+              </div>
+              <button class="ds-btn" type="button" id="notif-test-btn">Send test notification</button>
+              <div class="settings-hint" id="notif-status" role="status" aria-live="polite"></div>
             </div>
 
-            <div class="settings-section" id="gss-gh-auth-section">
-              <div class="settings-section-title">GitHub CLI</div>
+            <div class="settings-section ds-card" id="gss-gh-auth-section">
+              <div class="ds-card__head"><h3>GitHub CLI</h3></div>
               <div class="settings-row gss-gh-auth-status">
                 <span class="gss-gh-auth-pill gss-gh-auth-pill--bad" id="gss-gh-auth-pill">Checking…</span>
                 <span class="settings-hint" id="gss-gh-auth-hint"></span>
               </div>
               <div class="gss-gh-auth-actions">
-                <button class="settings-btn active" type="button" id="gss-gh-auth-start-btn" onclick="gssGhAuthStart()">
+                <button class="ds-btn ds-btn--primary" type="button" id="gss-gh-auth-start-btn" onclick="gssGhAuthStart()">
                   <i class="ti ti-brand-github"></i> Sign in with GitHub
                 </button>
-                <button class="settings-btn" type="button" id="gss-gh-auth-enter-btn" onclick="gssGhAuthSendEnter()" hidden>
+                <button class="ds-btn" type="button" id="gss-gh-auth-enter-btn" onclick="gssGhAuthSendEnter()" hidden>
                   Open browser / continue
                 </button>
-                <button class="settings-btn" type="button" id="gss-gh-auth-cancel-btn" onclick="gssGhAuthCancel()" hidden>
+                <button class="ds-btn" type="button" id="gss-gh-auth-cancel-btn" onclick="gssGhAuthCancel()" hidden>
                   Cancel
                 </button>
-                <button class="settings-btn" type="button" onclick="gssGhAuthRefresh()">
+                <button class="ds-btn" type="button" onclick="gssGhAuthRefresh()">
                   <i class="ti ti-refresh"></i> Refresh status
                 </button>
               </div>
               <div class="gss-gh-auth-code-wrap" id="gss-gh-auth-code-wrap" hidden>
                 <div class="gss-gh-auth-code-label">One-time code: enter on GitHub</div>
                 <div class="gss-gh-auth-code" id="gss-gh-auth-code">----</div>
-                <a class="settings-btn active" id="gss-gh-auth-url" href="https://github.com/login/device" target="_blank" rel="noopener">
+                <a class="ds-btn ds-btn--primary" id="gss-gh-auth-url" href="https://github.com/login/device" target="_blank" rel="noopener">
                   Open GitHub login
                 </a>
               </div>
@@ -10219,38 +10208,37 @@
               <div class="settings-row gss-gh-auth-token-row">
                 <input class="settings-input" id="gss-gh-auth-token" type="password"
                        placeholder="Paste personal access token (optional)" autocomplete="off">
-                <button class="settings-btn" type="button" onclick="gssGhAuthToken()">Use token</button>
+                <button class="ds-btn" type="button" onclick="gssGhAuthToken()">Use token</button>
               </div>
               <span class="settings-hint">Runs <code>gh auth login</code> on this machine. Scopes: repo, read:org, gist.</span>
             </div>
 
-            <div class="settings-section">
-              <div class="settings-section-title">Refresh</div>
+            <div class="settings-section ds-card">
+              <div class="ds-card__head"><h3>Refresh</h3></div>
               <div class="settings-row">
-                <label class="settings-label">Auto-refresh interval</label>
-                <div class="settings-btn-group" id="settings-ar-btns">
-                  <button class="settings-btn" data-value="0"  onclick="settingsSetAutoRefresh(0)">Off</button>
-                  <button class="settings-btn" data-value="1"  onclick="settingsSetAutoRefresh(1)">1s</button>
-                  <button class="settings-btn" data-value="2"  onclick="settingsSetAutoRefresh(2)">2s</button>
-                  <button class="settings-btn" data-value="5"  onclick="settingsSetAutoRefresh(5)">5s</button>
-                  <button class="settings-btn" data-value="10" onclick="settingsSetAutoRefresh(10)">10s</button>
+                <label class="settings-label">Auto-refresh</label>
+                <div class="ds-seg" id="settings-ar-btns" role="group" aria-label="Auto-refresh">
+                  <button class="ds-seg__item" data-value="0"  onclick="settingsSetAutoRefresh(0)">Off</button>
+                  <button class="ds-seg__item" data-value="10" onclick="settingsSetAutoRefresh(10)">10s</button>
+                  <button class="ds-seg__item" data-value="30" onclick="settingsSetAutoRefresh(30)">30s</button>
+                  <button class="ds-seg__item" data-value="60" onclick="settingsSetAutoRefresh(60)">1m</button>
                 </div>
-                <span class="settings-hint">Controls the Sprint Mgmt board refresh rate</span>
+                <span class="settings-hint">Refreshes the board and header data. Default 30s.</span>
               </div>
               <div class="settings-row">
                 <label class="settings-label">History cache TTL</label>
-                <div class="settings-btn-group" id="settings-histttl-btns">
-                  <button class="settings-btn" data-value="1"  onclick="settingsSetHistoryTtl(1)">1m</button>
-                  <button class="settings-btn" data-value="5"  onclick="settingsSetHistoryTtl(5)">5m</button>
-                  <button class="settings-btn" data-value="15" onclick="settingsSetHistoryTtl(15)">15m</button>
-                  <button class="settings-btn" data-value="30" onclick="settingsSetHistoryTtl(30)">30m</button>
+                <div class="ds-seg" id="settings-histttl-btns" role="group" aria-label="History cache TTL">
+                  <button class="ds-seg__item" data-value="1"  onclick="settingsSetHistoryTtl(1)">1m</button>
+                  <button class="ds-seg__item" data-value="5"  onclick="settingsSetHistoryTtl(5)">5m</button>
+                  <button class="ds-seg__item" data-value="15" onclick="settingsSetHistoryTtl(15)">15m</button>
+                  <button class="ds-seg__item" data-value="30" onclick="settingsSetHistoryTtl(30)">30m</button>
                 </div>
                 <span class="settings-hint">How long the History pane serves from cache before a reload; "Refresh all" always forces one</span>
               </div>
             </div>
 
-            <div class="settings-section">
-              <div class="settings-section-title">Ticket Defaults</div>
+            <div class="settings-section ds-card">
+              <div class="ds-card__head"><h3>Ticket Defaults</h3></div>
               <div class="settings-row">
                 <label class="settings-label" for="settings-default-labels">Default labels</label>
                 <input class="settings-input" id="settings-default-labels" type="text"
@@ -10284,81 +10272,53 @@
       <div class="tab-pane" id="pane-settings" role="tabpanel" aria-labelledby="stab-settings">
         <div class="proj-settings-wrap">
 
-          <!-- Sprint / repo cleanup card (issue #735) — pinned first -->
-          <div class="proj-settings-card" id="ps-sprint-cleanup-card">
+          <!-- Project identity card -->
+          <div class="proj-settings-card">
             <div class="proj-settings-card-head">
-              <i class="ti ti-archive proj-settings-card-icon"></i>
-              <div>
-                <div class="proj-settings-card-title">Sprint file cleanup</div>
-                <div class="proj-settings-card-sub">Archive stale sprint runtime files, prune old test files, and delete merged feature branches</div>
-              </div>
+              <i class="ti ti-folder-cog proj-settings-card-icon"></i>
+              <div class="proj-settings-card-title">Project</div>
             </div>
-            <div class="proj-settings-card-body" id="ps-cleanup-body">
-              <div class="ps-scaffold-actions">
-                <button class="ps-btn" id="ps-cleanup-preview-btn" onclick="sprintCleanupPreview()">
-                  <i class="ti ti-search"></i> Preview cleanup
-                </button>
-                <button class="ps-btn" id="ps-tests-preview-btn" onclick="testFilesCleanupPreview()"
-                        title="Keep the 100 most recently committed tests/test_*.py files; remove the rest">
-                  <i class="ti ti-file-minus"></i> Clean old test files
-                </button>
-                <button class="ps-btn" id="ps-stale-scan-btn" onclick="psStaleBranchesScan()" title="Scan remote for leftover feature branches and flag them on sprint history rows">
-                  <i class="ti ti-git-branch"></i> Scan stale branches
-                </button>
-                <button class="ps-btn" id="ps-stale-prune-btn" onclick="psPruneMergedBranches()"
-                        title="Delete all merged feature branches found by the last scan">
-                  <i class="ti ti-git-branch-deleted"></i> Prune merged branches
-                </button>
-                <span id="ps-cleanup-status" style="font-size:12px;color:var(--text-muted);"></span>
-              </div>
-              <div id="ps-cleanup-log" class="ps-cleanup-log" hidden>
-                <div class="ps-cleanup-log-head">
-                  <span>Cleanup log</span>
-                  <button type="button" class="ps-cleanup-log-clear" onclick="psCleanupLogClear()">Clear</button>
-                </div>
-                <div id="ps-cleanup-log-body" class="ps-cleanup-log-body" aria-live="polite"></div>
-              </div>
-              <!-- Shared review pane (#6): every cleanup button populates this one
-                   collapsed pane with a list + Confirm. Hidden until a button runs. -->
-              <div id="ps-cleanup-pane" class="ps-cleanup-pane" style="display:none">
-                <div class="ps-cleanup-pane-head">
-                  <strong id="ps-cleanup-pane-title">Review</strong>
-                  <span id="ps-cleanup-pane-summary" class="ps-cleanup-pane-sum"></span>
-                  <button class="ps-cleanup-pane-x" onclick="_psCleanupPaneClose()" aria-label="Close">&times;</button>
-                </div>
-                <ul id="ps-cleanup-pane-list" class="ps-scaffold-list ps-cleanup-pane-list"></ul>
-                <div class="ps-cleanup-pane-foot">
-                  <button class="ps-btn" onclick="_psCleanupPaneClose()">Cancel</button>
-                  <button class="ps-btn ps-btn-danger" id="ps-cleanup-pane-confirm" onclick="_psCleanupPaneConfirm(this)">Confirm</button>
+            <div class="proj-settings-card-body">
+              <div class="ps-row">
+                <div class="ps-row-label">Repo</div>
+                <div class="ps-row-control">
+                  <span class="ps-ro" id="ps-repo-display">—</span>
+                  <span class="ps-ro-badge">read-only</span>
                 </div>
               </div>
-              <div id="ps-cleanup-preview" style="display:none;margin-top:12px">
-                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
-                  Files to archive
-                </div>
-                <ul id="ps-cleanup-list" class="ps-scaffold-list"></ul>
-                <div id="ps-cleanup-empty" style="display:none;font-size:13px;color:var(--text-muted)">
-                  Nothing to archive: no finished sprints have stale files.
-                </div>
-                <div id="ps-cleanup-confirm-wrap" style="display:none;margin-top:12px">
-                  <button class="ps-btn ps-btn-primary" id="ps-cleanup-confirm-btn" onclick="sprintCleanupConfirm()">
-                    <i class="ti ti-archive"></i> Archive these files
-                  </button>
+              <div class="ps-row">
+                <div class="ps-row-label">Display name</div>
+                <div class="ps-row-control">
+                  <input class="ps-inp" id="ps-display-name" type="text" style="width:220px" placeholder="Project display name">
                 </div>
               </div>
-              <div id="ps-tests-preview" style="display:none;margin-top:12px">
-                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
-                  Test files to remove
+              <div class="ps-row">
+                <div class="ps-row-label">Icon &amp; color</div>
+                <div class="ps-row-control ps-identity-control">
+                  <div class="ps-identity-preview">
+                    <span class="ps-identity-avatar" id="ps-identity-avatar" aria-hidden="true">
+                      <i class="ti ti-folder" id="ps-preview-icon"></i>
+                    </span>
+                    <span class="ps-identity-preview-label">Preview</span>
+                  </div>
+                  <div class="ps-picker-group">
+                    <div class="ps-picker-title" id="ps-icon-picker-label">Icon</div>
+                    <div class="ps-icon-grid" id="ps-icon-grid" role="radiogroup" aria-labelledby="ps-icon-picker-label" onkeydown="_psIconGridKeydown(event)"></div>
+                    <button type="button" class="ps-icons-see-more hidden" id="ps-icons-see-more"
+                            onclick="_psToggleIconGrid()">See more</button>
+                  </div>
+                  <div class="ps-picker-group">
+                    <div class="ps-picker-title" id="ps-color-picker-label">Color</div>
+                    <div class="ps-color-grid" id="ps-color-grid" role="radiogroup" aria-labelledby="ps-color-picker-label" onkeydown="_psColorGridKeydown(event)"></div>
+                  </div>
+                  <div class="ps-identity-error hidden" id="ps-identity-error" role="alert"></div>
                 </div>
-                <div id="ps-tests-summary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px"></div>
-                <ul id="ps-tests-list" class="ps-scaffold-list"></ul>
-                <div id="ps-tests-empty" style="display:none;font-size:13px;color:var(--text-muted)">
-                  Nothing to remove: at most 100 test files, or none found.
-                </div>
-                <div id="ps-tests-confirm-wrap" style="display:none;margin-top:12px">
-                  <button class="ps-btn ps-btn-primary" id="ps-tests-confirm-btn" onclick="testFilesCleanupConfirm()">
-                    <i class="ti ti-trash"></i> Delete these test files
-                  </button>
+              </div>
+              <div class="ps-row">
+                <div class="ps-row-label">Show on Projects tab<span class="ps-hint">tracked</span></div>
+                <div class="ps-row-control">
+                  <button class="ps-toggle" id="ps-tracked-toggle" role="switch" aria-checked="true"
+                          onclick="projSettingsToggleTracked()" title="Toggle project visibility"></button>
                 </div>
               </div>
             </div>
@@ -10423,58 +10383,6 @@
                 <a class="ps-link" onclick="projSettingsResetEstimation()" title="Clear estimation override and revert to global defaults">
                   <i class="ti ti-rotate" style="font-size:13px"></i> Reset to global defaults
                 </a>
-              </div>
-            </div>
-          </div>
-
-          <!-- Project identity card -->
-          <div class="proj-settings-card">
-            <div class="proj-settings-card-head">
-              <i class="ti ti-folder-cog proj-settings-card-icon"></i>
-              <div class="proj-settings-card-title">Project</div>
-            </div>
-            <div class="proj-settings-card-body">
-              <div class="ps-row">
-                <div class="ps-row-label">Repo</div>
-                <div class="ps-row-control">
-                  <span class="ps-ro" id="ps-repo-display">—</span>
-                  <span class="ps-ro-badge">read-only</span>
-                </div>
-              </div>
-              <div class="ps-row">
-                <div class="ps-row-label">Display name</div>
-                <div class="ps-row-control">
-                  <input class="ps-inp" id="ps-display-name" type="text" style="width:220px" placeholder="Project display name">
-                </div>
-              </div>
-              <div class="ps-row">
-                <div class="ps-row-label">Icon &amp; color</div>
-                <div class="ps-row-control ps-identity-control">
-                  <div class="ps-identity-preview">
-                    <span class="ps-identity-avatar" id="ps-identity-avatar" aria-hidden="true">
-                      <i class="ti ti-folder" id="ps-preview-icon"></i>
-                    </span>
-                    <span class="ps-identity-preview-label">Preview</span>
-                  </div>
-                  <div class="ps-picker-group">
-                    <div class="ps-picker-title" id="ps-icon-picker-label">Icon</div>
-                    <div class="ps-icon-grid" id="ps-icon-grid" role="radiogroup" aria-labelledby="ps-icon-picker-label" onkeydown="_psIconGridKeydown(event)"></div>
-                    <button type="button" class="ps-icons-see-more hidden" id="ps-icons-see-more"
-                            onclick="_psToggleIconGrid()">See more</button>
-                  </div>
-                  <div class="ps-picker-group">
-                    <div class="ps-picker-title" id="ps-color-picker-label">Color</div>
-                    <div class="ps-color-grid" id="ps-color-grid" role="radiogroup" aria-labelledby="ps-color-picker-label" onkeydown="_psColorGridKeydown(event)"></div>
-                  </div>
-                  <div class="ps-identity-error hidden" id="ps-identity-error" role="alert"></div>
-                </div>
-              </div>
-              <div class="ps-row">
-                <div class="ps-row-label">Show on Projects tab<span class="ps-hint">tracked</span></div>
-                <div class="ps-row-control">
-                  <button class="ps-toggle" id="ps-tracked-toggle" role="switch" aria-checked="true"
-                          onclick="projSettingsToggleTracked()" title="Toggle project visibility"></button>
-                </div>
               </div>
             </div>
           </div>
@@ -10613,6 +10521,86 @@
             </div>
           </div>
 
+          <!-- Sprint / repo cleanup card (issue #735) — Maintenance card, pinned last (#3005) -->
+          <div class="proj-settings-card" id="ps-sprint-cleanup-card">
+            <div class="proj-settings-card-head">
+              <i class="ti ti-archive proj-settings-card-icon"></i>
+              <div>
+                <div class="proj-settings-card-title">Maintenance</div>
+                <div class="proj-settings-card-sub">Archive stale sprint runtime files, prune old test files, and delete merged feature branches</div>
+              </div>
+            </div>
+            <div class="proj-settings-card-body" id="ps-cleanup-body">
+              <div class="ps-scaffold-actions">
+                <button class="ps-btn" id="ps-cleanup-preview-btn" onclick="sprintCleanupPreview()">
+                  <i class="ti ti-search"></i> Preview cleanup
+                </button>
+                <button class="ps-btn" id="ps-tests-preview-btn" onclick="testFilesCleanupPreview()"
+                        title="Keep the 100 most recently committed tests/test_*.py files; remove the rest">
+                  <i class="ti ti-file-minus"></i> Clean old test files
+                </button>
+                <button class="ps-btn" id="ps-stale-scan-btn" onclick="psStaleBranchesScan()" title="Scan remote for leftover feature branches and flag them on sprint history rows">
+                  <i class="ti ti-git-branch"></i> Scan stale branches
+                </button>
+                <button class="ps-btn" id="ps-stale-prune-btn" onclick="psPruneMergedBranches()"
+                        title="Delete all merged feature branches found by the last scan">
+                  <i class="ti ti-git-branch-deleted"></i> Prune merged branches
+                </button>
+                <span id="ps-cleanup-status" style="font-size:12px;color:var(--text-muted);"></span>
+              </div>
+              <div id="ps-cleanup-log" class="ps-cleanup-log" hidden>
+                <div class="ps-cleanup-log-head">
+                  <span>Cleanup log</span>
+                  <button type="button" class="ps-cleanup-log-clear" onclick="psCleanupLogClear()">Clear</button>
+                </div>
+                <div id="ps-cleanup-log-body" class="ps-cleanup-log-body" aria-live="polite"></div>
+              </div>
+              <!-- Shared review pane (#6): every cleanup button populates this one
+                   collapsed pane with a list + Confirm. Hidden until a button runs. -->
+              <div id="ps-cleanup-pane" class="ps-cleanup-pane" style="display:none">
+                <div class="ps-cleanup-pane-head">
+                  <strong id="ps-cleanup-pane-title">Review</strong>
+                  <span id="ps-cleanup-pane-summary" class="ps-cleanup-pane-sum"></span>
+                  <button class="ps-cleanup-pane-x" onclick="_psCleanupPaneClose()" aria-label="Close">&times;</button>
+                </div>
+                <ul id="ps-cleanup-pane-list" class="ps-scaffold-list ps-cleanup-pane-list"></ul>
+                <div class="ps-cleanup-pane-foot">
+                  <button class="ps-btn" onclick="_psCleanupPaneClose()">Cancel</button>
+                  <button class="ps-btn ps-btn-danger" id="ps-cleanup-pane-confirm" onclick="_psCleanupPaneConfirm(this)">Confirm</button>
+                </div>
+              </div>
+              <div id="ps-cleanup-preview" style="display:none;margin-top:12px">
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
+                  Files to archive
+                </div>
+                <ul id="ps-cleanup-list" class="ps-scaffold-list"></ul>
+                <div id="ps-cleanup-empty" style="display:none;font-size:13px;color:var(--text-muted)">
+                  Nothing to archive: no finished sprints have stale files.
+                </div>
+                <div id="ps-cleanup-confirm-wrap" style="display:none;margin-top:12px">
+                  <button class="ps-btn ps-btn-primary" id="ps-cleanup-confirm-btn" onclick="sprintCleanupConfirm()">
+                    <i class="ti ti-archive"></i> Archive these files
+                  </button>
+                </div>
+              </div>
+              <div id="ps-tests-preview" style="display:none;margin-top:12px">
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">
+                  Test files to remove
+                </div>
+                <div id="ps-tests-summary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px"></div>
+                <ul id="ps-tests-list" class="ps-scaffold-list"></ul>
+                <div id="ps-tests-empty" style="display:none;font-size:13px;color:var(--text-muted)">
+                  Nothing to remove: at most 100 test files, or none found.
+                </div>
+                <div id="ps-tests-confirm-wrap" style="display:none;margin-top:12px">
+                  <button class="ps-btn ps-btn-primary" id="ps-tests-confirm-btn" onclick="testFilesCleanupConfirm()">
+                    <i class="ti ti-trash"></i> Delete these test files
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Save bar -->
           <div class="ps-save-bar">
             <span class="ps-status-msg" id="ps-status-msg"></span>
@@ -10682,9 +10670,7 @@ function _settingsKey(name) {
 }
 
 function _applyTheme(value) {
-  let actual = value === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : (value === 'dark' ? 'dark' : 'light');
+  let actual = 'light'; // one light theme everywhere (#3059)
   document.documentElement.setAttribute('data-theme', actual);
   _syncThemeIcon(actual);
 }
@@ -10695,19 +10681,12 @@ function initTheme() {
   const key = _settingsKey('theme');
   const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'system';
   _applyTheme(saved);
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  if (_themeMediaListener) mq.removeEventListener('change', _themeMediaListener);
-  _themeMediaListener = function() {
-    const cur = localStorage.getItem(_settingsKey('theme'));
-    if (cur === 'system') _applyTheme('system');
-  };
-  mq.addEventListener('change', _themeMediaListener);
 }
 
 function toggleTheme() {
   const key = _settingsKey('theme');
   const actual = document.documentElement.getAttribute('data-theme');
-  const next = actual === 'dark' ? 'light' : 'dark';
+  const next = 'light'; // dark theme removed (#3059)
   localStorage.setItem(key, next);
   _applyTheme(next);
   settingsUpdateThemeBtns(next);
@@ -10733,10 +10712,7 @@ function settingsInitValues() {
   const theme = localStorage.getItem(_settingsKey('theme')) || localStorage.getItem('theme') || 'light';
   settingsUpdateThemeBtns(theme);
 
-  const arSettings = localStorage.getItem(_settingsKey('autoRefresh'));
-  const arLegacy   = localStorage.getItem('smgmt-ar-interval');
-  const ar = arSettings !== null ? arSettings : (arLegacy !== null ? arLegacy : '30');
-  settingsUpdateArBtns(ar);
+  settingsUpdateArBtns(_settingsArValue());
 
   const labels = localStorage.getItem(_settingsKey('defaultLabels')) || '';
   const labelsEl = document.getElementById('settings-default-labels');
@@ -10744,15 +10720,22 @@ function settingsInitValues() {
 }
 
 function settingsUpdateThemeBtns(value) {
-  document.querySelectorAll('#settings-theme-btns .settings-btn').forEach(function(btn) {
-    btn.classList.toggle('active', btn.dataset.value === value);
+  document.querySelectorAll('#settings-theme-btns .ds-seg__item').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.value === value);
   });
+}
+
+// Auto-refresh is ONE setting: Off/10s/30s/1m, default 30s (#3004).
+const _SETTINGS_AR_OPTIONS = [0, 10, 30, 60];
+function _settingsArValue() {
+  const raw = parseInt(localStorage.getItem(_settingsKey('autoRefresh')), 10);
+  return _SETTINGS_AR_OPTIONS.includes(raw) ? raw : 30;
 }
 
 function settingsUpdateArBtns(value) {
   const v = String(value);
-  document.querySelectorAll('#settings-ar-btns .settings-btn').forEach(function(btn) {
-    btn.classList.toggle('active', btn.dataset.value === v);
+  document.querySelectorAll('#settings-ar-btns .ds-seg__item').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.value === v);
   });
 }
 
@@ -10764,9 +10747,11 @@ function settingsSetTheme(value) {
 }
 
 function settingsSetAutoRefresh(value) {
-  const n = Number(value);
+  const n = _SETTINGS_AR_OPTIONS.includes(Number(value)) ? Number(value) : 30;
   localStorage.setItem(_settingsKey('autoRefresh'), String(n));
   settingsUpdateArBtns(n);
+  fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ auto_refresh_seconds: n }) }).then(invalidateSettings).catch(function () {});
   if (n === 0) {
     _smgmtArTurnOff();
   } else {
@@ -10776,8 +10761,8 @@ function settingsSetAutoRefresh(value) {
 
 function settingsUpdateHistTtlBtns(value) {
   const v = String(value);
-  document.querySelectorAll('#settings-histttl-btns .settings-btn').forEach(function(btn) {
-    btn.classList.toggle('active', btn.dataset.value === v);
+  document.querySelectorAll('#settings-histttl-btns .ds-seg__item').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.value === v);
   });
 }
 
@@ -11461,7 +11446,6 @@ function updateProjectHeader(proj) {
 
   const iconEl = document.getElementById('proj-header-icon');
   const nameEl = document.getElementById('proj-header-name');
-  const ghLink = document.getElementById('proj-header-gh-link');
   // Recalculate toolbar sticky top after header content changes
   requestAnimationFrame(_smgmtUpdateToolbarTop);
 
@@ -11475,7 +11459,7 @@ function updateProjectHeader(proj) {
   if (nameEl) nameEl.textContent = proj.name || _slug;
 
   const repo = proj.repo || _cachedFullRepo[_slug];
-  const repoEl = document.getElementById('proj-header-repo');
+  const repoEl = document.getElementById('proj-menu-repo');
   if (repoEl) repoEl.textContent = repo || '';
   if (typeof refreshFailedBadge === 'function') refreshFailedBadge();
   const issuesLink = document.getElementById('proj-header-issues-link');
@@ -11485,14 +11469,6 @@ function updateProjectHeader(proj) {
       issuesLink.classList.remove('hidden');
     } else {
       issuesLink.classList.add('hidden');
-    }
-  }
-  if (ghLink) {
-    if (repo) {
-      ghLink.href = `https://github.com/${repo}`;
-      ghLink.classList.remove('hidden');
-    } else {
-      ghLink.classList.add('hidden');
     }
   }
 
@@ -11616,7 +11592,8 @@ function _initResyncButton() {
   if (_resyncCtl || !rs || !button) return;
   _resyncCtl = rs.initResync({
     button,
-    line: document.getElementById('shell-synced-line'),
+    line: null,
+    inline: true,
     getProject: () => (_projectData && _projectData.repo) || _slug,
     fetchFn: (u, o) => fetch(u, o),
     toast: (m, k) => showToast(m, k),
@@ -15443,6 +15420,14 @@ function _smgmtLiveHeartbeatSec() {
 }
 
 /** Toggle empty state vs the run shell (header + metrics + rail + inspector). */
+/** The server says `label` is running though the board did not: switch to it. */
+function _smgmtAdoptRunning(label) {
+  if (_smgmtRunningLabels.has(label)) return;
+  _smgmtRunningLabels.add(label);
+  _smgmtLivePollRestart();
+  _smgmtRunningViewUpdate(label, null);
+}
+
 function _smgmtRunningViewUpdate(label, live) {
   const emptyEl = document.getElementById('smgmt-running-empty');
   const shellEl = document.getElementById('smgmt-run-shell');
@@ -15481,7 +15466,6 @@ function _smgmtRunningViewUpdate(label, live) {
   if (typeof runHeaderUpdate === 'function') runHeaderUpdate(snap);
   if (typeof runTicketsUpdate === 'function') runTicketsUpdate(snap);
   _smgmtMetricsUpdate(primary, snap);
-  _smgmtRpTimelineFetch(primary, _smgmtRepo(), snap);
 }
 
 /** Derive done/retrying/running/queued counts from a live snapshot. */
@@ -20054,6 +20038,35 @@ function smgmtCancelRename(label, origN, nameEl) {
   nameEl.textContent = sprintLabelDisplay(label);
 }
 
+/** Sprint card menu: remove the sprint label from its open tickets (back to Backlog), after confirm. */
+async function smgmtMoveSprintTicketsToBacklog(label) {
+  const displayName = sprintLabelDisplay(label);
+  const tickets = (_smgmtData?.issues || []).filter(t => t.sprint_label === label);
+  if (!tickets.length) return;
+  const n = tickets.length;
+  if (!confirm(`Move ${n} ticket${n !== 1 ? 's' : ''} from ${displayName} to backlog?\n\nThis removes the ${label} label from ${n === 1 ? 'it' : 'them'}. The sprint itself is kept.`)) return;
+  _smgmtBoardLock(`Moving tickets from ${displayName} to backlog…`);
+  try {
+    for (const t of tickets) {
+      const resp = await fetch('/api/sprint-planning/assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue: t.number, sprint: null }),
+      });
+      if (!resp.ok) {
+        const d = await resp.json().catch(() => ({}));
+        throw new Error(d.detail || `Server error ${resp.status}`);
+      }
+    }
+    _smgmtShowToast(`Moved ${n} ticket${n !== 1 ? 's' : ''} to backlog.`);
+    await loadSprintMgmt();
+  } catch (e) {
+    alert('Failed to move tickets: ' + e.message);
+  } finally {
+    _smgmtBoardUnlock();
+  }
+}
+
 async function smgmtDeleteSprint(label) {
   const repo = _smgmtRepo();
   if (!repo) return;
@@ -21387,7 +21400,7 @@ function _smgmtArInit() {
   const settingRaw = parseInt(localStorage.getItem(_settingsKey('autoRefresh')), 10);
   const legacyRaw  = parseInt(localStorage.getItem(_AR_LS_KEY), 10);
   const raw = !isNaN(settingRaw) ? settingRaw : legacyRaw;
-  _arInterval = _AR_INTERVALS.includes(raw) ? raw : (raw === 0 ? 0 : 30);
+  _arInterval = [10, 30, 60].includes(raw) ? raw : (raw === 0 ? 0 : 30);
   _smgmtArStartTicker();
   _smgmtArUpdatePill();
 }
@@ -21449,10 +21462,9 @@ function _smgmtArStopTicker() {
 function _smgmtArUpdatePill() {
   const pill  = document.getElementById('smgmt-ar-pill');
   const label = document.getElementById('smgmt-ar-pill-label');
-  if (!pill || !label) return;
+  if (!label) return;
   if (_arInterval > 0) {
-    pill.classList.replace('is-off', 'is-on');
-    pill.classList.add('is-on');
+    if (pill) { pill.classList.replace('is-off', 'is-on'); pill.classList.add('is-on'); }
     const next = `${_arRemaining}s`;
     if (label.textContent !== next) {
       label.textContent = next;
@@ -21462,14 +21474,14 @@ function _smgmtArUpdatePill() {
       label.classList.add('is-counting');
     }
   } else {
-    pill.classList.replace('is-on', 'is-off');
-    pill.classList.add('is-off');
+    if (pill) { pill.classList.replace('is-on', 'is-off'); pill.classList.add('is-off'); }
     label.classList.remove('is-counting');
     label.textContent = 'off';
   }
-  document.querySelectorAll('.smgmt-ar-menu-item[data-interval]').forEach(item => {
+  document.querySelectorAll('.smgmt-ar-menu-item[data-interval], .proj-ar-item[data-interval]').forEach(item => {
     const iv = parseInt(item.dataset.interval, 10);
-    item.classList.toggle('is-active', _arInterval > 0 && iv === _arInterval);
+    item.classList.toggle('is-active', iv === _arInterval);
+    item.setAttribute('aria-checked', String(iv === _arInterval));
   });
 }
 
@@ -22533,14 +22545,14 @@ function _bcPopulateRepo() {
   if (projects.length > 0) {
     sel.innerHTML = projects.map(p => {
       const repo = _cachedFullRepo[p.slug] || p.slug;
-      const defaulted = savedRepo ? repo === savedRepo : p.slug === _slug;
+      const defaulted = p.slug === _slug; // current project always preselected (#3007)
       const selected = defaulted ? ' selected' : '';
       return `<option value="${escHtml(repo)}"${selected}>${escHtml(p.name || p.slug)}</option>`;
     }).join('');
   } else {
     sel.innerHTML = repos.map(repo => {
       const slug = repo.split('/').pop();
-      const defaulted = savedRepo ? repo === savedRepo : slug === _slug;
+      const defaulted = slug === _slug; // current project always preselected (#3007)
       const selected = defaulted ? ' selected' : '';
       return `<option value="${escHtml(repo)}"${selected}>${escHtml(slug)}</option>`;
     }).join('');
@@ -23553,7 +23565,9 @@ function _bcRenderStep2() {
     const _focusId = _focused && list.contains(_focused) ? _focused.id : null;
     const _selS = (_focused && 'selectionStart' in _focused) ? _focused.selectionStart : null;
     const _selE = (_focused && 'selectionEnd' in _focused) ? _focused.selectionEnd : null;
-    list.innerHTML = tickets.filter(t => !_bcRemovedRows.has(t.index)).map(t => _bcRenderCard(t)).join('');
+    const _bcVisible = tickets.filter(t => !_bcRemovedRows.has(t.index));
+    list.innerHTML = _bcVisible.filter(t => t.state !== 'rejected_human').map(t => _bcRenderCard(t)).join('')
+      + window.bcRejectedBlockHtml(_bcVisible);
     if (_focusId) {
       const _el = document.getElementById(_focusId);
       if (_el) {
@@ -23943,9 +23957,10 @@ function _bcRenderCard(t) {
     const regenErrHtml = t._regen_error
       ? `<div class="bc-regen-err">${escHtml(t._regen_error)}</div>` : '';
     return `
-      <div class="bc-card bc-card--draft_ready" id="bc-card-${t.index}">
+      <div class="bc-card ds-card bc-card--draft_ready" id="bc-card-${t.index}">
         <div class="bc-card-body" style="min-width:0;flex:1;">
           <div class="bc-draft-check-wrap">
+            ${window.bcDraftCheckboxHtml(t.index, _bcDraftSelections.has(t.index))}
             <span class="bc-card-label bc-card-label--draft">Draft ready</span>
             ${_bcSizePillHtml(t)}
           </div>
@@ -24943,6 +24958,12 @@ async function globalSettingsLoad() {
     _gssRender(data);
     const ttl = Number(data.history_cache_ttl_min) || 5;
     settingsUpdateHistTtlBtns(ttl);
+    const arSrv = Number(data.auto_refresh_seconds);
+    if (_SETTINGS_AR_OPTIONS.includes(arSrv)) {
+      localStorage.setItem(_settingsKey('autoRefresh'), String(arSrv));
+      settingsUpdateArBtns(arSrv);
+      if (arSrv === 0) _smgmtArTurnOff(); else if (arSrv !== _arInterval) _smgmtArSelect(arSrv);
+    }
     if (typeof _histSetTtlMin === 'function') _histSetTtlMin(ttl);
   } catch (err) {
     bodyEl.innerHTML =
@@ -25597,14 +25618,15 @@ function _snavRenderPill() {
       : (() => {
           const liveData = _smgmtLiveCache[`sprint-${d.sprint}`];
           if (liveData && (liveData.total_count || 0) > 0) {
-            const lc = _snavColsFromLive(liveData);
-            return lc.done + lc.failed + lc.skipped;
+            return window.snapshotProgress(liveData, {}).done;
           }
           return _snavSettledDone(d.total, cols);
         })();
     const total = storeWins
       ? store.total
-      : (d.total || 0);
+      : ((_smgmtLiveCache[`sprint-${d.sprint}`] && (_smgmtLiveCache[`sprint-${d.sprint}`].total_count || 0) > 0)
+          ? window.snapshotProgress(_smgmtLiveCache[`sprint-${d.sprint}`], {}).total
+          : (d.total || 0));
     const doneHtml = (store && store.done > 0) ? ` · <span class="snav-uat">${store.done} settled</span>` : '';
     const uatHtml  = (!store && (d.uat || 0) > 0) ? ` · <span class="snav-uat">${d.uat} UAT</span>` : '';
     const reworkHtml = rework > 0 ? ` · <span class="snav-rework">${rework} ↩</span>` : '';
@@ -25696,8 +25718,9 @@ function _snavRenderPanel() {
  * when a sprint is actively running.
  */
 function _snavColsFromLive(live) {
-  const total = live.total_count || 0;
-  const done  = live.done_count    || 0;
+  const prog = window.snapshotProgress(live, { done: live.done_count || 0, total: live.total_count || 0 });
+  const total = prog.total;
+  const done  = prog.done;
   const failed  = live.failed_count  || 0;
   const skipped = live.skipped_count || 0;
   let running = 0, queued = 0;
@@ -26927,8 +26950,9 @@ function _psRenderEstSuggestions(bySize) {
     const cfg = row.configured_minutes;
     const guard = sizeSuggestion(bySize, sz);
     const v = count > 0 && !guard.insufficient ? _estVerdict(avg, cfg) : 'on-target';
-    let html = '<span class="ps-suggest">' + (guard.insufficient ? 'insufficient data' : count > 0 ? _estFmtMinutes(avg) : '—');
-    if (count > 0 && !guard.insufficient && avg !== null && avg !== undefined && v !== 'on-target') {
+    const show = count > 0 && !guard.insufficient && shouldShowSuggestion(avg, cfg);
+    let html = '<span class="ps-suggest">' + (guard.insufficient ? 'insufficient data' : show ? _estFmtMinutes(avg) : '—');
+    if (show && v !== 'on-target') {
       html += ' <button type="button" class="btn-apply ps-est-apply" data-size="' + sz + '" data-avg="' + avg + '">apply ' + Math.round(avg) + 'm</button>';
     }
     html += '</span>';
@@ -27645,7 +27669,7 @@ function _deployCardHtml(c, i) {
     : '<div class="deploy-card__meta-row"><span class="deploy-card__meta-label">Branch</span>'
       + '<span class="deploy-card__meta-val">' + _deployEsc(c.branch || '—') + '</span></div>';
   return ''
-    + '<article class="deploy-card" id="deploy-card-' + i + '" aria-label="'
+    + '<article class="deploy-card ds-card" id="deploy-card-' + i + '" aria-label="'
       + _deployEsc(c.project + ' ' + c.env) + ' deployment">'
     + '  <div class="deploy-card__head">'
     + '    <span class="deploy-card__title">' + _deployEsc(c.env) + '</span>'
@@ -27653,10 +27677,9 @@ function _deployCardHtml(c, i) {
     + '    <span class="deploy-card__badge ' + hostClass + '">' + _deployEsc(hostLabel) + '</span>'
     // issue #771 — run-state pill (running / stopped / idle) reads the real
     // service state so the user knows what they're acting on before clicking.
-    + '    <span class="runstate-pill runstate-pill--idle" id="deploy-card-runstate-' + i + '"'
-    + '          role="status" aria-live="polite" title="Run state">idle</span>'
+    + window.deployChipHtml('idle', 'deploy-card-runstate-' + i)
     + (c.host === 'render'
-        ? '    <span class="status-pill status-pill--idle" id="deploy-card-status-' + i + '">idle</span>'
+        ? window.deployChipHtml('idle', 'deploy-card-status-' + i)
         : '')
     + '  </div>'
     +      _deployReadinessAlertHtml(c)
@@ -27704,7 +27727,7 @@ function _deployBtnDisabled(state, action, card) {
 
 function _deployActionBtn(i, onclickExpr, label, icon, cls, disabled) {
   return ''
-    + '<button class="deploy-btn' + (cls ? ' ' + cls : '') + '" type="button"'
+    + '<button class="deploy-btn ds-btn' + (cls ? ' ' + cls : '') + '" type="button"'
     + ' aria-label="' + _deployEsc(label + ' ' + _deployCards[i].env) + '"'
     + (disabled ? ' disabled' : '')
     + ' onclick="' + onclickExpr + '">'
@@ -27719,14 +27742,14 @@ function _deployIdleActionsHtml(i) {
   var state = _deployRunState[i] || 'idle';
   var html = ''
     + _deployActionBtn(i, 'deployCardDeploy(' + i + ')', 'Deploy', 'ti-rocket',
-        'deploy-btn--primary', _deployBtnDisabled(state, 'deploy', c))
+        'ds-btn--primary', _deployBtnDisabled(state, 'deploy', c))
     + _deployActionBtn(i, 'deployCardRestart(' + i + ')', 'Restart', 'ti-refresh',
         '', _deployBtnDisabled(state, 'restart', c));
   if (c.start_stop_supported) {
     html += _deployActionBtn(i, 'deployCardStart(' + i + ')', 'Start', 'ti-player-play',
               '', _deployBtnDisabled(state, 'start', c))
           + _deployActionBtn(i, 'deployCardStop(' + i + ')', 'Stop', 'ti-player-stop',
-              'deploy-btn--danger', _deployBtnDisabled(state, 'stop', c));
+              '', _deployBtnDisabled(state, 'stop', c));
   } else {
     html += '<span class="deploy-startstop-na"'
           + ' title="Render does not support stop/start through this dashboard">'
@@ -27736,7 +27759,7 @@ function _deployIdleActionsHtml(i) {
   // only for projects with a registered copy strategy.
   if (c.copy_from_prd_supported) {
     html += _deployActionBtn(i, 'deployCardCopyPrdToUat(' + i + ')', 'Copy PRD → UAT',
-              'ti-database-import', 'deploy-btn--danger', false);
+              'ti-database-import', '', false);
   }
   return html;
 }
@@ -27877,8 +27900,7 @@ function deploySaveField(i, field) {
 function _deploySetStatus(i, status) {
   var el = document.getElementById('deploy-card-status-' + i);
   if (!el) return;
-  el.textContent = status;
-  el.className = 'status-pill status-pill--' + status;
+  el.outerHTML = window.deployChipHtml(status, 'deploy-card-status-' + i);
 }
 
 function _deploySetSha(i, sha) {
@@ -27898,8 +27920,7 @@ function _deploySetRunState(i, state) {
   _deployRunState[i] = state;
   var el = document.getElementById('deploy-card-runstate-' + i);
   if (el) {
-    el.textContent = state;
-    el.className = 'runstate-pill runstate-pill--' + state;
+    el.outerHTML = window.deployChipHtml(state, 'deploy-card-runstate-' + i);
   }
   var actions = _deployActionsEl(i);
   if (actions) actions.innerHTML = _deployIdleActionsHtml(i);
@@ -27922,16 +27943,14 @@ function _deploySetTime(i, ts) {
   var el = document.getElementById('deploy-card-time-' + i);
   if (!el) return;
   if (!ts) { el.textContent = '—'; return; }
-  var d = new Date(ts);
-  el.textContent = isNaN(d.getTime()) ? String(ts) : d.toLocaleString();
+  el.textContent = window.deployDate(ts);
 }
 
 function _deploySetStarted(i, ts) {
   var el = document.getElementById('deploy-card-started-' + i);
   if (!el) return;
   if (!ts) { el.textContent = '—'; return; }
-  var d = new Date(ts);
-  el.textContent = isNaN(d.getTime()) ? String(ts) : d.toLocaleString();
+  el.textContent = window.deployDate(ts);
 }
 
 // Load the commit SHA + status for a card. AC4: local SHA from /api/version
@@ -28284,12 +28303,11 @@ function _deployExecRestart(i) {
 // (operator sees what's about to be overwritten before it runs).
 function deployCardCopyPrdToUat(i) {
   var c = _deployCards[i];
-  if (!confirm('Copy PRD data over ' + c.project + ' UAT?\n\n'
+  window.confirmThen(window.confirm.bind(window),
+    'Copy PRD data over ' + c.project + ' UAT?\n\n'
     + 'This overwrites UAT\'s current data with a fresh copy of PRD\'s. '
-    + 'UAT\'s existing data is backed up first, but this cannot be undone from here.')) {
-    return;
-  }
-  _deployExecViaStream(i, 'copy-prd', 'Copying PRD → UAT');
+    + 'UAT\'s existing data is backed up first, but this cannot be undone from here.',
+    function() { _deployExecViaStream(i, 'copy-prd', 'Copying PRD → UAT'); });
 }
 
 // Unchanged original synchronous flow, kept for host=render only (Render
@@ -28369,7 +28387,11 @@ function _deployResetActions(i) {
 // live run state so the pill + button enable/disable update with no page refresh.
 
 function deployCardStart(i) { _deployExecStart(i); }
-function deployCardStop(i) { _deployExecStop(i); }
+function deployCardStop(i) {
+  window.confirmThen(window.confirm.bind(window),
+    'Stop ' + _deployCards[i].env + '? The service will go down until started again.',
+    function() { _deployExecStop(i); });
+}
 
 function _deployExecStart(i) {
   _deployExecViaStream(i, 'start', 'Starting');
@@ -28664,11 +28686,12 @@ async function scaffoldApplyConfirm() {
     box.innerHTML = '';
     LABELS.forEach(function (p) {
       var label = document.createElement('label');
-      label.className = 'notif-row';
+      label.className = 'notif-row ds-switch';
       var span = document.createElement('span');
       span.textContent = p[1];
       var cb = document.createElement('input');
       cb.type = 'checkbox';
+      cb.setAttribute('role', 'switch');
       cb.checked = state[p[0]] !== false;
       cb.setAttribute('data-notif', p[0]);
       cb.addEventListener('change', function () {
@@ -28679,12 +28702,64 @@ async function scaffoldApplyConfirm() {
           .then(function (r) { if (!r.ok) cb.checked = !cb.checked; })
           .catch(function () { cb.checked = !cb.checked; });
       });
-      label.appendChild(span); label.appendChild(cb);
+      var track = document.createElement('span'); track.className = 'ds-switch__track';
+      label.appendChild(span); label.appendChild(cb); label.appendChild(track);
       box.appendChild(label);
+    });
+  }
+  var $ = function (id) { return document.getElementById(id); };
+  var secure = !!window.isSecureContext;
+  var canPush = secure && 'serviceWorker' in navigator && 'PushManager' in window;
+  function hdrs() {
+    var h = { 'Content-Type': 'application/json' };
+    if (tok()) h['Authorization'] = 'Bearer ' + tok();
+    return h;
+  }
+  function say(t) { var e = $('notif-status'); if (e) e.textContent = t; }
+  function b64(s) {
+    var p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(r, function (c) { return c.charCodeAt(0); });
+  }
+  function loadChannel() {
+    fetch('/api/notifications/channel?secure_context=' + (canPush ? 'true' : 'false'))
+      .then(function (r) { return r.json(); }).then(function (c) {
+        var label = { web_push: 'Web Push', ntfy: 'ntfy', none: 'none' }[c.active] || 'none';
+        $('notif-channel').textContent = 'Channel: ' + label + (c.web_push_available ? '' : ' (Web Push unavailable)');
+        $('notif-push-box').hidden = !(canPush && c.web_push_available);
+        $('notif-ntfy-box').hidden = !!(canPush && c.web_push_available);
+        $('notif-ntfy-topic').value = (c.ntfy && c.ntfy.topic) || '';
+        $('notif-ntfy-server').value = (c.ntfy && c.ntfy.server) || '';
+        $('notif-push-subscribe').dataset.key = c.vapid_public_key || '';
+      }).catch(function () {});
+  }
+  function wire() {
+    $('notif-ntfy-save').addEventListener('click', function () {
+      fetch('/api/notifications/ntfy', { method: 'PUT', headers: hdrs(), body: JSON.stringify({
+        topic: $('notif-ntfy-topic').value, server: $('notif-ntfy-server').value }) })
+        .then(function (r) { say(r.ok ? 'ntfy saved' : 'Could not save ntfy settings'); loadChannel(); })
+        .catch(function () { say('Could not save ntfy settings'); });
+    });
+    $('notif-test-btn').addEventListener('click', function () {
+      say('Sending…');
+      fetch('/api/notifications/test', { method: 'POST', headers: hdrs(), body: JSON.stringify({ secure_context: canPush }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { say(j.ok ? 'Test sent via ' + j.channel : 'Test failed: ' + (j.detail || 'unknown error')); })
+        .catch(function () { say('Test failed'); });
+    });
+    $('notif-push-subscribe').addEventListener('click', function () {
+      var key = $('notif-push-subscribe').dataset.key;
+      navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+      }).then(function (sub) {
+        return fetch('/api/notifications/push-subscription', { method: 'POST', headers: hdrs(),
+          body: JSON.stringify({ subscription: sub.toJSON(), secure_context: true }) });
+      }).then(function (r) { say(r.ok ? 'Web Push enabled' : 'Could not enable Web Push'); loadChannel(); })
+        .catch(function () { say('Could not enable Web Push'); });
     });
   }
   function load() {
     fetch('/api/notifications/settings').then(function (r) { return r.json(); }).then(render).catch(function () {});
+    wire(); loadChannel();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
 })();

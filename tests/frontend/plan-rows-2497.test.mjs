@@ -48,11 +48,11 @@ test('ready row: one primary Run, no View run', () => {
   assert.match(btns[0], /smgmtRunSprint\('sprint-9'\)/);
 });
 
-test('menu has the five items; delete disabled for non-draft', () => {
+test('menu items; delete disabled for non-draft', () => {
   for (const [canDelete, expectDisabled] of [[true, false], [false, true]]) {
     const html = planSprintRowHtml('s-1', { state: 'ready', display: 'S1', ticketCount: 0, live: null, canDelete });
     assert.match(html, /data-ref="plan\.sprint-actions-menu"/);
-    for (const t of ['Preflight', 'Reconcile', 'Copy dispatch command', 'Copy overnight command', 'Delete draft']) {
+    for (const t of ['Edit sprint', 'Move tickets to backlog', 'Preflight', 'Reconcile', 'Copy dispatch command', 'Copy overnight command', 'Delete empty sprint']) {
       assert.ok(html.includes(`>${t}</button>`), t);
     }
     const del = html.match(/<button[^>]*data-menu-action="delete"[^>]*>/)[0];

@@ -94,16 +94,12 @@ def test_skills_call_cmdr_first_and_label_fallback():
 
 
 def test_autopilot_starts_queue_and_survives_close_and_never_dispatches():
+    # #3015: the server runs the night; the skill previews, confirms, starts, shows status, stops.
     t = SKILLS["autopilot"]
-    assert "cmdr overnight start" in t
-    assert re.search(r"continues if Claude Code closes", t)
-    assert re.search(r"only monitor", t)
+    order = [t.index(f"cmdr autopilot {c}") for c in ("preview", "start", "status")]
+    assert order == sorted(order)
+    assert "Commander runs the night on the server" in t
+    assert "Do not poll or orchestrate" in t
     for line in t.splitlines():
         s = line.strip()
         assert not s.startswith(("claude -p", "cmdr dispatch")), s
-
-
-def test_agent_guide_consistent():
-    g = (ROOT / "docs/agent-guide.md").read_text()
-    assert "cmdr overnight start" in g and "cmdr.md" in g
-    assert "cmdr retry" in g and "cmdr finish" in g

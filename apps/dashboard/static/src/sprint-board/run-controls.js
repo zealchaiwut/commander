@@ -32,8 +32,14 @@ export function smgmtRunBlockedToast() {
  * Uses resolve-by-label (`all: true`, empty tickets) — same helper as #2353.
  * Refuses a second click while this label is already in-flight on the board.
  */
-export async function smgmtRunSprint(label) {
+export async function smgmtRunSprint(label, opts) {
   if (!label) return;
+  // Desktop: Run opens the dispatch sheet (autopilot checkbox, #3027); its confirm re-enters with confirmed.
+  if (!(opts && opts.confirmed) && typeof globalThis.smgmtOpenDispatchSheet === 'function' &&
+      !(globalThis.matchMedia && globalThis.matchMedia('(max-width:767px)').matches)) {
+    globalThis.smgmtOpenDispatchSheet(label);
+    return;
+  }
   if (_dispatchInFlight.has(label)) {
     if (typeof globalThis._smgmtShowToast === 'function') {
       globalThis._smgmtShowToast(`Dispatch already running for ${label}`);

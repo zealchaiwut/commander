@@ -56,6 +56,15 @@ def _progress(repo: str, label: str) -> dict | None:
     return counts_service.sprint_progress(rows, label)  # same helper as Overview (#2856)
 
 
+def _sprint_view_running(label: str, repo: str, live: list[dict]) -> bool:
+    """Running status comes from the shared sprint view (#2991)."""
+    from services.sprint_manager import sprint_view  # noqa: PLC0415
+    try:
+        return sprint_view.build_sprint_view(label, repo, issues=[], live=live, runs=[])["running"]
+    except Exception:
+        return True
+
+
 def _uat_pending_repos(projs: list[dict]) -> set[str]:
     """Repos with an open UAT-labelled ticket, read from the local issues mirror (no GH calls)."""
     import db  # noqa: PLC0415
@@ -93,6 +102,14 @@ def _build_sidebar():
         counts = {"total": 0, "by_repo": {}}
     attention = counts["total"]
     uat_repos = _uat_pending_repos(projs)
+    try:
+        from services.sprint_manager.autopilot_view import project_summary  # noqa: PLC0415
+        from .sprints import _commander_repo_root  # noqa: PLC0415
+        from services.sprint_manager.autopilot_view import global_summary  # noqa: PLC0415
+        ap = project_summary(_commander_repo_root())
+        ap_global = global_summary(_commander_repo_root())
+    except Exception:
+        ap, ap_global = {}, None
     for proj in projs:
         repo = proj["repo"]
         slug = repo.split("/")[-1]
@@ -103,9 +120,10 @@ def _build_sidebar():
             "status": "idle", "uat_sprint": None,
             "needs_attention_count": counts["by_repo"].get(repo, 0),
             "last_synced_at": last_synced_at(repo),
+            "autopilot": ap.get(repo),
         }
         r0 = next((r for r in running if r.get("project") == repo), None)
-        if r0:
+        if r0 and _sprint_view_running(r0["sprint_label"], repo, running):
             label = r0["sprint_label"]
             entry["sprint_running"] = {"label": label, "progress": _progress(repo, label)}
             entry["status"] = "running"
@@ -113,5 +131,5 @@ def _build_sidebar():
             entry["status"] = "uat-pending"
         out_projects.append(entry)
 
-    return add_stale({"attention_count": attention, "projects": out_projects},
+    return add_stale({"attention_count": attention, "projects": out_projects, "autopilot": ap_global},
                      [p["repo"] for p in projs])

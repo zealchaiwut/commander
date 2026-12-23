@@ -6,6 +6,8 @@
  * edit-spec-then-retry, and move-to-backlog. Vanilla JS, light theme.
  */
 
+import { feedBodyHtml, feedToggleHtml, isRaw } from "../run/activity-feed.js";
+
 const _esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -110,8 +112,13 @@ export function drawerHtml(st) {
     : '<div class="fd-empty">No failure reason recorded.</div>';
   const logLink = `<a class="fd-openlog" href="#" data-fd-log="${_esc(st.issue)}">Open full log</a>`;
   const log = st.log
-    ? `<pre class="fd-log">${_esc(st.log)}</pre>`
+    ? `<div class="fd-log-wrap"><div class="af-bar">${feedToggleHtml(isRaw())}</div><pre class="fd-log">${feedBodyHtml(st.log, isRaw())}</pre></div>`
     : '<div class="fd-empty">No log excerpt available.</div>';
+  const noDetails = !st.steps && !chipsHtml && !itemsHtml && !prose && !st.log;
+  const detailsHtml = noDetails
+    ? '<div class="fd-empty" data-ref="history.failure-empty">No run record was kept for this ticket, and no failure details were recorded.</div>'
+    : `${stepsHtml}
+    <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>`;
   const target = retryTargetLabel(st.sprint);
   const dis = st.pending ? " disabled" : "";
   const err = st.error ? `<div class="fd-error" role="alert">${_esc(st.error)}</div>` : "";
@@ -123,17 +130,16 @@ export function drawerHtml(st) {
   <div class="fd-head"><span class="mono">#${_esc(st.issue)}</span><span>· ${_esc(st.sprint)}</span><span class="fd-failedat">Failed at ${_esc(failedAt)}</span><button type="button" class="btn sm fd-close" aria-label="Close details">✕</button>
     <h2>${_esc(st.title || "")}</h2></div>
   <div class="fd-body">
-    ${stepsHtml}
-    <div><div class="fd-h">WHY IT FAILED</div>${reason}${logLink}${log}</div>
+    ${detailsHtml}
     <fieldset data-ref="history.retry-mode" class="fd-mode"><legend class="fd-h">RETRY AS</legend>
-      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span><b>Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
-      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span><b>Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
+      <label><input type="radio" name="fd-mode" value="tester"${sel === "tester" ? " checked" : ""}${dis}><span class="fd-opt"><b class="fd-label">Tester step only</b><small class="fd-desc">Re-run just the tester on the existing code.</small></span></label>
+      <label><input type="radio" name="fd-mode" value="whole"${sel === "whole" ? " checked" : ""}${dis}><span class="fd-opt"><b class="fd-label">Whole ticket</b><small class="fd-desc">Re-run coder and tester from scratch.</small></span></label>
       <textarea class="fd-note" aria-label="Note for the agent (optional)" placeholder="Optional note for the agent" rows="2"${dis}>${_esc(st.note || "")}</textarea>
     </fieldset>
+    <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
     ${editor}${err}${ok}
   </div>
   <div data-ref="history.retry-actions" class="fd-actions">
-    <button type="button" class="btn pri fd-retry"${dis}>Retry in ${_esc(target ? target.replace(/^sprint-/, "Sprint ") : "next sprint")}</button>
     <div class="fd-row"><button type="button" class="btn fd-edit"${dis}>Edit spec &amp; retry</button><button type="button" class="btn fd-backlog"${dis}>Move to backlog</button></div>
     <div class="fd-helper">${_esc(target ? target.replace(/^sprint-/, "Sprint ") : "The next sprint")} is created for this retry and starts when you dispatch it.</div>
   </div>
@@ -153,6 +159,9 @@ function _root() {
   }
   return el;
 }
+
+// Raw/Feed toggle (activity-feed.js) asks the open drawer to repaint.
+globalThis.__fdRepaint = () => { if (_st.open && _doc) _paint(); };
 
 function _paint() {
   const root = _root();
@@ -309,6 +318,11 @@ async function _saveAndRetry() {
   await submitRetry();
 }
 
+/** Failure drawer opens only for failed tickets; an absent status (history/board rows) is allowed. */
+export function isFailedStatus(status) {
+  return status === undefined || status === null || status === "" || status === "failed";
+}
+
 export function failureDrawerInit(doc = globalThis.document, f = globalThis.fetch) {
   if (!doc || doc.__failureDrawerInit) return;
   doc.__failureDrawerInit = true;
@@ -326,6 +340,7 @@ export function failureDrawerInit(doc = globalThis.document, f = globalThis.fetc
     const lg = t.closest("[data-fd-log]");
     if (lg) {
       if (e.preventDefault) e.preventDefault();
+      if (!isFailedStatus(lg.dataset.fdStatus)) return; // only failed tickets open the drawer
       if (_st.open && String(_st.issue) === String(lg.dataset.fdLog)) {
         return void openFailureDrawer({
           issue: _st.issue, sprint: _st.sprint, project: _st.project,

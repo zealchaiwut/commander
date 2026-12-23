@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import subprocess
+from datetime import datetime, timezone
 import time
 from pathlib import Path
 from typing import Optional
@@ -280,7 +281,33 @@ def _json(*args) -> object:
     return json.loads(r.stdout)
 
 
+_DRY_RUN_VERBS = frozenset({"create", "edit", "comment", "close", "reopen", "delete"})
+
+
+def _dry_run_issue_write(args) -> str | None:
+    """COMMANDER_TICKET_SINK=dry-run: record a mutating `gh issue` call, never run it (#2961)."""
+    import ticket_sink  # noqa: PLC0415
+    if not ticket_sink.is_dry_run():
+        return None
+    if len(args) < 2 or args[0] != "issue" or args[1] not in _DRY_RUN_VERBS:
+        return None
+    a = list(args)
+
+    def _opt(flag):
+        return a[a.index(flag) + 1] if flag in a and a.index(flag) + 1 < len(a) else None
+
+    fields = {"verb": args[1], "repo": _opt("--repo"), "title": _opt("--title")}
+    if args[1] == "create":
+        return ticket_sink.record("create", **fields)["url"]
+    if len(a) > 2 and a[2].isdigit():
+        ticket_sink.record(args[1], number=int(a[2]), **fields)
+    return ""
+
+
 def _run(*args) -> str:
+    _dry = _dry_run_issue_write(args)
+    if _dry is not None:
+        return _dry
     _log_gh_call(args)
     if _api_volume:
         _api_volume.record_gh_subprocess()
@@ -370,8 +397,9 @@ def list_open_issues_with_body(repo_name: str | None = None, limit: int = 200) -
     """List open issues including body field — needed for size estimation."""
     r = _r(repo_name)
     mirror = _mirror_issues(r)
-    if mirror is not None and all("body" in i for i in mirror):
-        return [i for i in mirror if i.get("state") == "open"][:limit]
+    if mirror is not None:
+        issues = [i for i in mirror if i.get("state") == "open"][:limit]
+        return [i if "body" in i else {**i, "body": _fetch_body(i["number"], r)} for i in issues]
     key = f"open_issues_body:{r}"
     def fetch():
         return _json(
@@ -383,10 +411,19 @@ def list_open_issues_with_body(repo_name: str | None = None, limit: int = 200) -
     return _cached(key, fetch)
 
 
+def _fetch_body(number: int, repo: str) -> str:
+    """Body for one mirrored issue that lacks it; "" when GitHub can't answer."""
+    try:
+        return get_issue_live(number, repo_name=repo).get("body") or ""
+    except Exception:
+        return ""
+
+
 def cached_open_issues_with_body(repo_name: str | None = None) -> list[dict] | None:
     """Cache-only read of open issues with body — never triggers a GitHub call.
 
-    Returns the DB mirror (local, no GitHub quota) when present, else the
+    Returns the DB mirror (local, no GitHub quota) whenever it has rows, even if
+    some rows lack a body; else the
     in-memory cache populated by ``list_open_issues_with_body`` (even if past
     its TTL — serving slightly stale data is fine for a read-only preview and
     is preferable to spending a GitHub API call). Returns ``None`` when no
@@ -397,7 +434,7 @@ def cached_open_issues_with_body(repo_name: str | None = None) -> list[dict] | N
     """
     r = _r(repo_name)
     mirror = _mirror_issues(r)
-    if mirror is not None and all("body" in i for i in mirror):
+    if mirror is not None:
         return [i for i in mirror if i.get("state") == "open"]
     entry = _cache.get(f"open_issues_body:{r}")
     if entry is None:
@@ -1260,9 +1297,37 @@ def create_issue(title: str, body: str, labels: list[str],
         args += ["--milestone", milestone]
     url = _run(*args)
     number = int(url.rstrip("/").split("/")[-1])
-    invalidate(f"issues:{r}:")
+    _mirror_created_issue(r, number, title, body, labels, url)
+    invalidate_issue_lists(r)
     invalidate(f"latest_sprint:{r}")
     return number, url
+
+
+def invalidate_issue_lists(repo: str) -> None:
+    """Drop every in-memory issue list for *repo*."""
+    for prefix in ("issues:", "open_issues:", "open_issues_body:", "all_open_issues:"):
+        invalidate(f"{prefix}{repo}")
+
+
+def _mirror_created_issue(repo: str, number: int, title: str, body: str,
+                          labels: list[str], url: str) -> None:
+    """Write a new issue through to the mirror so the board shows it at once.
+
+    Skipped when the mirror has no rows: one row would look like a full mirror.
+    """
+    from ticket_sink import is_dry_run  # noqa: PLC0415
+    if is_dry_run() or _mirror_issues(repo) is None:
+        return
+    try:
+        import db  # noqa: PLC0415
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        db.upsert_issues(repo, [{
+            "number": number, "title": title, "body": body, "url": url,
+            "state": "open", "labels": [{"name": n} for n in labels],
+            "assignees": [], "createdAt": now, "updatedAt": now,
+        }])
+    except Exception:
+        pass  # the next background sync picks it up
 
 
 

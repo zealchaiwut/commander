@@ -63,8 +63,9 @@ def _inject_version_into_html(html: str) -> str:
 _PWA_HEAD = (
     '<link rel="manifest" href="/manifest.webmanifest">'
     '<meta name="theme-color" content="#F4F4F5">'  # M-Now.html > m.header background
-    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">'
+    '<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">'
     '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-title" content="Commander">'
     '<meta name="mobile-web-app-capable" content="yes">'
     '<script src="/static/pwa-register.js" defer></script>'
 )
@@ -73,7 +74,28 @@ _PWA_HEAD = (
 def _inject_pwa_head(html: str) -> str:
     if 'rel="manifest"' in html:
         return html
+    # Standalone safe-area insets need viewport-fit=cover on every page (#2983).
+    html = re.sub(
+        r'(<meta[^>]*name="viewport"[^>]*content="(?![^"]*viewport-fit))([^"]*)"',
+        lambda m: f'{m.group(1)}{m.group(2)}, viewport-fit=cover"', html, count=1, flags=re.I)
     return re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + _PWA_HEAD, html, count=1, flags=re.I)
+
+
+_DRY_RUN_BADGE = (
+    '<div id="dry-run-badge" role="status" style="position:fixed;top:0;right:0;z-index:2147483647;'
+    'background:#b45309;color:#fff;font:700 12px/1 system-ui,sans-serif;letter-spacing:.08em;'
+    'padding:6px 10px;border-bottom-left-radius:6px">DRY-RUN</div>'
+)
+
+
+def _inject_dry_run_badge(html: str) -> str:
+    """Show a visible DRY-RUN badge when COMMANDER_TICKET_SINK=dry-run (#2961)."""
+    import ticket_sink  # noqa: PLC0415
+    if not ticket_sink.is_dry_run() or "dry-run-badge" in html:
+        return html
+    if re.search(r"</body>", html, flags=re.I):
+        return re.sub(r"</body>", lambda m: _DRY_RUN_BADGE + m.group(0), html, count=1, flags=re.I)
+    return html + _DRY_RUN_BADGE
 
 
 def _serve_html(path: Path) -> HTMLResponse:
@@ -86,6 +108,7 @@ def _serve_html(path: Path) -> HTMLResponse:
     content = _inject_pwa_head(content)
     from routers.auth import inject_auth_script  # noqa: PLC0415
     content = inject_auth_script(content)
+    content = _inject_dry_run_badge(content)
     return HTMLResponse(content=content, headers=_HTML_NO_CACHE_HEADERS)
 
 
@@ -127,6 +150,13 @@ async def service_worker():
 async def root(request: Request):
     _slog.event("route.entry", project="dashboard", request_id=request.state.request_id, route="/", method="GET")
     return _serve_html(_STATIC_DIR / "overview.html")
+
+
+@router.get("/autopilot")
+@router.get("/autopilot/{autopilot_id}")
+async def autopilot_night_page(autopilot_id: str | None = None):
+    """Autopilot night page (#3029): active run, else latest; or one run by id."""
+    return _serve_html(_STATIC_DIR / "autopilot.html")
 
 
 @router.get("/brief")
@@ -254,6 +284,12 @@ async def project_slug_status(slug: str):
 async def settings_dev_report_page():
     """Dev Report, now a Global settings sub-section (#2860)."""
     return _serve_html(_STATIC_DIR / "report.html")
+
+
+@router.get("/design")
+async def design_page():
+    """Storybook-style page showing every design-system component (#3002)."""
+    return _serve_html(_STATIC_DIR / "design.html")
 
 
 @router.get("/report")

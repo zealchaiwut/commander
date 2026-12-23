@@ -100,6 +100,7 @@ from startup import (  # noqa: E402
     _check_gh_auth,
     _mark_inflight_jobs_failed,
     _mirror_sync_repos,
+    _lifecycle_sweep_loop,
     _periodic_orphan_sweep_loop,
     _restore_sprint_statuses_on_startup,
     _status_md_sync_loop,
@@ -223,8 +224,19 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("snapshot warm-up failed", exc_info=True)
     task8 = asyncio.create_task(snapshot_cache.run_loop())
+    task9 = asyncio.create_task(_lifecycle_sweep_loop())
+    try:  # resume autopilot runs a restart interrupted (#3012)
+        from routers.autopilot import resume_on_startup as _ap_resume  # noqa: PLC0415
+        await asyncio.to_thread(_ap_resume)
+    except Exception:
+        logger.warning("autopilot resume failed", exc_info=True)
     yield
+    task9.cancel()
     task8.cancel()
+    try:
+        await task9
+    except asyncio.CancelledError:
+        pass
     try:
         await task8
     except asyncio.CancelledError:
@@ -290,6 +302,7 @@ from routers import (  # noqa: E402
     runs_router,
     settings_router,
     settings_sync_router,
+    autopilot_router,
     signoff_router,
     sprint_crud_router,
     sprint_dispatch_router,
@@ -343,6 +356,7 @@ app.include_router(runs_router)
 # sprints router by design); this app-level include was a duplicate — removed.
 app.include_router(settings_router)
 app.include_router(settings_sync_router)
+app.include_router(autopilot_router)
 app.include_router(signoff_router)
 app.include_router(sprint_crud_router)
 app.include_router(sprint_dispatch_router)

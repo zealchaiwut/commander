@@ -75,6 +75,9 @@ import {
   _psCleanupPaneClose,
   _psCleanupPaneConfirm,
 } from "./settings/cleanup.js";
+import { deployChipHtml, deployDate, confirmThen } from "./deploy/deploy-ui.js";
+import { pickRepo, rejectedBlockHtml, draftCheckboxHtml } from "./bulk-create/create-ui.js";
+import { shouldShowSuggestion } from "./settings/estimation.js";
 import "./sprint-board/index.js";
 import { failureDrawerInit } from "./sprint-board/failure-drawer.js";
 failureDrawerInit();
@@ -132,6 +135,13 @@ root.testFilesCleanupConfirm = testFilesCleanupConfirm;
 root.psStaleBranchesScan = psStaleBranchesScan;
 root.psPruneMergedBranches = psPruneMergedBranches;
 root.psCleanupLogClear = psCleanupLogClear;
+root.shouldShowSuggestion = shouldShowSuggestion;
+root.bcPickRepo = pickRepo;
+root.bcRejectedBlockHtml = rejectedBlockHtml;
+root.bcDraftCheckboxHtml = draftCheckboxHtml;
+root.deployChipHtml = deployChipHtml;
+root.deployDate = deployDate;
+root.confirmThen = confirmThen;
 root.psCleanupModalConfirm = psCleanupModalConfirm;
 root._psCleanupModalClose = _psCleanupModalClose;
 root._psCleanupPaneClose = _psCleanupPaneClose;
@@ -204,14 +214,22 @@ globalThis.runHeaderUpdate = runHeaderUpdate;
 globalThis.runHeaderInit = runHeaderInit;
 runHeaderInit();
 import { runTicketsUpdate, runTicketsInit } from "./run/run-tickets.js";
+import { apBannerInit } from "./run/autopilot-banner.js";
+import { mountNight } from "./autopilot/night.js";
+globalThis.apBannerInit = apBannerInit;
 globalThis.runTicketsUpdate = runTicketsUpdate;
 globalThis.runTicketsInit = runTicketsInit;
 runTicketsInit();
+apBannerInit();
 import { runLogEventsUpdate, runLogEventsStop, runIdleUpdate, runLogEventsInit } from "./run/run-log-events.js";
 globalThis.runLogEventsUpdate = runLogEventsUpdate;
 globalThis.runLogEventsStop = runLogEventsStop;
 globalThis.runIdleUpdate = runIdleUpdate;
 runLogEventsInit();
+import { baselineChipHtml } from "./run/run-first-paint.js";
+globalThis.baselineChipHtml = baselineChipHtml;
+import { logViewerInit } from "./run/log-viewer.js";
+logViewerInit();
 
 // Run reasoning panel fetch helper (issue #2022)
 import { fetchRunReasoning } from "./reasoning.js";
@@ -267,7 +285,11 @@ root.connectBulkSse = connectBulkSse;
 
 import * as _overview from "./overview/needs-attention.js";
 globalThis.commanderOverview = _overview;
+import { snapshotProgress as _snapshotProgress } from "./shared/sprint-progress.js";
+if (typeof window !== "undefined") window.snapshotProgress = _snapshotProgress;
 import * as _overviewTable from "./overview/projects-table.js";
 globalThis.commanderOverviewTable = _overviewTable;
 import * as _overviewEnv from "./overview/environments.js";
 globalThis.commanderOverviewEnv = _overviewEnv;
+
+globalThis.commanderAutopilotNight = { mount: (root) => mountNight(root) };

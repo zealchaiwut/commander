@@ -65,9 +65,18 @@ export function ageText(ts, now) {
 }
 
 /** "Commander, Sprint 1031, 12m ago" muted line. */
+/** Not-ready drafts read "draft for 22 days" rather than "22d ago". */
+export function draftText(ts, now) {
+  const t = Date.parse(ts || "");
+  if (isNaN(t)) return "";
+  const d = Math.max(0, Math.floor(((now == null ? Date.now() : now) - t) / 86400000));
+  return d < 1 ? "draft for less than a day" : "draft for " + d + (d === 1 ? " day" : " days");
+}
+
 export function metaText(row, now) {
   const m = /^sprint-(\d+)/.exec(row.sprint || "");
-  return [row.project, m ? "Sprint " + m[1] : row.sprint, ageText(row.created_at, now)]
+  const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+  return [row.project, m ? "Sprint " + m[1] : row.sprint, age]
     .filter(Boolean).join(", ");
 }
 

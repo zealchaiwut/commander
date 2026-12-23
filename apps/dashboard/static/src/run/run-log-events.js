@@ -8,6 +8,7 @@
 
 import { hasStreamJson, feedBodyHtml, feedToggleHtml, isRaw, feedInit } from "./activity-feed.js";
 import { fmtClock, fmtDate } from "./run-dates.js";
+import { runIdleSkeletonHtml } from "./run-first-paint.js";
 
 const _esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
@@ -158,13 +159,14 @@ export function idleHtml(idle, now = Date.now()) {
       `<span style="color:var(--text-sub)">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
       `<a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc(last.sprint_label || "")}">View in History</a></div>`;
   }
-  const nextHtml = next
-    ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc(next.label)}</span> ` +
-      `<span style="color:var(--text-sub)">${_esc(next.ticket_count)} tickets</span> ` +
-      `<button class="btn sm pri run-idle-run" type="button" data-label="${_esc(next.label)}">Run</button></div>`
-    : "";
+  const num = next ? String(next.label || "").match(/(\d+)\s*$/) : null;
+  const runText = next ? `▶ Run Sprint ${num ? num[1] : _esc(next.label)}` : "";
+  const actions = `<div class="run-idle-actions" data-ref="run.idle.actions" style="display:flex;gap:8px;flex-wrap:wrap">` +
+    `<button class="btn sm run-idle-plan" type="button" data-ref="run.idle.plan">Go to Plan</button>` +
+    (next ? `<button class="btn sm pri run-idle-run" type="button" data-ref="run.idle.next" data-label="${_esc(next.label)}">${runText}</button>` : "") +
+    `</div>`;
   return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
-    `<p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
+    `<p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${actions}</section>`;
 }
 
 // ── DOM driver ───────────────────────────────────────────────────────────────
@@ -262,16 +264,14 @@ export async function runIdleUpdate(project, f = globalThis.fetch) {
   runLogEventsStop();
   const m = _el("run-idle-mount");
   if (!m || !project) return;
+  if (!m.firstChild) m.innerHTML = runIdleSkeletonHtml(); // only while the request is in flight
   let idle = null;
   try {
     const r = await f(`/api/run/idle?project=${encodeURIComponent(project)}`);
     if (r.ok) idle = await r.json();
   } catch (_) { /* fall through to empty messages */ }
   const sig = JSON.stringify(idle);
-  if (sig !== _idleSig || !m.firstChild) { _idleSig = sig; m.innerHTML = idleHtml(idle); }
-  // The idle card carries the single empty message; drop the static duplicate.
-  const dup = _el("smgmt-running-empty");
-  if (dup) dup.style.display = "none";
+  if (sig !== _idleSig || !m.firstChild || m.querySelector(".run-skeleton")) { _idleSig = sig; m.innerHTML = idleHtml(idle); }
 }
 
 export function runLogEventsInit(doc = globalThis.document) {
@@ -302,6 +302,10 @@ export function runLogEventsInit(doc = globalThis.document) {
     if (h) {
       e.preventDefault();
       if (typeof globalThis.projNavTop === "function") globalThis.projNavTop("history");
+      return;
+    }
+    if (e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-plan')) {
+      if (typeof globalThis.projNavTop === "function") globalThis.projNavTop("plan");
       return;
     }
     const b = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-run');

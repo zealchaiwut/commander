@@ -6482,7 +6482,7 @@ ${listing}`
   }
   function runTicketsSkeletonHtml(rows = 4) {
     const row = `<div class="row" style="padding:12px 16px;min-height:40px">${BAR("60%", 14)}</div>`;
-    return `<section class="card run-skeleton" data-ref="run.tickets.skeleton" aria-busy="true" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px;min-height:40px">${BAR("80px", 16)}</div>${row.repeat(rows)}</section>`;
+    return `<section class="card run-skeleton" data-ref="run.tickets.skeleton" aria-busy="true" style="background:var(--surface);border:1px solid var(--border);border-radius:10px"><div style="padding:12px 16px;min-height:40px">${BAR("80px", 16)}</div>${row.repeat(rows)}</section>`;
   }
   function runErrorHtml() {
     return `<section class="card run-load-error" data-ref="run.load-error" role="alert" style="padding:16px">Could not load the run. <button class="btn sm run-retry-load" type="button">Retry</button></section>`;
@@ -6499,6 +6499,9 @@ ${listing}`
     if (!status || status.exists !== false)
       return "";
     return `<a class="chip run-baseline-chip" data-ref="running.baseline.chip" href="${BASELINE_RECORD_URL}" target="_blank" rel="noopener" style="background:var(--amber-bg,rgba(245,158,11,.18));color:var(--amber,#d97706);text-decoration:none">No test baseline: record one</a>`;
+  }
+  function runIdleSkeletonHtml() {
+    return `<section class="card run-skeleton" data-ref="run.idle.skeleton" aria-busy="true" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px">${BAR("160px", 16)}${BAR("70%")}${BAR("120px", 28)}</section>`;
   }
 
   // apps/dashboard/static/src/run/activity-feed.js
@@ -11738,8 +11741,10 @@ ${log || ""}`;
       const when = fmtLastRun(last.finished_at, now);
       lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc10(last.status)}">${_esc10(last.status)}</span> <span class="mono">${_esc10(last.sprint_label || "")}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc10(last.reason)}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc10(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc10(last.sprint_label || "")}">View in History</a></div>`;
     }
-    const nextHtml = next ? `<div data-ref="run.idle.next"><b>Next ready sprint</b> <span class="mono">${_esc10(next.label)}</span> <span style="color:var(--text-sub)">${_esc10(next.ticket_count)} tickets</span> <button class="btn sm pri run-idle-run" type="button" data-label="${_esc10(next.label)}">Run</button></div>` : "";
-    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${nextHtml}</section>`;
+    const num2 = next ? String(next.label || "").match(/(\d+)\s*$/) : null;
+    const runText = next ? `\u25B6 Run Sprint ${num2 ? num2[1] : _esc10(next.label)}` : "";
+    const actions = `<div class="run-idle-actions" data-ref="run.idle.actions" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm run-idle-plan" type="button" data-ref="run.idle.plan">Go to Plan</button>` + (next ? `<button class="btn sm pri run-idle-run" type="button" data-ref="run.idle.next" data-label="${_esc10(next.label)}">${runText}</button>` : "") + `</div>`;
+    return `<section class="card" data-ref="run.idle" style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px"><p class="smgmt-running-empty-title" data-ref="run.idle.empty" style="margin:0">No sprint is running</p>${lastHtml}${actions}</section>`;
   }
   var _s4 = { run: null, runId: null, target: null, key: "", timer: null, events: null, evSig: "" };
   var _el = (id) => typeof document !== "undefined" ? document.getElementById(id) : null;
@@ -11864,6 +11869,8 @@ ${log || ""}`;
     const m = _el("run-idle-mount");
     if (!m || !project)
       return;
+    if (!m.firstChild)
+      m.innerHTML = runIdleSkeletonHtml();
     let idle = null;
     try {
       const r = await f(`/api/run/idle?project=${encodeURIComponent(project)}`);
@@ -11872,13 +11879,10 @@ ${log || ""}`;
     } catch (_) {
     }
     const sig = JSON.stringify(idle);
-    if (sig !== _idleSig || !m.firstChild) {
+    if (sig !== _idleSig || !m.firstChild || m.querySelector(".run-skeleton")) {
       _idleSig = sig;
       m.innerHTML = idleHtml(idle);
     }
-    const dup = _el("smgmt-running-empty");
-    if (dup)
-      dup.style.display = "none";
   }
   function runLogEventsInit(doc = globalThis.document) {
     if (!doc || doc.__runLogEventsInit)
@@ -11917,6 +11921,11 @@ ${log || ""}`;
         e.preventDefault();
         if (typeof globalThis.projNavTop === "function")
           globalThis.projNavTop("history");
+        return;
+      }
+      if (e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-plan')) {
+        if (typeof globalThis.projNavTop === "function")
+          globalThis.projNavTop("plan");
         return;
       }
       const b = e.target.closest && e.target.closest('[data-ref="run.idle"] .run-idle-run');

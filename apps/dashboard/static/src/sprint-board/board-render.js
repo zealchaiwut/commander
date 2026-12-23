@@ -148,6 +148,11 @@ export function _smgmtAggToRenderData(agg) {
     }
   }
 
+  // #3056: UAT-waiting sprints are a sign-off item in "What to do", never a draft.
+  const signoffWaiting = (sections.needs_signoff || [])
+    .map((c) => c.label)
+    .filter(Boolean);
+
   // Backlog tickets (no sprint_label)
   for (const t of (sections.backlog || {}).tickets || []) {
     issues.push({ ...t, sprint_label: null });
@@ -189,6 +194,7 @@ export function _smgmtAggToRenderData(agg) {
     sprint_has_run,
     sprint_signoff: {},
     _aggregateBuckets: aggregateBuckets,
+    _signoffWaiting: signoffWaiting,
     _staleNoTicketLabels: staleNoTicketLabels,
   };
 }
@@ -2849,6 +2855,15 @@ export function _smgmtFocusGuideHtml(data, orderedLabels, bySprint) {
         priority: "high",
       });
     }
+  }
+
+  for (const label of data._signoffWaiting || []) {
+    const display = sprintLabelDisplay(label);
+    const href = `?view=history&sprint=${encodeURIComponent(label)}`;
+    steps.push({
+      text: `Sign off ${escHtml(display)} · <a href="${href}">Open UAT</a>`,
+      priority: "high",
+    });
   }
 
   const draftLabel = (orderedLabels || []).find((l) => {

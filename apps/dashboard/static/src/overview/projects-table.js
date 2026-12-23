@@ -94,6 +94,7 @@ export function progressHtml(counts, opts) {
   const o = opts || {};
   const legend = legendText(counts);
   const s = progressSegments(counts);
+  if (!s.total) return '<span data-ref="overview.projects-table.progress-empty">' + EMPTY + "</span>";
   const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w +
     '%;background:' + c + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></div>' : "";
   return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' +
@@ -104,10 +105,10 @@ export function progressHtml(counts, opts) {
     (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc(legend) + "</div>" : "");
 }
 
-/** Idle projects show the last finished sprint's result instead of an empty bar. */
+/** Idle projects have nothing in flight: no bar, just a dash (#3060). */
 function shownCounts(p) {
   const c = p.counts || {};
-  if (p.status === "idle" && !c.total && p.last_sprint && p.last_sprint.counts) return p.last_sprint.counts;
+  if (p.status === "idle") return null;
   if (p.progress && Number.isFinite(p.progress.total)) {
     return Object.assign({}, c, { done: p.progress.done || 0, total: p.progress.total });
   }

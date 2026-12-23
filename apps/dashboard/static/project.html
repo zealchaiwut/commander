@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <!-- impeccable-disable layout-transition, cramped-padding, tiny-text, all-caps-body, single-font, skipped-heading, ai-color-palette, dark-glow, em-dash-overuse -- pre-existing violations, scoped per-file (issue #1205) -->
   <meta charset="UTF-8">
@@ -12,9 +12,7 @@
     var slug = m ? decodeURIComponent(m[1]) : '';
     var k = 'settings:' + slug + ':theme';
     var v = localStorage.getItem(k) || localStorage.getItem('theme') || 'system';
-    var theme = v === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : (v === 'dark' ? 'dark' : 'light');
+    var theme = 'light'; // one light theme everywhere (#3059)
     document.documentElement.setAttribute('data-theme', theme);
   })();
   </script>
@@ -3873,6 +3871,15 @@
       padding: 12px 16px;
       margin-bottom: 16px;
     }
+    .smgmt-focus-guide:empty { display: none; }
+    .plan-draft-head { display: flex; align-items: center; gap: 10px; }
+    .plan-draft-meta { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+    .plan-draft-spacer { flex: 1; }
+    .plan-run-overnight { height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #4F46E5; color: #4F46E5; background: transparent; border-radius: 8px; font: 600 13px Inter, system-ui, sans-serif; letter-spacing: 0; text-transform: none; cursor: pointer; }
+    .plan-run-overnight[disabled] { opacity: .45; cursor: not-allowed; }
+    .plan-empty-draft { text-align: center; }
+    .plan-empty-draft-title { font-weight: 600; }
+    .plan-empty-draft-hint { font-weight: 400; color: #71717A; margin-top: 2px; }
     .smgmt-focus-guide-title {
       font-size: 12px; font-weight: 700; letter-spacing: .08em;
       text-transform: uppercase; color: var(--text-muted);
@@ -3966,8 +3973,7 @@
     .plan-bl-suggest { font-size: 12px; color: #2563EB; }
     .plan-bl-menu { top: 44px; right: 8px; }
     .plan-bl-ms { margin-top: 8px; width: 100%; height: 30px; font: inherit; font-size: 12px; }
-    .plan-bl-chips-row { flex-wrap: wrap; }
-    .plan-bl-foot { padding: 10px 16px; border-top: 1px solid #F4F4F5; font-size: 12px; }
+        .plan-bl-foot { padding: 10px 16px; border-top: 1px solid #F4F4F5; font-size: 12px; }
     .plan-new-sprint { padding: 14px 16px; border: 1px dashed #A1A1AA; border-radius: 8px; color: #52525B; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
     .plan-new-sprint .plan-new-sprint-hint { font-weight: 400; color: #71717A; }
     .plan-bl-drop-hint { padding: 10px 16px; border-top: 1px dashed #E4E4E7; font-size: 12px; color: #71717A; text-align: center; }
@@ -3977,12 +3983,16 @@
     .plan-bl-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
     .plan-bl-controls { padding: 0 16px 10px; }
     .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
-    .plan-bl-chips-row { display: flex; gap: 6px; margin-top: 8px; }
-    .plan-bl-chip { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
+    .plan-bl-chips-row { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 8px; align-items: center; }
+    .plan-bl-size { height: 26px; font: inherit; font-size: 12px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; min-width: 0; }
+    .plan-bl-sub { font-size: 12px; color: #71717A; }
+    .plan-bl-link { color: inherit; text-decoration: none; }
+    .plan-bl-link:hover { text-decoration: underline; }
+    .plan-bl-foot-hint { color: #71717A; margin-top: 2px; }
+    .plan-bl-chip { font: inherit; font-size: 12px; padding: 3px 6px; white-space: nowrap; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; cursor: pointer; }
     .plan-bl-chip.is-active { background: #18181B; color: #fff; border-color: #18181B; }
     .plan-bl-error { margin: 0 16px 8px; padding: 6px 10px; border-radius: 6px; background: #FEE2E2; color: #991B1B; font-size: 12px; }
     .plan-bl-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
-    .plan-bl-handle { color: #A1A1AA; cursor: grab; user-select: none; }
     .plan-bl-main { flex: 1; min-width: 0; }
     .plan-bl-chips { display: flex; gap: 4px; margin-top: 4px; }
     .plan-bl-empty { padding: 16px; text-align: center; color: #71717A; font-size: 12px; }
@@ -7726,7 +7736,12 @@
     .smgmt-running-empty-sub { font-size: 13px; color: var(--text-muted); margin: 0; }
 
     /* Running sub-view shell (mock v5): header + metrics + rail + inspector */
-    .run-shell { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 16px; }
+    .run-shell { display: flex; flex-direction: column; gap: 16px; }
+    .run-shell[hidden] { display: none; }
+    /* Run tab layout (#3058): 20px page padding, 16px between every block */
+    #smgmt-subview-running.show { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+    #smgmt-subview-running > :empty, #smgmt-subview-running > [hidden] { display: none; }
+    #smgmt-subview-running .card { margin: 0 !important; }
     .run-head-card {
       border: 1px solid var(--green); border-radius: 10px; background: var(--surface);
       box-shadow: 0 0 0 3px var(--green-bg), 0 1px 3px rgba(0,0,0,.05); overflow: hidden;
@@ -8560,6 +8575,8 @@
     .shell-resync-btn { font-size: 12px; }
     .shell-resync-btn:disabled { opacity: .6; cursor: progress; }
     .proj-live[hidden], .env-chip[hidden] { display: none; }
+    .subtab-badge:empty { display: none; }
+    .shell-resync-btn-error, #shell-resync-btn.is-error { color: #fca5a5; }
     .proj-skel { display: inline-block; height: 12px; border-radius: 6px; background: var(--surface-2, #e4e4e7); }
     .proj-live-skel { width: 44px; margin-right: 6px; }
     .env-chip { font: 600 12px var(--font-mono, monospace); padding: 2px 8px; border-radius: 9px;
@@ -9444,8 +9461,6 @@
           <div class="proj-header-icon" id="proj-header-icon">
             <i class="ti ti-folder"></i>
           </div>
-          <select id="proj-mobile-switcher" class="proj-mobile-switcher" aria-label="Switch project"
-                  onchange="projMobileSwitch(this.value)"></select>
           <h1 class="proj-header-name" id="proj-header-name" data-ref="project.header.title">Loading…</h1>
           <a class="proj-header-issues-link hidden" id="proj-header-issues-link" data-ref="project.header.issues"
              href="#" target="_blank" rel="noopener noreferrer"
@@ -9459,28 +9474,10 @@
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
-          <button class="btn-primary" id="proj-new-ticket-btn" data-ref="project.header.new-ticket" type="button"
-                  onclick="openNewTicket()" title="Draft one issue with the BA">
-            <i class="ti ti-plus"></i> New ticket
-          </button>
-          <div class="proj-create-wrap" id="proj-create-wrap">
-            <button class="btn-ghost" id="proj-create-btn" data-ref="project.header.menu-trigger" type="button"
-                    onclick="toggleCreateMenu(event)" aria-haspopup="true" aria-expanded="false"
-                    aria-label="More actions" title="More actions">
-              <i class="ti ti-dots"></i>
-            </button>
-            <div class="proj-create-menu hidden" id="proj-create-menu" data-ref="project.header.menu" role="menu">
-              <button class="proj-create-item" id="shell-resync-btn" data-ref="project.header.resync" role="menuitem" type="button"
-                      title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
-              <span class="shell-synced-line" id="shell-synced-line" role="status" hidden></span>
-              <button class="proj-create-item" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" role="menuitem" type="button"
-                      onclick="closeCreateMenu();openBulkCreate()" title="Draft many issues at once">Bulk create</button>
-              <button class="proj-create-item" id="shell-refresh-now-btn" role="menuitem" type="button"
-                      onclick="closeCreateMenu();_smgmtArRefreshNow(event)">Refresh now</button>
-              <div class="smgmt-ar-menu-divider"></div>
-              <div class="proj-ar-current" id="proj-menu-repo" data-ref="project.header.repo" role="presentation"></div>
-            </div>
-          </div>
+          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button"
+                  title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
+          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
+                  onclick="openBulkCreate()" title="Draft many issues at once">Bulk create</button>
         </div>
       </div>
 
@@ -9504,6 +9501,10 @@
             More <span class="stab-caret" aria-hidden="true">▾</span>
           </button>
           <div class="stab-dropdown" role="menu" aria-labelledby="stab-more-trigger" data-ref="project.tab.more.menu">
+            <button class="stab" role="menuitem" id="shell-refresh-now-btn" data-ref="project.tab.more.refresh-now"
+                    onclick="_smgmtArRefreshNow(event)">
+              <i class="ti ti-refresh"></i>Refresh now
+            </button>
             <button class="stab" role="menuitem" id="stab-deploy" data-ref="project.tab.more.deploy"
                     aria-selected="false" onclick="switchTab('deploy')">
               <i class="ti ti-rocket"></i>Deploy
@@ -9515,12 +9516,6 @@
           </div>
         </div>
       </nav>
-      <div class="sub-tabs-actions">
-        <button class="btn-primary" id="smgmt-new-sprint-btn" data-ref="project.header.new-sprint"
-                onclick="smgmtOpenNewSprint()" title="Create a new sprint" aria-label="New sprint">
-          <i class="ti ti-plus"></i> New sprint
-        </button>
-      </div>
       <!-- Sprint status pill (GitHub-backed; works cross-machine while traveling) -->
       <div class="snav-wrap">
         <button class="snav-pill hidden" id="snav-pill" onclick="snavTogglePanel(event)"
@@ -9612,10 +9607,6 @@
           <!-- Focus Guide (issue #1044) — synthesized from board state by _smgmtFocusGuideHtml -->
           <div class="smgmt-focus-guide" id="smgmt-focus-guide" aria-live="polite"></div>
 
-          <div class="plan-overnight-bar" style="display:flex;justify-content:flex-end;padding:0 0 10px">
-            <button type="button" class="plan-row-btn" id="plan-run-overnight" data-ref="ap.run-overnight"
-                    onclick="smgmtOpenRunOvernight()"><i class="ti ti-moon"></i> Run overnight</button>
-          </div>
           <div class="plan-split">
             <div id="smgmt-sprint-list" class="smgmt-sprint-list">
               <div id="smgmt-loading"><div class="skel-block" role="status" aria-busy="true" aria-label="Loading sprints"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div><div class="skel skel-row" style="width:68%"></div><div class="skel skel-row" style="width:56%"></div></div></div>
@@ -9643,7 +9634,7 @@
              separate ticket. Empty-state keeps the tab from rendering blank. -->
         <div class="smgmt-subview" id="smgmt-subview-running" role="tabpanel" aria-labelledby="stab-run">
           <!-- Active test baseline (issue #2952): the file the sprint-PR gate reads -->
-          <div id="baseline-status-line" data-ref="running.baseline" style="padding:4px 20px;font-size:12px;color:var(--text-muted)" hidden></div>
+          <div id="baseline-status-line" data-ref="running.baseline" style="font-size:12px;color:var(--text-muted)" hidden></div>
           <script>
             (function () {
               var tries = 0;
@@ -9666,11 +9657,6 @@
               load();
             })();
           </script>
-          <div class="smgmt-running-empty" id="smgmt-running-empty">
-            <i class="ti ti-player-play"></i>
-            <p class="smgmt-running-empty-title">No sprint is running</p>
-            <p class="smgmt-running-empty-sub">Start a sprint from the Board to watch it live here.</p>
-          </div>
           <div id="run-idle-mount" aria-live="polite"></div>
           <!-- Kickoff stepper removed (issue #2251 — dispatch controls removed) -->
           <div id="ap-banner-mount" aria-live="polite"></div>
@@ -9702,7 +9688,7 @@
             <span id="hist-status-chips" class="hist-status-chips"></span>
             <label class="hist-search-label"><span class="sr-only" style="position:absolute;left:-9999px">Search sprints and tickets</span>
               <input type="search" id="hist-search-input" class="hist-search" data-ref="history.search"
-                     placeholder="Search sprint or #ticket…" oninput="_histSearchChange(this.value)"></label>
+                     placeholder="Search sprints (number or name)…" oninput="_histSearchChange(this.value)"></label>
           </div>
           <input type="file" id="hist-csv-file" accept=".csv,text/csv" hidden onchange="_histCsvImportPicked(event)">
           <!-- Failed-ticket list (issue #2493): the old Failures tab, now a History filter -->
@@ -10684,9 +10670,7 @@ function _settingsKey(name) {
 }
 
 function _applyTheme(value) {
-  let actual = value === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : (value === 'dark' ? 'dark' : 'light');
+  let actual = 'light'; // one light theme everywhere (#3059)
   document.documentElement.setAttribute('data-theme', actual);
   _syncThemeIcon(actual);
 }
@@ -10697,19 +10681,12 @@ function initTheme() {
   const key = _settingsKey('theme');
   const saved = localStorage.getItem(key) || localStorage.getItem('theme') || 'system';
   _applyTheme(saved);
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  if (_themeMediaListener) mq.removeEventListener('change', _themeMediaListener);
-  _themeMediaListener = function() {
-    const cur = localStorage.getItem(_settingsKey('theme'));
-    if (cur === 'system') _applyTheme('system');
-  };
-  mq.addEventListener('change', _themeMediaListener);
 }
 
 function toggleTheme() {
   const key = _settingsKey('theme');
   const actual = document.documentElement.getAttribute('data-theme');
-  const next = actual === 'dark' ? 'light' : 'dark';
+  const next = 'light'; // dark theme removed (#3059)
   localStorage.setItem(key, next);
   _applyTheme(next);
   settingsUpdateThemeBtns(next);
@@ -11615,7 +11592,8 @@ function _initResyncButton() {
   if (_resyncCtl || !rs || !button) return;
   _resyncCtl = rs.initResync({
     button,
-    line: document.getElementById('shell-synced-line'),
+    line: null,
+    inline: true,
     getProject: () => (_projectData && _projectData.repo) || _slug,
     fetchFn: (u, o) => fetch(u, o),
     toast: (m, k) => showToast(m, k),
@@ -20058,6 +20036,35 @@ async function smgmtCommitRename(label, origN, nameEl) {
 function smgmtCancelRename(label, origN, nameEl) {
   if (!nameEl) return;
   nameEl.textContent = sprintLabelDisplay(label);
+}
+
+/** Sprint card menu: remove the sprint label from its open tickets (back to Backlog), after confirm. */
+async function smgmtMoveSprintTicketsToBacklog(label) {
+  const displayName = sprintLabelDisplay(label);
+  const tickets = (_smgmtData?.issues || []).filter(t => t.sprint_label === label);
+  if (!tickets.length) return;
+  const n = tickets.length;
+  if (!confirm(`Move ${n} ticket${n !== 1 ? 's' : ''} from ${displayName} to backlog?\n\nThis removes the ${label} label from ${n === 1 ? 'it' : 'them'}. The sprint itself is kept.`)) return;
+  _smgmtBoardLock(`Moving tickets from ${displayName} to backlog…`);
+  try {
+    for (const t of tickets) {
+      const resp = await fetch('/api/sprint-planning/assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue: t.number, sprint: null }),
+      });
+      if (!resp.ok) {
+        const d = await resp.json().catch(() => ({}));
+        throw new Error(d.detail || `Server error ${resp.status}`);
+      }
+    }
+    _smgmtShowToast(`Moved ${n} ticket${n !== 1 ? 's' : ''} to backlog.`);
+    await loadSprintMgmt();
+  } catch (e) {
+    alert('Failed to move tickets: ' + e.message);
+  } finally {
+    _smgmtBoardUnlock();
+  }
 }
 
 async function smgmtDeleteSprint(label) {

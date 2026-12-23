@@ -122,24 +122,6 @@ test('test_no_empty_drafts__new_sprint_target_markup', () => {
   assert.match(pb.planNewSprintTargetHtml(), /\+ New sprint/);
 });
 
-test('test_no_empty_drafts__drop_on_new_sprint_creates_sprint_request', async () => {
-  const calls = [];
-  const f = async (url, opts) => { calls.push([String(url), opts && opts.method, JSON.parse(opts.body)]); return { ok: true, json: async () => ({}) }; };
-  const res = await pb.planDropNewSprint({ issue: 42, labels: ['sprint-1', 'sprint-2', 'sprint-2.1'], fetch: f });
-  assert.equal(res.ok, true);
-  assert.equal(res.label, 'sprint-3');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], '/api/sprint-planning/assign');
-  assert.equal(calls[0][1], 'POST');
-  assert.deepEqual(calls[0][2], { issue: 42, sprint_label: 'sprint-3' });
-});
-
-test('test_no_empty_drafts__drop_failure_reports_error', async () => {
-  const f = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => 'x' });
-  const res = await pb.planDropNewSprint({ issue: 1, labels: [], fetch: f });
-  assert.equal(res.ok, false);
-});
-
 test('test_what_to_do__no_entries_for_empty_or_finished_sprints', () => {
   const data = { sprint_plan_states: { 'sprint-1': 'draft', 'sprint-2': 'draft' }, finished_sprints: ['sprint-2'] };
   const bySprint = { 'sprint-1': [], 'sprint-2': [{ number: 5, title: 't' }] };

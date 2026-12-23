@@ -31,7 +31,7 @@ export function runHeaderSkeletonHtml() {
 export function runTicketsSkeletonHtml(rows = 4) {
   const row = `<div class="row" style="padding:12px 16px;min-height:40px">${BAR("60%", 14)}</div>`;
   return `<section class="card run-skeleton" data-ref="run.tickets.skeleton" aria-busy="true" ` +
-    `style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
+    `style="background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
     `<div style="padding:12px 16px;min-height:40px">${BAR("80px", 16)}</div>${row.repeat(rows)}</section>`;
 }
 
@@ -59,4 +59,11 @@ export function baselineChipHtml(status) {
   return `<a class="chip run-baseline-chip" data-ref="running.baseline.chip" href="${BASELINE_RECORD_URL}" ` +
     `target="_blank" rel="noopener" style="background:var(--amber-bg,rgba(245,158,11,.18));` +
     `color:var(--amber,#d97706);text-decoration:none">No test baseline: record one</a>`;
+}
+
+/** Idle-card skeleton: shown only while /api/run/idle is in flight (#3058). */
+export function runIdleSkeletonHtml() {
+  return `<section class="card run-skeleton" data-ref="run.idle.skeleton" aria-busy="true" ` +
+    `style="padding:16px;display:grid;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px">` +
+    `${BAR("160px", 16)}${BAR("70%")}${BAR("120px", 28)}</section>`;
 }

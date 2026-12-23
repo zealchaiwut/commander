@@ -6,7 +6,7 @@ AC-1: get_all_projects() has an else branch calling list_open_issues when sprint
 AC-2: No new asyncio.sleep or polling mechanism added for issue fetching (source check).
 AC-3: The if sprint_num: block calling list_issues() is still present (no regression).
 AC-4: The fallback call in get_all_projects() uses the same function as
-      get_project_details(); also verified via HTTP GET /api/projects.
+      get_project_details(); also verified by calling get_all_projects().
 """
 import ast
 import inspect
@@ -15,7 +15,6 @@ import textwrap
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import httpx
 import pytest
 
 # Ensure the dashboard package is importable. The dashboard moved to
@@ -241,37 +240,19 @@ class TestAC4ConsistentFallbackAndHTTP:
         assert "list_open_issues" in gap_src, "get_all_projects missing list_open_issues"
         assert "list_open_issues" in gpd_src, "get_project_details missing list_open_issues"
 
-    def test_http_api_projects_open_count_positive(self):
-        """GET /api/projects must return openCount > 0 for Commander (no sprint, has open issues)."""
-        try:
-            resp = httpx.get("http://localhost:8000/api/projects", timeout=10)
-        except httpx.ConnectError:
-            pytest.skip("Dashboard not running on localhost:8000")
+    def test_open_count_positive_without_a_sprint(self):
+        """A project with no sprint but open issues reports them (in process, no live server)."""
+        project = {"repo": "owner/no-sprint", "name": "No sprint", "icon": "ti-folder",
+                   "color": "green", "active_sprints": {}}
+        issue = {"number": 1, "state": "open", "labels": [], "title": "Open one",
+                 "url": "...", "assignees": [], "createdAt": "2024-01-01",
+                 "updatedAt": "2024-01-02"}
+        with (
+            patch.object(projects_mod, "load_projects", return_value=[project]),
+            patch("github_client.list_open_issues", return_value=[issue]),
+            patch("db.get_tokens_today", return_value={"input_tokens": 0, "output_tokens": 0}),
+        ):
+            result = projects_mod.get_all_projects(agents=[])
 
-        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
-        data = resp.json()
-
-        projects = data.get("projects", [])
-        commander = next(
-            (p for p in projects if "commander" in p.get("repo", "").lower()),
-            None,
-        )
-        assert commander is not None, "Commander project not found in /api/projects response"
-        open_count = commander.get("openCount", 0)
-        assert open_count > 0, (
-            f"Expected openCount > 0 for Commander (no sprint, has open issues), got {open_count}"
-        )
-
-    def test_http_metrics_open_tickets_positive(self):
-        """GET /api/projects metrics.open_tickets must be > 0 (Commander has open issues)."""
-        try:
-            resp = httpx.get("http://localhost:8000/api/projects", timeout=10)
-        except httpx.ConnectError:
-            pytest.skip("Dashboard not running on localhost:8000")
-
-        assert resp.status_code == 200
-        data = resp.json()
-        open_tickets = data.get("metrics", {}).get("open_tickets", 0)
-        assert open_tickets > 0, (
-            f"Expected metrics.open_tickets > 0, got {open_tickets}"
-        )
+        assert result["projects"][0]["openCount"] > 0
+        assert result["metrics"]["open_tickets"] > 0

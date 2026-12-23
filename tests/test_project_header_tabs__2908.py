@@ -47,9 +47,8 @@ def test_ac_tab_row_plan_run_history_with_new_sprint_on_same_row(page):
     nav = ids["stab-plan"]["ancestors"]
     for t in ("stab-run", "stab-history"):
         assert ids[t]["ancestors"] == nav
-    # New sprint button lives in the actions container, a sibling of the tab nav
-    assert "smgmt-new-sprint-btn" in ids
-    assert "stab-plan" not in ids["smgmt-new-sprint-btn"]["ancestors"]
+    # #3053 removed the header New sprint button; new sprints come from the Plan "+ New sprint" target
+    assert "smgmt-new-sprint-btn" not in ids
     # old toolbar row removed
     assert "smgmt-subtab-board" not in ids
 

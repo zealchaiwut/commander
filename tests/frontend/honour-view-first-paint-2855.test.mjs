@@ -26,8 +26,9 @@ function runBootstrap(storage, dark) {
   return attrs;
 }
 
-test('test_honour_view_first_paint__saved_dark_sets_data_theme_dark', () => {
-  assert.equal(runBootstrap({ 'settings:x:theme': 'dark' }, false)['data-theme'], 'dark');
-  assert.equal(runBootstrap({ theme: 'dark' }, false)['data-theme'], 'dark');
-  assert.equal(runBootstrap({}, true)['data-theme'], 'dark', 'prefers-color-scheme fallback');
+test('test_honour_view_first_paint__always_light_even_with_saved_dark', () => {
+  // one light theme everywhere (#3059)
+  assert.equal(runBootstrap({ 'settings:x:theme': 'dark' }, false)['data-theme'], 'light');
+  assert.equal(runBootstrap({ theme: 'dark' }, false)['data-theme'], 'light');
+  assert.equal(runBootstrap({}, true)['data-theme'], 'light');
 });

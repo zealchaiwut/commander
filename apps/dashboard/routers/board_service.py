@@ -768,6 +768,7 @@ def assemble_board(project: str) -> dict[str, Any]:
         "needs_rework": [],
         "ready_to_merge": [],
         "draft": [],
+        "needs_signoff": [],
         "lineage": [],
         "backlog": {"count": len(unassigned_issues), "tickets": unassigned_issues},
     }
@@ -819,6 +820,13 @@ def assemble_board(project: str) -> dict[str, Any]:
             if lc not in ("running", "draft") and not sprint_issues:
                 card["stale_no_tickets"] = True
             bucket = _card_bucket(lc, _has_run(label))
+            # #3056: UAT-waiting sprints are a sign-off item, never a draft — same
+            # predicate Overview's "Sign off" row uses.
+            if bucket == "draft" and lc != "deleted" and _resolver.uat_waiting_count(
+                    label, [i for i in issues_by_sprint.get(label, [])
+                            if str(i.get("state", "open")).lower() == "open"]):
+                bucket = "needs_signoff"
+                card["uat_count"] = _resolver.uat_waiting_count(label, sprint_issues)
             sections[bucket].append(card)
 
     # 12. Capacity and summaries (DB/settings-only — zero gh calls)

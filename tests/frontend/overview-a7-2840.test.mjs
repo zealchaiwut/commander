@@ -9,13 +9,13 @@ const { renderSidebar } = require("../../apps/dashboard/static/shell-sidebar.js"
 
 const base = { repo: "o/a", slug: "a", name: "Alpha", color: "blue" };
 
-test("ac1 idle fixture renders Last sprint done with full green bar", () => {
+test("ac1 idle fixture renders Last sprint done with a dash, no bar (superseded by #3060)", () => {
   const h = rowHtml({ ...base, status: "idle", sprint: null, counts: { total: 0 },
     last_sprint: { label: "sprint-132", status: "done", counts: { total: 5, done: 5, failed: 0, running: 0 } },
     last_run: null, last_run_duration_sec: 4200 });
   assert.match(h, /Last sprint done/);
-  assert.match(h, /seg-done" style="width:100%/);
-  assert.ok(!h.includes("seg-failed"));
+  assert.ok(!h.includes("seg-done") && !h.includes("seg-failed") && !h.includes("ovt-bar"));
+  assert.match(h, /progress-empty">—</);
 });
 
 test("ac2 running fixture segment widths and legend", () => {

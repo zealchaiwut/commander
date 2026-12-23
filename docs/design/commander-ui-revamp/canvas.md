@@ -142,3 +142,35 @@ Sprints 1022/1023 are illustrative. Ticket titles/numbers are real.
 | `ap.m-queue` | Shown only when checked: this project's queue (order, sprint, readiness, estimate), stop time, fixer on/off; confirm becomes **Start autopilot · N sprints** |
 
 Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative, not a requirement.
+
+## UAT fixes 23 Dec
+
+
+| | |
+|---|---|
+| Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc — page "UAT fixes 23 Dec" |
+| Status | approved for ticketing — 2026-12-23 |
+| Files | `UF-*.html/.png` = build from these. `UF-*-changes.html/.png` = same screen with numbered orange boxes marking what changed (for reviewers) |
+
+## Decisions
+- **One light theme everywhere** (desktop and mobile). The OS dark setting must not switch any page to dark. A full dark theme, if ever, comes for all pages at once.
+- **Project header**: folder icon + project name + Issues ↗ + env chip, then Live, then **Resync from GitHub** and **Bulk create** (both primary black, same style as the old "+ New sprint"). Removed: empty dropdown, blank grey pill, + New ticket, ··· menu, + New sprint in the tab row. New sprints are created through Bulk create (target "New sprint").
+- **Tab counts** (e.g. History) show a number or nothing — never an empty pill.
+- **Plan**: "What to do, in order" only when it has items. **Run overnight** (40 px, indigo outline) sits on the Draft header row, right above the draft list. Empty draft list = one dashed line pointing to Bulk create.
+- **Sprint card**: "not estimated" instead of "0h of 3h" when tickets lack estimates; show draft age ("draft for 22 days") after 7 days. ··· menu: Edit sprint · Move ticket(s) to backlog · Delete empty sprint.
+- **One sprint state**: a sprint waiting for UAT sign-off appears in Plan only as a sign-off item, never also as a "Ready" draft with Run.
+- **Backlog panel** is read-only: count, search, one row of filters (All · Ready · No AC · No estimate · Size ▾), list rows with chips. No drag, no checkboxes, no ···.
+- **Run, nothing running**: baseline line + one idle card (last run, Go to Plan, ▶ Run next ready sprint). No skeleton boxes. 16 px between blocks, 20 px page padding.
+- **Overview**: idle progress = "—" only; current-sprint link in normal link style.
+- **Mobile**: project name next to the icon (tap = switch project). No New sprint button. History search filters sprints (number or name); filter chips same height, scroll sideways; every Needs-you card has one full-width 40 px action + 40 px ···.
+
+## Boards
+| File | Screen | Numbered changes in -changes.png |
+|---|---|---|
+| UF-Plan | Viral Radar → Plan | 1 header · 2 Resync/Bulk create · 3 Run overnight · 4 Sprint 29 card · 5 Backlog · 6 History count |
+| UF-PlanIdle | Commander → Plan, nothing drafted | 1 no blank card · 2 empty draft line · 3 header |
+| UF-Run | Run, nothing running | 1 skeletons hidden · 2 spacing · 3 idle actions |
+| UF-Overview | Overview | 1 light theme · 2 idle progress · 3 link style |
+| UF-M-History | Mobile History | 1 project name · 2 no New sprint · 3 sprint search + chips · 4 button sizes |
+
+Placeholder data (sprint numbers, tickets, counts) is illustrative.

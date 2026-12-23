@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>Commander UAT fixes — Run, nothing running</title>
+<!-- Static export of artboard UF-Run.dc.html (Autopilot page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-UF-Run
+     Objects are tagged with data-ref; see canvas-uat-fixes.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:13px}
+a{color:#1D4ED8;text-decoration:none}
+.btn{font:500 13px Inter,sans-serif;height:32px;padding:0 12px;border-radius:6px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.lg{height:40px;padding:0 16px;font-size:14px;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{font:500 11px Inter,sans-serif;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.nav{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:#3F3F46}
+.nav.on{background:#E4E4E7;color:#18181B;font-weight:600}
+.tab{display:inline-flex;align-items:center;gap:6px;padding:10px 2px;color:#52525B;border-bottom:2px solid transparent}
+.tab.on{color:#18181B;font-weight:600;border-bottom-color:#18181B}
+.card{background:#fff;border:1px solid #E4E4E7;border-radius:10px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #F0F0F2}
+.hl{outline:2px dashed #EA580C;outline-offset:3px;border-radius:8px;position:relative}
+.n{position:absolute;top:-11px;left:-11px;width:22px;height:22px;border-radius:50%;background:#EA580C;color:#fff;font:700 12px Inter,sans-serif;display:grid;place-items:center;z-index:5;box-shadow:0 0 0 2px #fff}
+.legend{background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:6px 20px;font-size:12.5px;color:#7C2D12}
+.legend b{color:#C2410C}
+.li{display:flex;gap:8px;align-items:flex-start}
+.li i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:#EA580C;color:#fff;font:700 11px Inter;display:grid;place-items:center;margin-top:1px}
+</style>
+</head>
+<body>
+<div style="display:flex;flex-direction:column;min-height:640px">
+<div style="padding:16px 20px;background:#fff;border-bottom:1px solid #E4E4E7"><div class="legend" data-ref="uf.legend"><div class="li"><i>1</i><span><b>Empty loading boxes hidden</b> when nothing is running (they were skeletons that never fill)</span></div><div class="li"><i>2</i><span><b>Even spacing:</b> 16 px between every block, 20 px page padding; baseline line moved inside the page padding</span></div><div class="li"><i>3</i><span>Idle card gives the next useful action: Plan or last run in History</span></div></div></div>
+<div style="display:flex;flex:1">
+<nav style="flex:0 0 230px;background:#FAFAFA;border-right:1px solid #E4E4E7;padding:16px 12px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box">
+<div style="display:flex;align-items:center;gap:8px;padding:4px 10px 4px"><div style="width:24px;height:24px;border-radius:6px;background:#18181B;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><b style="font-size:14px">Commander</b></div>
+<div style="padding:0 10px 16px"><span class="chip mono" style="background:#FEF3C7;color:#92400E">UAT · :8001 · develop 589edd0f</span></div>
+<a class="nav" href="#">Overview<span class="chip" style="margin-left:auto;background:#FEE2E2;color:#991B1B">2</span></a>
+<div style="font-size:11px;font-weight:600;color:#71717A;padding:18px 10px 6px;letter-spacing:.04em">PROJECTS</div>
+<a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#3B82F6"></span>Commander<span class="chip" style="margin-left:auto;background:#F4F4F5;color:#52525B">idle</span></a><a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#8B5CF6"></span>Perf Coach<span class="chip" style="margin-left:auto;background:#F4F4F5;color:#52525B">idle</span></a><a class="nav on" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#F97316"></span>Viral Radar<span class="chip" style="margin-left:auto;background:#FEF3C7;color:#92400E">UAT pending</span></a>
+</nav>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="background:#fff;border-bottom:1px solid #E4E4E7;padding:14px 28px 0">
+<div style="display:flex;align-items:center;gap:12px">
+<div  style="display:flex;align-items:center;gap:10px;padding:2px 6px 2px 2px"><span style="width:30px;height:30px;border-radius:7px;background:#3B82F6;display:grid;place-items:center;flex:0 0 auto"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><b style="font-size:17px">Viral Radar</b><a href="#">Issues ↗</a><span class="chip mono" style="background:#FEF3C7;color:#92400E">UAT · :8001 · develop 589edd0f</span></div>
+<div style="flex:1"></div>
+<span style="display:flex;align-items:center;gap:6px;color:#15803D;font-size:12px"><span style="width:7px;height:7px;border-radius:50%;background:#16A34A"></span>Live</span>
+<div  style="display:flex;gap:8px;padding:2px"><button class="btn pri" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Resync from GitHub</button><button class="btn pri" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Bulk create</button></div>
+</div>
+<div style="display:flex;gap:28px;margin-top:10px"><a class="tab" href="#">Plan</a><a class="tab on" href="#">Run</a><a class="tab" href="#">History<span class="chip" style="background:#F4F4F5;color:#3F3F46">6</span></a><a class="tab" href="#">More ▾</a></div>
+</div>
+<main class="hl" style="margin:20px 28px;padding:4px 0;display:flex;flex-direction:column;gap:16px"><span class="n" style="left:auto;right:-11px">2</span>
+<div style="font-size:12px;color:#52525B">Test baseline: 2026-12-02 · 82 failed / 1797 passed / 0 errors</div>
+<section class="card hl" style="padding:18px 20px;display:flex;align-items:center;gap:16px"><span class="n">1</span>
+<div style="flex:1"><b style="font-size:15px">No sprint is running</b><div style="color:#52525B;margin-top:4px">Last run <span class="chip" style="background:#F4F4F5;color:#3F3F46">done</span> Sprint 38 · finished 22 Dec 23:41 · <a href="#">View in History</a></div></div>
+<span class="hl" style="display:inline-flex;gap:8px;padding:2px"><span class="n">3</span><button class="btn" type="button">Go to Plan</button><button class="btn pri" type="button">▶ Run Sprint 39</button></span>
+</section>
+</main></div></div></div>
+</body>
+</html>

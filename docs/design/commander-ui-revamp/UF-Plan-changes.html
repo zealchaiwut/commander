@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>Commander UAT fixes — Viral Radar Plan</title>
+<!-- Static export of artboard UF-Plan.dc.html (Autopilot page) from the Claude canvas
+     https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc#artboard-UF-Plan
+     Objects are tagged with data-ref; see canvas-uat-fixes.md. Re-export from the canvas, don't hand-edit. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#18181B;background:#F4F4F5;font-size:13px}
+a{color:#1D4ED8;text-decoration:none}
+.btn{font:500 13px Inter,sans-serif;height:32px;padding:0 12px;border-radius:6px;border:1px solid #D4D4D8;background:#fff;color:#18181B;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn.pri{background:#18181B;border-color:#18181B;color:#fff}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.lg{height:40px;padding:0 16px;font-size:14px;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{font:500 11px Inter,sans-serif;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.nav{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:#3F3F46}
+.nav.on{background:#E4E4E7;color:#18181B;font-weight:600}
+.tab{display:inline-flex;align-items:center;gap:6px;padding:10px 2px;color:#52525B;border-bottom:2px solid transparent}
+.tab.on{color:#18181B;font-weight:600;border-bottom-color:#18181B}
+.card{background:#fff;border:1px solid #E4E4E7;border-radius:10px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #F0F0F2}
+.hl{outline:2px dashed #EA580C;outline-offset:3px;border-radius:8px;position:relative}
+.n{position:absolute;top:-11px;left:-11px;width:22px;height:22px;border-radius:50%;background:#EA580C;color:#fff;font:700 12px Inter,sans-serif;display:grid;place-items:center;z-index:5;box-shadow:0 0 0 2px #fff}
+.legend{background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:6px 20px;font-size:12.5px;color:#7C2D12}
+.legend b{color:#C2410C}
+.li{display:flex;gap:8px;align-items:flex-start}
+.li i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:#EA580C;color:#fff;font:700 11px Inter;display:grid;place-items:center;margin-top:1px}
+</style>
+</head>
+<body>
+<div style="display:flex;flex-direction:column;min-height:1100px">
+<div style="padding:16px 20px;background:#fff;border-bottom:1px solid #E4E4E7"><div class="legend" data-ref="uf.legend"><div class="li"><i>1</i><span><b>Header:</b> empty dropdown and blank grey pill removed. The project name sits next to the icon instead</span></div><div class="li"><i>2</i><span><b>New ticket, New sprint and ··· removed.</b> Replaced by <b>Resync from GitHub</b> and <b>Bulk create</b>, same black style as the old New sprint</span></div><div class="li"><i>3</i><span><b>Run overnight</b> moved right above the Draft list, larger (40 px)</span></div><div class="li"><i>4</i><span><b>Sprint 29:</b> "not estimated" instead of "0h of 3h", draft age shown, ··· offers "Move ticket to backlog" to clear an old draft</span></div><div class="li"><i>5</i><span><b>Backlog:</b> read-only list with search + filters. No drag handles, no ···, sizes folded into one Size filter</span></div><div class="li"><i>6</i><span><b>History count:</b> shows the number, or nothing (was a blank pill)</span></div></div></div>
+<div style="display:flex;flex:1">
+<nav style="flex:0 0 230px;background:#FAFAFA;border-right:1px solid #E4E4E7;padding:16px 12px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box">
+<div style="display:flex;align-items:center;gap:8px;padding:4px 10px 4px"><div style="width:24px;height:24px;border-radius:6px;background:#18181B;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><b style="font-size:14px">Commander</b></div>
+<div style="padding:0 10px 16px"><span class="chip mono" style="background:#FEF3C7;color:#92400E">UAT · :8001 · develop 589edd0f</span></div>
+<a class="nav" href="#">Overview<span class="chip" style="margin-left:auto;background:#FEE2E2;color:#991B1B">2</span></a>
+<div style="font-size:11px;font-weight:600;color:#71717A;padding:18px 10px 6px;letter-spacing:.04em">PROJECTS</div>
+<a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#3B82F6"></span>Commander<span class="chip" style="margin-left:auto;background:#F4F4F5;color:#52525B">idle</span></a><a class="nav" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#8B5CF6"></span>Perf Coach<span class="chip" style="margin-left:auto;background:#F4F4F5;color:#52525B">idle</span></a><a class="nav on" href="#"><span style="width:10px;height:10px;border-radius:3px;background:#F97316"></span>Viral Radar<span class="chip" style="margin-left:auto;background:#FEF3C7;color:#92400E">UAT pending</span></a>
+</nav>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="background:#fff;border-bottom:1px solid #E4E4E7;padding:14px 28px 0">
+<div style="display:flex;align-items:center;gap:12px">
+<div class="hl" style="display:flex;align-items:center;gap:10px;padding:2px 6px 2px 2px"><span class="n">1</span><span style="width:30px;height:30px;border-radius:7px;background:#3B82F6;display:grid;place-items:center;flex:0 0 auto"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><b style="font-size:17px">Viral Radar</b><a href="#">Issues ↗</a><span class="chip mono" style="background:#FEF3C7;color:#92400E">UAT · :8001 · develop 589edd0f</span></div>
+<div style="flex:1"></div>
+<span style="display:flex;align-items:center;gap:6px;color:#15803D;font-size:12px"><span style="width:7px;height:7px;border-radius:50%;background:#16A34A"></span>Live</span>
+<div class="hl" style="display:flex;gap:8px;padding:2px"><span class="n">2</span><button class="btn pri" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Resync from GitHub</button><button class="btn pri" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Bulk create</button></div>
+</div>
+<div style="display:flex;gap:28px;margin-top:10px"><a class="tab on" href="#">Plan</a><a class="tab" href="#">Run</a><span class="hl" style="display:inline-flex;padding:0 4px"><span class="n">6</span><a class="tab" href="#">History<span class="chip" style="background:#F4F4F5;color:#3F3F46">6</span></a></span><a class="tab" href="#">More ▾</a></div>
+</div>
+<main style="padding:20px 28px;display:flex;flex-direction:column;gap:16px">
+<section class="card" style="padding:14px 18px">
+<div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#52525B;margin-bottom:8px">WHAT TO DO, IN ORDER</div>
+<div style="display:flex;align-items:center;gap:10px;padding:4px 0"><span style="width:20px;height:20px;border-radius:50%;background:#C2410C;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center">1</span>Sign off Sprint 38 on UAT (2 tickets)<button class="btn sm" type="button" style="margin-left:auto">Open UAT</button></div>
+<div style="display:flex;align-items:center;gap:10px;padding:4px 0"><span style="width:20px;height:20px;border-radius:50%;background:#E4E4E7;color:#3F3F46;font-size:11px;font-weight:700;display:grid;place-items:center">2</span>Sprint 29 not ready: add AC to 1 ticket, estimate 1 ticket</div>
+</section>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start">
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:12px"><b style="font-size:12px;letter-spacing:.06em;color:#1D4ED8">DRAFT · 4</b><span style="color:#71717A;font-size:12px">13 tickets · ~4.2h</span><div style="flex:1"></div>
+<span class="hl" style="display:inline-flex;padding:2px"><span class="n">3</span><button class="btn lg" type="button" style="border-color:#4338CA;color:#3730A3;background:#EEF2FF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Run overnight</button></span></div>
+<div class="card hl" style="border-color:#FCD34D"><span class="n">4</span>
+<div style="display:flex;align-items:center;gap:12px;padding:12px 16px"><span class="chip" style="background:#FEF3C7;color:#92400E">Not ready</span><b style="font-size:15px">Sprint 29</b><span style="color:#52525B">1 ticket · not estimated · draft for 22 days</span><div style="flex:1"></div><button class="btn pri sm" type="button">Fix readiness</button><button class="btn sm" type="button" disabled>▶ Run</button>
+<div style="position:relative"><button class="btn sm" type="button" aria-label="More">···</button>
+<div style="position:absolute;right:0;top:32px;width:220px;background:#fff;border:1px solid #E4E4E7;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.1);padding:4px;z-index:4;font-size:13px"><div style="padding:8px 10px">Edit sprint</div><div style="padding:8px 10px">Move ticket to backlog</div><div style="padding:8px 10px;color:#B91C1C">Delete empty sprint</div></div></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 16px 12px">
+<div style="display:flex;align-items:center;gap:8px;background:#FEF2F2;border-radius:8px;padding:8px 10px"><span style="color:#DC2626">✕</span>1 ticket missing AC<button class="btn sm" type="button" style="margin-left:auto">Draft AC with BA</button></div>
+<div style="display:flex;align-items:center;gap:8px;background:#FEF2F2;border-radius:8px;padding:8px 10px"><span style="color:#DC2626">✕</span>1 ticket not estimated<button class="btn sm" type="button" style="margin-left:auto">Estimate</button></div>
+<div style="display:flex;align-items:center;gap:8px;background:#F0FDF4;border-radius:8px;padding:8px 10px;color:#166534">✓ No branch collisions</div>
+<div style="display:flex;align-items:center;gap:8px;background:#F0FDF4;border-radius:8px;padding:8px 10px;color:#166534">✓ Fits budget (3h)</div></div>
+<div class="row"><span class="mono" style="color:#71717A">#300</span><span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[VR Revamp P12-CP] Final checkpoint: every screen matches the canvas</span><span class="chip" style="background:#FEF3C7;color:#92400E">no AC</span><span class="chip" style="background:#F4F4F5;color:#52525B">not estimated</span></div>
+</div>
+<div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 16px"><span class="chip" style="background:#DCFCE7;color:#166534">Ready</span><b style="font-size:15px">Sprint 39</b><span style="color:#52525B">3 tickets · ~1.2h of 3h</span><div style="flex:1"></div><button class="btn pri sm" type="button">▶ Run</button><button class="btn sm" type="button">···</button></div>
+<div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 16px"><span class="chip" style="background:#DCFCE7;color:#166534">Ready</span><b style="font-size:15px">Sprint 40</b><span style="color:#52525B">6 tickets · ~1.8h of 3h</span><div style="flex:1"></div><button class="btn pri sm" type="button">▶ Run</button><button class="btn sm" type="button">···</button></div>
+<div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 16px"><span class="chip" style="background:#DCFCE7;color:#166534">Ready</span><b style="font-size:15px">Sprint 41</b><span style="color:#52525B">3 tickets · ~1.0h of 3h</span><div style="flex:1"></div><button class="btn pri sm" type="button">▶ Run</button><button class="btn sm" type="button">···</button></div>
+</div>
+<aside class="card hl"><span class="n">5</span>
+<div style="display:flex;align-items:center;gap:8px;padding:14px 16px 10px"><b style="font-size:15px">Backlog</b><span class="chip" style="background:#F4F4F5;color:#3F3F46">27</span><span style="margin-left:auto;font-size:12px;color:#71717A">tickets not in a sprint</span></div>
+<div style="padding:0 16px 10px;display:flex;flex-direction:column;gap:8px">
+<input type="search" placeholder="Search backlog…" style="height:34px;border:1px solid #D4D4D8;border-radius:6px;padding:0 10px;font:13px Inter">
+<div style="display:flex;gap:4px;align-items:center;flex-wrap:nowrap;white-space:nowrap"><span class="chip" style="background:#18181B;color:#fff;padding:4px 9px">All 27</span><span class="chip" style="background:#fff;border:1px solid #D4D4D8;padding:4px 9px">Ready 9</span><span class="chip" style="background:#fff;border:1px solid #D4D4D8;padding:4px 9px">No AC 14</span><span class="chip" style="background:#fff;border:1px solid #D4D4D8;padding:4px 9px">No estimate 18</span><select aria-label="Size" style="margin-left:auto;height:24px;border:1px solid #D4D4D8;border-radius:999px;font:500 11px Inter;padding:0 4px;background:#fff"><option>Size</option><option>S</option><option>M</option><option>L</option><option>XL</option></select></div></div>
+<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><div><span class="mono" style="color:#71717A">#375</span> Capture kind detection: 'min'/'pace'/'km' substring misclassifies notes</div><div style="display:flex;gap:6px"><span class="chip" style="background:#FEF3C7;color:#92400E">no AC</span><span class="chip" style="background:#F4F4F5;color:#52525B">not estimated</span></div></div>
+<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><div><span class="mono" style="color:#71717A">#373</span> [follow-up] Review "Next: collect" shows 0 Inbox items</div><div style="display:flex;gap:6px"><span class="chip" style="background:#FEF3C7;color:#92400E">no AC</span><span class="chip" style="background:#F4F4F5;color:#52525B">not estimated</span></div></div>
+<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><div><span class="mono" style="color:#71717A">#370</span> Sprint-34 review: non-blocking follow-ups</div><div style="display:flex;gap:6px"><span class="chip" style="background:#DCFCE7;color:#166534">Ready</span><span class="chip" style="background:#F4F4F5;color:#52525B">S</span></div></div>
+<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><div><span class="mono" style="color:#71717A">#366</span> [VR v2 S8-CP] Checkpoint: useful signals</div><div style="display:flex;gap:6px"><span class="chip" style="background:#DCFCE7;color:#166534">Ready</span><span class="chip" style="background:#F4F4F5;color:#52525B">M</span></div></div>
+<div style="padding:10px 16px;font-size:12px;color:#71717A;border-top:1px solid #F0F0F2">Showing 4 of 27 · Open a ticket on GitHub to change it. To put tickets in a sprint, use Bulk create.</div>
+</aside>
+</div>
+</main></div></div></div>
+</body>
+</html>

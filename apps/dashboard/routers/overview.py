@@ -475,6 +475,8 @@ def _table_row(srv, proj: dict, running: list[dict]) -> dict:
             view_running = bool(live)
     return {
         "sprint_running": view_running,
+        # Only a run in flight has a provider; idle and legacy runs show none (#3107).
+        "provider": (run or {}).get("provider") if active else None,
         "repo": repo, "slug": repo.split("/")[-1], "name": home.get("name"),
         "color": home.get("color"), "status": home.get("status"),
         "uat_sprint": uat_sprint, "last_sprint": last_done,

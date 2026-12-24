@@ -65,6 +65,7 @@ Constraints for this run:
    To exercise ticket-create or estimator flows by hand, start a scratch server
    with `scripts/serve_scratch.sh <port>` (sets COMMANDER_TICKET_SINK=dry-run);
    never point such checks at PRD :8000 or UAT :8001.
+5. Never stop processes by name (no pkill, killall, or kill on a pid found by name): other sprints share this machine. Stop only a process you started, by its pid or background task id.
 """.strip()
 
 
@@ -1169,6 +1170,22 @@ def _record_step_telemetry(run: "DispatchRun", step: str, issue: int,
         pass
 
 
+STOPPED_FROM_OUTSIDE = "stopped from outside"
+
+
+def _external_signal(returncode: int) -> int:
+    """Signal number behind an exit code, or 0 for an ordinary exit (#3079).
+
+    Commander's own stop, timeout and stall kills return before the exit code
+    is judged, so any signal seen here came from someone else.
+    """
+    if returncode < 0:
+        return -returncode
+    if 129 <= returncode <= 159:
+        return returncode - 128
+    return 0
+
+
 def judge_agent_result(returncode: int, stdout: str, stderr: str) -> tuple[bool, str]:
     """Decide whether an agent run actually succeeded.
 
@@ -1186,6 +1203,9 @@ def judge_agent_result(returncode: int, stdout: str, stderr: str) -> tuple[bool,
     tail = combined[-2000:]
 
     if returncode != 0:
+        sig = _external_signal(returncode)
+        if sig:
+            return False, f"{STOPPED_FROM_OUTSIDE} (signal {sig}): {tail}"
         return False, f"agent exited {returncode}: {tail}"
 
     if not combined:
@@ -1254,7 +1274,13 @@ def default_spawn(
         on_wait=lambda: _set_status(llm_slots.WAIT_STATUS),
         on_acquired=lambda: _set_status(None),
     ):
-        return _spawn_agent(step, issue, repo, **kwargs)
+        ok, detail = _spawn_agent(step, issue, repo, **kwargs)
+        if not ok and str(detail).startswith(STOPPED_FROM_OUTSIDE):
+            # Not sent by Commander: retry the step once (#3079).
+            logging.getLogger(__name__).warning(
+                "#%s %s %s; retrying once", issue, step, str(detail)[:60])
+            ok, detail = _spawn_agent(step, issue, repo, **kwargs)
+        return ok, detail
 
 
 def _hb_id(run_id: str, step: str) -> str:
@@ -1306,6 +1332,17 @@ def _watch_agent(proc, *, timeout: int, run_id: Optional[str],
     return verdict, stdout or "", stderr or ""
 
 
+def _feed_stdin(proc, text: str) -> None:
+    """Write *text* to the child's stdin and close it, without blocking."""
+    def _w():
+        try:
+            proc.stdin.write(text)
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+    threading.Thread(target=_w, daemon=True).start()
+
+
 def _spawn_agent(
     step: str,
     issue: int,
@@ -1331,7 +1368,7 @@ def _spawn_agent(
             "guess. Check the project's .commander/sprint.yaml."
         )
 
-    from services.sprint_manager.agent_cli import agent_model, claude_bin
+    from services.sprint_manager.agent_cli import agent_model, claude_bin, kill_guard_args
 
     model = agent_model(model or DEFAULT_MODEL)
     prompt = prompt.rstrip() + "\n\n" + AGENT_PREAMBLE.format(baseline_note=baseline_note)
@@ -1367,16 +1404,21 @@ def _spawn_agent(
         # Own session/process group so Stop can signal the whole agent tree.
         proc = subprocess.Popen(
             [
-                claude_bin(), "-p", prompt,
+                claude_bin(), "-p",
                 "--dangerously-skip-permissions",
                 "--model", model,
                 "--output-format", "stream-json", "--verbose",
+                *kill_guard_args(),
             ],
             cwd=str(cwd), env=env,
+            # The prompt goes on stdin, not argv, so it is not in the process
+            # command line where a `pkill -f` pattern could match it (#3079).
+            stdin=subprocess.PIPE,
             stdout=log_file if log_file is not None else subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True, start_new_session=True,
         )
+        _feed_stdin(proc, prompt)
     except FileNotFoundError:
         if log_file is not None:
             log_file.close()

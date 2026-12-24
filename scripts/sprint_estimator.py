@@ -321,10 +321,10 @@ def _spawn_estimator_agent(
     )
 
     try:
-        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin, kill_guard_args
     except ImportError:  # standalone invocation without repo root on sys.path
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin, kill_guard_args
     env = agent_env()
     model = agent_model(model)
 
@@ -336,8 +336,9 @@ def _spawn_estimator_agent(
                     claude_bin(),
                     "--model", model,
                     "--dangerously-skip-permissions",
-                    "-p", prompt,
+                    "-p", *kill_guard_args(),
                 ],
+                input=prompt,
                 capture_output=True,
                 text=True,
                 timeout=ESTIMATOR_TIMEOUT_SEC,

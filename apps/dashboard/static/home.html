@@ -893,11 +893,13 @@
       // ── project badge ──────────────────────────────────────────────────────────
       function _projectBadgeHtml(slug) {
         const proj = _projBySlug[slug] || {};
+        const hex = /^#[0-9a-fA-F]{6}$/.test(proj.color || "") ? proj.color : "";
         const raw = (proj.color || proj.icon_color || "gray")
           .toLowerCase()
           .replace(/[^a-z]/g, "");
         const color = PBIC_PALETTE.has(raw) ? raw : "gray";
         const icon = proj.icon || "ti-folder";
+        if (hex) return `<span class="pbic" style="background:${esc(hex)};color:#fff" aria-hidden="true"><i class="ti ${esc(icon)}"></i></span>`;
         return `<span class="pbic pbic--${esc(color)}" aria-hidden="true"><i class="ti ${esc(icon)}"></i></span>`;
       }
 

@@ -11,7 +11,7 @@
 (function () {
   "use strict";
 
-  var COLORS = ["#3B82F6", "#8B5CF6", "#F59E0B", "#10B981", "#EC4899", "#14B8A6"];
+  var FALLBACK_COLOR = "#6B7280"; /* the server sends each project's one colour (#3108) */
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -21,11 +21,6 @@
   function slugOf(repo) { return String(repo || "").split("/").pop(); }
   function nameOf(repo) {
     return slugOf(repo).split(/[-_]/).filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
-  }
-  function colorOf(repo) {
-    var h = 0, s = String(repo || "");
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return COLORS[h % COLORS.length];
   }
   function sprintTitle(label) { var m = /(\d+(?:\.\d+)?)$/.exec(label || ""); return "Sprint " + (m ? m[1] : label || ""); }
   function labelNames(t) {
@@ -57,7 +52,7 @@
   /* Project chips from the poller's project list; the active slug first-class. */
   function projectChips(status, activeSlug) {
     return ((status && status.projects) || []).filter(function (p) { return p && p.project; })
-      .map(function (p) { return { repo: p.project, slug: slugOf(p.project), name: nameOf(p.project), on: slugOf(p.project) === activeSlug }; });
+      .map(function (p) { return { repo: p.project, slug: slugOf(p.project), name: nameOf(p.project), color: p.color, on: slugOf(p.project) === activeSlug }; });
   }
 
   /* The running row for the active project, from the poller. */
@@ -71,7 +66,7 @@
   function switcherHtml(chips) {
     return '<div data-ref="m.project-switcher" class="mp-switch">' + chips.map(function (c) {
       return '<button type="button" class="mp-proj' + (c.on ? " on" : "") + '" data-slug="' + esc(c.slug) + '"' + (c.on ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' +
-        '<span class="mp-sq" style="background:' + colorOf(c.repo) + '"></span>' + esc(c.name) + "</button>";
+        '<span class="mp-sq" style="background:' + esc(c.color || FALLBACK_COLOR) + '"></span>' + esc(c.name) + "</button>";
     }).join("") + "</div>";
   }
 

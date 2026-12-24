@@ -92,8 +92,13 @@ def get_deploy_overview():
         pass
 
     registered: list[str] = []
+    colors: dict[str, str] = {}
     try:
-        registered = [p["repo"].split("/")[-1] for p in projects_module.load_projects()]
+        from home_service import _project_identity  # noqa: PLC0415
+        for p in projects_module.load_projects():
+            s = p["repo"].split("/")[-1]
+            registered.append(s)
+            colors[s] = _project_identity(p["repo"], p, s)["color"]  # one shared source (#3108)
     except Exception:
         pass
 
@@ -111,6 +116,7 @@ def get_deploy_overview():
         for card in srv._deploy_overview_entries_for(slug, merged):
             cfg = merged.get(card["env"], {})
             card["repo"] = repo
+            card["color"] = colors.get(slug)
             # Hide unconfigured environments (e.g. a prd with no folder/service).
             if card["host"] == "local" and not (cfg.get("working_dir") or card.get("working_dir")):
                 continue

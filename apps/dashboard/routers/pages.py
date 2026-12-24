@@ -204,9 +204,11 @@ async def project_slug_failures(slug: str):
 # ── Slug-based project routes (/project/<slug>/...) ──────────────────────────
 
 @router.get("/project/{slug}")
-async def project_slug_no_tab(slug: str):
-    """Redirect bare /project/<slug> to /project/<slug>/sprint-mgmt."""
-    return RedirectResponse(url=f"/project/{slug}/sprint-mgmt", status_code=302)
+async def project_slug_no_tab(slug: str, request: Request):
+    """Redirect bare /project/<slug> to /project/<slug>/sprint-mgmt, keeping the query (#3084)."""
+    qs = request.url.query
+    url = f"/project/{slug}/sprint-mgmt" + (f"?{qs}" if qs else "")
+    return RedirectResponse(url=url, status_code=302)
 
 
 @router.get("/project/{slug}/analytics")

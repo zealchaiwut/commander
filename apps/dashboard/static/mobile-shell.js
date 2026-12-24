@@ -74,13 +74,14 @@
     var view = (new URLSearchParams(search || "").get("view") || "").toLowerCase();
     if (/^\/project\/[^/]+\/bulk-create\/?$/.test(pathname || "")) return "create";
     if (view === "plan" || view === "board") return "plan";
+    if (!view && /^\/project\/[^/]+\/sprint-mgmt\/?$/.test(pathname || "")) return "plan";
     return "now";
   }
 
   function tabHref(tab, slug) {
     if (tab === "now" || !slug) return tab === "now" ? "/" : null;
     var base = "/project/" + encodeURIComponent(slug);
-    return tab === "plan" ? base + "?view=plan" : base + "/bulk-create";
+    return tab === "plan" ? base + "/sprint-mgmt?view=plan" : base + "/bulk-create";
   }
 
   function usageText(st) {

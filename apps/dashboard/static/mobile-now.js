@@ -88,7 +88,7 @@
     var line = r.current_issue != null
       ? '<span class="mn-mono">#' + esc(r.current_issue) + "</span> " + esc(r.current_step || "") + (r.step_elapsed ? " · " + esc(r.step_elapsed) : "")
       : esc(r.status || "");
-    return '<a class="mn-card mn-run" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '?view=run" data-repo="' + esc(it.repo) + '">' +
+    return '<a class="mn-card mn-run" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '/sprint-mgmt?view=run" data-repo="' + esc(it.repo) + '">' +
       '<div class="mn-row"><span class="mn-dot" style="background:' + colorOf(it.repo) + '"></span><b>' + esc(nameOf(it.repo)) + "</b>" +
       '<span class="mn-sub">Sprint ' + esc(sprintNum(r.label)) + "</span></div>" +
       '<div class="mn-row" style="margin-top:10px"><div class="mn-bar"><i style="width:' + pct(r.done) + '%;background:#16A34A"></i><i style="width:' + pct(r.failed) +
@@ -109,7 +109,7 @@
 
   function idleHtml(it) {
     return '<div class="mn-card mn-idle"><span class="mn-dot" style="background:' + colorOf(it.repo) + '"></span><b class="mn-grow">' + esc(nameOf(it.repo)) +
-      '</b><a class="mn-btn" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '?view=plan">Plan</a></div>';
+      '</b><a class="mn-btn" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '/sprint-mgmt?view=plan">Plan</a></div>';
   }
 
   function setHtml(el, html) { if (el.innerHTML !== html) el.innerHTML = html; } // no-op when unchanged: no flash on refresh

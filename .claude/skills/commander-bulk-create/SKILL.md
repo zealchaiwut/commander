@@ -180,3 +180,7 @@ Created 7 tickets: #2490 #2491 #2492 #2493 #2494 #2495 #2496 (backlog)
 Rejected 2 (need a human): see table above
 Failed drafts 0 (includes drafts whose body failed lint_ticket_spec.py)
 ```
+
+## Follow-up tickets
+
+A follow-up ticket gets the `follow-up` and `backlog` labels, never a `sprint-N` label, and uses the ticket template (`.github/ISSUE_TEMPLATE/feature.md`) with acceptance criteria. Sign-off moves leftover sprint-labelled tickets to the backlog (#3070).

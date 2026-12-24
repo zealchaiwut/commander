@@ -75,3 +75,7 @@ Exit 6 means the server lacks the `status` capability. Only then, GET
 `/api/sprints/pending-signoff`) and render the Output format above by hand.
 Any other exit code (2–5) is reported in the one failure line, not worked
 around.
+
+## Follow-up tickets
+
+A follow-up ticket gets the `follow-up` and `backlog` labels, never a `sprint-N` label, and uses the ticket template (`.github/ISSUE_TEMPLATE/feature.md`) with acceptance criteria. Sign-off moves leftover sprint-labelled tickets to the backlog (#3070).

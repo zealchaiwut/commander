@@ -20126,13 +20126,17 @@ async function smgmtUatSignoffSprint(label) {
     alert('Failed to load sign-off preview: ' + e.message);
     return;
   }
-  if (preview.count === 0) {
+  const moves = preview.move_to_backlog || [];
+  if (preview.count === 0 && moves.length === 0) {
     alert(`No open UAT tickets found for ${displayName}.`);
     return;
   }
   const issueList = preview.issues.map(i => `  #${i.number}: ${i.title}`).join('\n');
+  const moveList = moves.map(i => `  #${i.number}: ${i.title}${i.needs_rework ? ' (needs-rework)' : ''}`).join('\n');
   const childNote = preview.child_labels_included ? '\n(Child labels like sprint-N.1, .2, .3 are included.)' : '';
-  if (!confirm(`Sign off ${displayName}?\n\nThis will close ${preview.count} UAT ticket${preview.count !== 1 ? 's' : ''}:\n${issueList}${childNote}`)) return;
+  const closeLine = `Close ${preview.count} ticket${preview.count !== 1 ? 's' : ''}:\n${issueList}`;
+  const moveLine = moves.length ? `\n\nMove ${moves.length} to backlog:\n${moveList}` : '';
+  if (!confirm(`Sign off ${displayName}?\n\n${closeLine}${moveLine}${childNote}`)) return;
   _smgmtBoardLock(`Signing off ${displayName}…`);
   try {
     const res = await fetch(`/api/sprints/${encodeURIComponent(label)}/uat-signoff`, {
@@ -20142,7 +20146,7 @@ async function smgmtUatSignoffSprint(label) {
     });
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
-    _smgmtShowToast(`${displayName} signed off: ${data.count} ticket${data.count !== 1 ? 's' : ''} closed.`);
+    _smgmtShowToast(`${displayName} signed off: ${data.message || ('Close ' + data.count + ' tickets')}.`);
     await loadSprintMgmt();
   } catch (e) {
     alert('Sign-off failed: ' + e.message);

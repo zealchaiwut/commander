@@ -11630,7 +11630,15 @@ ${log || ""}`;
         if (act === "signoff") {
           const confirmFn = deps.confirm || globalThis.confirm;
           const sprint = row.getAttribute("data-sprint"), project = row.getAttribute("data-project");
-          if (confirmFn && !confirmFn(`Sign off ${sprint}? This closes its UAT tickets.`))
+          let _pv = null;
+          try {
+            _pv = await (await f(`/api/sprints/${encodeURIComponent(sprint)}/uat-preview?project=${encodeURIComponent(project)}`)).json();
+          } catch (_) {
+            _pv = null;
+          }
+          const _close = _pv && typeof _pv.count === "number" ? `Close ${_pv.count} ticket${_pv.count !== 1 ? "s" : ""}` : "Close its UAT tickets";
+          const _move = _pv && _pv.move_count ? `, Move ${_pv.move_count} to backlog` : "";
+          if (confirmFn && !confirmFn(`Sign off ${sprint}? ${_close}${_move}.`))
             return;
           await _post3(f, `/api/sprints/${encodeURIComponent(sprint)}/uat-signoff`, { project });
           for (const q of st.run.queues)

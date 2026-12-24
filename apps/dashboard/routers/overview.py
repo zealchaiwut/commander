@@ -320,6 +320,12 @@ def _last_run_stats(repo: str) -> dict:
 
 @router.get("/api/overview/attention")
 def get_overview_attention():
+    """Served from the background-refreshed snapshot (#3075)."""
+    import snapshot_cache  # noqa: PLC0415
+    return snapshot_cache.serve(("overview-attention",), _build_overview_attention)
+
+
+def _build_overview_attention():
     rows = collect_attention_rows()
     projs = projects_module.load_projects()
     try:

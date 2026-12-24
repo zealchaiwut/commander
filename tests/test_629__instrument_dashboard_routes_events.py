@@ -369,6 +369,13 @@ class TestSprintCreatedEvent:
 # in issue #2250 — they tested POST /api/sprints/run and DELETE /api/sprints/run/{label}
 # which were deleted with sprint_run.py.
 
+@pytest.fixture(autouse=True)
+def _known_project(monkeypatch):
+    """The assign route resolves its required ``project`` (#3069)."""
+    import project_resolver
+    monkeypatch.setattr(project_resolver, "resolve_project_repo", lambda p, *_a, **_k: p)
+
+
 class TestTicketMovedEvent:
     """AC-2: ticket_moved event when ticket moved via /api/sprint-planning/assign."""
 
@@ -392,7 +399,7 @@ class TestTicketMovedEvent:
             client = TestClient(srv.app)
             resp = client.post(
                 "/api/sprint-planning/assign",
-                json={"issue": 42, "sprint_label": "sprint-4"},
+                json={"issue": 42, "sprint_label": "sprint-4", "project": "owner/repo"},
             )
 
         assert resp.status_code == 200
@@ -412,7 +419,7 @@ class TestTicketMovedEvent:
             client = TestClient(srv.app)
             resp = client.post(
                 "/api/sprint-planning/assign",
-                json={"issue": 42, "sprint_label": "sprint-4"},
+                json={"issue": 42, "sprint_label": "sprint-4", "project": "owner/repo"},
             )
 
         assert resp.status_code == 200
@@ -434,7 +441,7 @@ class TestTicketMovedEvent:
             client = TestClient(srv.app)
             resp = client.post(
                 "/api/sprint-planning/assign",
-                json={"issue": 42, "sprint_label": "sprint-4"},
+                json={"issue": 42, "sprint_label": "sprint-4", "project": "owner/repo"},
             )
 
         assert resp.status_code == 200
@@ -456,7 +463,7 @@ class TestTicketMovedEvent:
             client = TestClient(srv.app)
             resp = client.post(
                 "/api/sprint-planning/assign",
-                json={"issue": 42, "sprint_label": "sprint-4"},
+                json={"issue": 42, "sprint_label": "sprint-4", "project": "owner/repo"},
             )
 
         assert resp.status_code == 200
@@ -482,7 +489,7 @@ class TestTicketMovedEvent:
             client = TestClient(srv.app)
             resp = client.post(
                 "/api/sprint-planning/assign",
-                json={"issue": 42, "sprint_label": "sprint-4"},
+                json={"issue": 42, "sprint_label": "sprint-4", "project": "owner/repo"},
             )
 
         assert resp.status_code == 200
@@ -504,7 +511,7 @@ class TestTicketMovedEvent:
             client = TestClient(srv.app)
             resp = client.post(
                 "/api/sprint-planning/assign",
-                json={"issue": 42, "sprint_label": None, "sprint": None},
+                json={"issue": 42, "sprint_label": None, "sprint": None, "project": "owner/repo"},
             )
 
         assert resp.status_code == 200

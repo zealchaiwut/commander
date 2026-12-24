@@ -66,6 +66,7 @@ const _histFoldExpanded = new Set(); // ids of currently-expanded fold groups
 // auto-revalidate on every open — a manual "Refresh all" forces a reload.
 // Overridable via the global `history_cache_ttl_min` setting.
 let _histLedgerCacheRepo = "";
+let _histGen = 0; // bumped on project reset: late responses from the old project are dropped (#3073)
 let _histLedgerCacheAt = 0;
 let _HIST_LEDGER_TTL_MS = 300000;
 let _histLedgerInflight = null;
@@ -80,6 +81,7 @@ let _histSearchText = "";
 let _histTidyOpen = false;
 
 export function _histResetLedgerCache() {
+  _histGen += 1;
   _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
   _histTotal = 0;
@@ -2799,6 +2801,16 @@ export function _histRenderLedger(sprints) {
     _histLoadMoreHtml();
 }
 
+// fetch with a deadline so a hung request becomes an error + Retry, never
+// endless loading rows (#3074). Optional fetches pass a short deadline.
+function _histFetchT(url, ms) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const t = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+  return fetch(url, ctl ? { signal: ctl.signal } : undefined).finally(() =>
+    clearTimeout(t),
+  );
+}
+
 export function _histPrefetchLedger(repo) {
   if (!repo) return;
   const hasData = (_histLedgerData || []).length > 0;
@@ -2814,7 +2826,18 @@ export async function _histLoadLedger(repo, opts) {
   opts = opts || {};
   const background = opts.background === true;
   if (!repo) {
-    if (!background) _histRenderLedger([]);
+    // Repo not resolved yet (direct URL): show loading; the repo prefetch
+    // re-invokes this once the project is known (#3074).
+    if (!background) {
+      _histShowLedgerSkeleton();
+      // The project lookup itself can hang or miss: never leave loading rows up.
+      const t = setTimeout(() => {
+        const el = document.getElementById("hist-ledger");
+        if (el && el.innerHTML.includes("hist-ledger-skeleton") && !_cachedFullRepo[_slug])
+          el.innerHTML = _histErrorHtml();
+      }, 20000);
+      if (t && t.unref) t.unref();
+    }
     return;
   }
   const el = document.getElementById("hist-ledger");
@@ -2851,6 +2874,7 @@ export async function _histLoadLedger(repo, opts) {
   if (!hasCache && !background) _histShowLedgerSkeleton();
   else if (hasCache && !background) _histRenderLedger(_histLedgerData);
 
+  const gen = _histGen;
   const loadPromise = (async () => {
     try {
       const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
@@ -2866,10 +2890,11 @@ export async function _histLoadLedger(repo, opts) {
       const countsUrl =
         "/api/sprints/history/counts?project=" + encodeURIComponent(repo || "");
       const [sresp, resp, cresp] = await Promise.all([
-        fetch(settingsUrl).catch(() => null),
-        fetch(historyUrl),
-        fetch(countsUrl).catch(() => null),
+        _histFetchT(settingsUrl, 5000).catch(() => null),
+        _histFetchT(historyUrl, 20000),
+        _histFetchT(countsUrl, 5000).catch(() => null),
       ]);
+      if (gen !== _histGen) return;
       if (cresp && cresp.ok) {
         try {
           _histCounts = await cresp.json();
@@ -2896,6 +2921,7 @@ export async function _histLoadLedger(repo, opts) {
         return;
       }
       const data = await resp.json();
+      if (gen !== _histGen) return;
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;
@@ -2994,7 +3020,7 @@ function _histLoadMoreHtml() {
     ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
     : "";
   return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Show older (" + remaining + " left)"}</button>${err}
   </div>`;
 }
 

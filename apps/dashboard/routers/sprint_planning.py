@@ -63,6 +63,7 @@ def _emit_dashboard_event(project, type, target, detail, action_id):
 
 class SprintAssignBody(BaseModel):
     issue: int
+    project: str                        # owner/repo — required; no default-repo fallback (#3069)
     sprint: Optional[int] = None        # None = remove all sprint labels (legacy)
     sprint_label: Optional[str] = None  # e.g. "sprint-15.1"; takes precedence over sprint
 
@@ -115,6 +116,8 @@ def get_sprint_planning_issues():
 async def assign_sprint_label(body: SprintAssignBody):
     """Assign or remove a sprint label on an issue.
 
+    ``project`` (owner/repo) is required in every body; a missing one is a 422.
+
     Body: {"issue": 21, "sprint": 3}               — assigns sprint-3 (legacy)
     Body: {"issue": 21, "sprint_label": "sprint-15.1"} — assigns sprint-15.1 (dotted sub-label)
     Body: {"issue": 21, "sprint": null}             — removes all sprint-* labels
@@ -123,10 +126,12 @@ async def assign_sprint_label(body: SprintAssignBody):
     Creates sprint-N label if it doesn't exist.
     """
     action_id = str(uuid.uuid4())
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    repo = resolve_project_repo(body.project)
 
     # Capture current sprint labels before the change for from_sprint
     try:
-        _issue_data = github_client.get_issue(body.issue)
+        _issue_data = github_client.get_issue(body.issue, repo_name=repo)
         _cur_labels = [lbl["name"] for lbl in _issue_data.get("labels", [])]
         _from_sprint = next(
             (lbl for lbl in _cur_labels if _SPRINT_LABEL_RE_ALL.match(lbl)), None
@@ -140,9 +145,9 @@ async def assign_sprint_label(body: SprintAssignBody):
             label = body.sprint_label.strip() or None
             if label and not _SPRINT_LABEL_RE.match(label):
                 raise HTTPException(400, detail=f"Invalid sprint_label: {label!r}")
-            github_client.assign_sprint_by_label(body.issue, label)
+            github_client.assign_sprint_by_label(body.issue, label, repo_name=repo)
         else:
-            github_client.assign_sprint(body.issue, body.sprint)
+            github_client.assign_sprint(body.issue, body.sprint, repo_name=repo)
         # Invalidate open_issues_body cache so next GET reflects the change
         github_client.invalidate("open_issues_body:")
         github_client.invalidate("open_issues:")
@@ -186,5 +191,5 @@ async def assign_sprint_label(body: SprintAssignBody):
         )
 
     await broadcast({"type": "update", "event": {"event_type": "sprint_plan_update"}})
-    invalidate_board(github_client.get_repo_for_operation())
+    invalidate_board(repo)
     return {"ok": True}

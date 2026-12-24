@@ -26,6 +26,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -306,15 +307,30 @@ def test_ac7_record_deleted_sprint_writes_snapshot(fresh_db, tmp_path):
     assert ticket_ids == {101, 102}
 
 
-def test_ac7_delete_handler_records_before_label_strip():
-    """Source contract: the history write precedes any label mutation (#805)."""
-    src = (ROUTERS_DIR / "sprint_crud.py").read_text(encoding="utf-8")
-    rec = src.find("record_deleted_sprint(")
-    strip = src.find("github_client.update_labels(iss[\"number\"], add=[], remove=[sprint_label]")
-    delete_label = src.find("github_client.delete_label(sprint_label")
-    assert rec != -1 and strip != -1 and delete_label != -1
-    assert rec < strip, "history snapshot must be written before unlabelling tickets"
-    assert rec < delete_label, "history snapshot must be written before deleting the label"
+def test_ac7_delete_handler_records_before_label_strip(tmp_path, monkeypatch):
+    """The history write precedes any label mutation (#805)."""
+    monkeypatch.syspath_prepend(str(DASHBOARD_DIR))
+    from routers import sprint_crud, sprint_history_service
+
+    order: list[str] = []
+    srv = types.SimpleNamespace(
+        _SPRINT_LABEL_RE=re.compile(r"^sprint-\d+$"),
+        _is_sprint_running=lambda *_a: False,
+        _project_root_path=lambda _p: tmp_path,
+        _commander_dir=lambda _r: tmp_path,
+        _get_sprint_issues=lambda *_a: [{"number": 7, "labels": [{"name": "sprint-70"}]}],
+    )
+    monkeypatch.setattr(sprint_crud, "_server", lambda: srv)
+    monkeypatch.setattr(sprint_crud, "invalidate_board", lambda *_a: None)
+    monkeypatch.setattr(sprint_crud.db, "transition_sprint_state", lambda *_a, **_k: None)
+    monkeypatch.setattr(sprint_history_service, "record_deleted_sprint", lambda *_a, **_k: order.append("history"))
+    gc = sprint_crud.github_client
+    monkeypatch.setattr(gc, "update_labels", lambda *_a, **_k: order.append("unlabel"))
+    monkeypatch.setattr(gc, "delete_label", lambda *_a, **_k: order.append("delete-label"))
+    monkeypatch.setattr(gc, "invalidate", lambda *_a: None)
+
+    sprint_crud.delete_sprint("sprint-70", "owner/repo")
+    assert order == ["history", "unlabel", "delete-label"]
 
 
 # ── AC8 ───────────────────────────────────────────────────────────────────────

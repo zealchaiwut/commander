@@ -672,6 +672,7 @@
     resolveLegacyRoute: () => resolveLegacyRoute,
     setDeepLink: () => setDeepLink,
     setLiveState: () => setLiveState,
+    sprintsNeedingActionCount: () => sprintsNeedingActionCount,
     syncTopTabs: () => syncTopTabs,
     topTabFor: () => topTabFor
   });
@@ -709,6 +710,10 @@
         unnumbered += 1;
     });
     return ids.size + unnumbered;
+  }
+  function sprintsNeedingActionCount(counts) {
+    const c = counts || {};
+    return ["failed", "partial", "ready", "signoff"].reduce((n, k) => n + (Number(c[k]) > 0 ? Number(c[k]) : 0), 0);
   }
   function failedBadgeState(count) {
     const n = Number(count) > 0 ? Number(count) : 0;
@@ -845,10 +850,10 @@
     if (!repo)
       return;
     try {
-      const resp = await fetch("/api/failures?project=" + encodeURIComponent(repo));
+      const resp = await fetch("/api/sprints/history/counts?project=" + encodeURIComponent(repo));
       if (!resp.ok)
         return;
-      applyFailedBadge(failedTicketCount(await resp.json()));
+      applyFailedBadge(sprintsNeedingActionCount(await resp.json()));
     } catch (_) {
     }
   }
@@ -2538,7 +2543,7 @@
         slot.dataset.loaded = "1";
         const data = await preflightFor(label, repo);
         const w = data.warnings || {};
-        const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "unestimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
+        const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "not estimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
         if (!html)
           return;
         slot.innerHTML = html;
@@ -2844,6 +2849,7 @@ Replace the existing draft (${data.existing_label})?`
   var _histFoldSize = 10;
   var _histFoldExpanded = /* @__PURE__ */ new Set();
   var _histLedgerCacheRepo = "";
+  var _histGen = 0;
   var _histLedgerCacheAt = 0;
   var _HIST_LEDGER_TTL_MS = 3e5;
   var _histLedgerInflight = null;
@@ -2852,6 +2858,7 @@ Replace the existing draft (${data.existing_label})?`
   var _histSearchText = "";
   var _histTidyOpen = false;
   function _histResetLedgerCache() {
+    _histGen += 1;
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
     _histTotal = 0;
@@ -4640,6 +4647,13 @@ Replace the existing draft (${data.existing_label})?`
     const bodyHtml = _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
     el.innerHTML = _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) + bodyHtml + _histLoadMoreHtml();
   }
+  function _histFetchT(url, ms) {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+    return fetch(url, ctl ? { signal: ctl.signal } : void 0).finally(
+      () => clearTimeout(t)
+    );
+  }
   function _histPrefetchLedger(repo) {
     if (!repo)
       return;
@@ -4653,8 +4667,16 @@ Replace the existing draft (${data.existing_label})?`
     opts = opts || {};
     const background = opts.background === true;
     if (!repo) {
-      if (!background)
-        _histRenderLedger([]);
+      if (!background) {
+        _histShowLedgerSkeleton();
+        const t = setTimeout(() => {
+          const el2 = document.getElementById("hist-ledger");
+          if (el2 && el2.innerHTML.includes("hist-ledger-skeleton") && !_cachedFullRepo[_slug])
+            el2.innerHTML = _histErrorHtml();
+        }, 2e4);
+        if (t && t.unref)
+          t.unref();
+      }
       return;
     }
     const el = document.getElementById("hist-ledger");
@@ -4685,6 +4707,7 @@ Replace the existing draft (${data.existing_label})?`
       _histShowLedgerSkeleton();
     else if (hasCache && !background)
       _histRenderLedger(_histLedgerData);
+    const gen = _histGen;
     const loadPromise = (async () => {
       try {
         const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
@@ -4692,10 +4715,12 @@ Replace the existing draft (${data.existing_label})?`
         const historyUrl = "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=0" + activeParam + "&project=" + encodeURIComponent(repo || "");
         const countsUrl = "/api/sprints/history/counts?project=" + encodeURIComponent(repo || "");
         const [sresp, resp, cresp] = await Promise.all([
-          fetch(settingsUrl).catch(() => null),
-          fetch(historyUrl),
-          fetch(countsUrl).catch(() => null)
+          _histFetchT(settingsUrl, 5e3).catch(() => null),
+          _histFetchT(historyUrl, 2e4),
+          _histFetchT(countsUrl, 5e3).catch(() => null)
         ]);
+        if (gen !== _histGen)
+          return;
         if (cresp && cresp.ok) {
           try {
             _histCounts = await cresp.json();
@@ -4722,6 +4747,8 @@ Replace the existing draft (${data.existing_label})?`
           return;
         }
         const data = await resp.json();
+        if (gen !== _histGen)
+          return;
         const sprints = data.sprints || [];
         _histLedgerData = sprints;
         globalThis._histLedgerData = sprints;
@@ -4807,7 +4834,7 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     const err = _histLoadMoreFailed ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>` : "";
     return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Show older (" + remaining + " left)"}</button>${err}
   </div>`;
   }
   function _histSyncShowClosedBtn() {
@@ -5880,7 +5907,7 @@ ${listing}`
     const staleEstimates = pfWarnings.stale_estimates || [];
     const missingAc = pfWarnings.missing_ac || [];
     if (unestimated.length) {
-      chips.push(`<span class="pf-warning-chip">${unestimated.length} unestimated: ${escHtml(unestimated.join(", "))}</span>`);
+      chips.push(`<span class="pf-warning-chip">${unestimated.length} not estimated: ${escHtml(unestimated.join(", "))}</span>`);
     }
     if (staleEstimates.length) {
       chips.push(`<span class="pf-warning-chip">${staleEstimates.length} stale estimate${staleEstimates.length > 1 ? "s" : ""}: ${escHtml(staleEstimates.join(", "))}</span>`);
@@ -6508,12 +6535,38 @@ ${listing}`
   var _esc2 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   var HIDDEN_TYPES = /* @__PURE__ */ new Set(["system", "tool_progress", "thinking"]);
+  var HIDDEN_NAMES = /* @__PURE__ */ new Set(["thinking_tokens", "tool_progress", "task_started", "task_updated", "background_tasks_changed"]);
+  var HIDDEN_LINE_RE = /^(?:\S+\s+)?\[(?:system|thinking|tool_progress|[a-z_]+)\]\s*([a-z_]*)/i;
   var MAX = 140;
+  function _hiddenEvent(ev) {
+    return HIDDEN_TYPES.has(ev.type) || HIDDEN_NAMES.has(ev.type) || HIDDEN_NAMES.has(ev.subtype);
+  }
+  function fmtTime(ts) {
+    if (ts == null || ts === "")
+      return "";
+    const d = new Date(typeof ts === "number" && ts < 1e12 ? ts * 1e3 : ts);
+    if (isNaN(d.getTime()))
+      return "";
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
   var _clip = (s, n = MAX) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
   function firstSentence(text) {
     const line = (String(text || "").split(/\r?\n/).find((l) => l.trim()) || "").trim();
     const m = /^(.*?[.!?])(\s|$)/.exec(line);
     return _clip(m ? m[1] : line);
+  }
+  function _envTs(line) {
+    const s = String(line == null ? "" : line).trim();
+    if (s[0] !== "{")
+      return "";
+    try {
+      const o = JSON.parse(s);
+      if (o && typeof o.raw === "string")
+        return o.ts || o.timestamp || "";
+    } catch (_) {
+    }
+    return "";
   }
   function _unwrap2(line) {
     const s = String(line == null ? "" : line).trim();
@@ -6527,12 +6580,21 @@ ${listing}`
     }
     return s;
   }
+  function testCounts(passed, failed) {
+    const parts = [];
+    if (failed)
+      parts.push(`${failed[1]} failed`);
+    if (passed)
+      parts.push(`${passed[1]} passed`);
+    return parts.join(", ");
+  }
+  var _isTestCmd = (cmd) => /\b(pytest|py\.test|npm (run )?test|node --test|jest|vitest)\b/.test(String(cmd || ""));
   function summarizeResult(content, isError) {
     const text = Array.isArray(content) ? content.map((c) => c && c.text || "").join("\n") : String(content == null ? "" : content);
     const passed = /(\d+)\s+passed/.exec(text);
     const failed = /(\d+)\s+failed/.exec(text);
     if (passed || failed)
-      return `${passed ? passed[1] : 0} passed / ${failed ? failed[1] : 0} failed`;
+      return testCounts(passed, failed);
     const last = text.trim().split(/\r?\n/).filter((l) => l.trim()).pop() || "";
     if (last)
       return _clip(last.trim(), 80);
@@ -6547,8 +6609,15 @@ ${listing}`
     const rows = [];
     const pending = /* @__PURE__ */ new Map();
     let editRow = null, editFiles = null;
+    let curTs = "";
     const push = (row) => {
       editRow = null;
+      const t = fmtTime(curTs);
+      if (t)
+        row.time = t;
+      const prev = rows[rows.length - 1];
+      if (prev && prev.kind === row.kind && prev.text === row.text)
+        return prev;
       rows.push(row);
       return row;
     };
@@ -6556,6 +6625,7 @@ ${listing}`
       const s = _unwrap2(line);
       if (!s)
         continue;
+      curTs = _envTs(line);
       let ev;
       try {
         ev = JSON.parse(s);
@@ -6563,13 +6633,15 @@ ${listing}`
         ev = null;
       }
       if (!ev || typeof ev !== "object") {
-        if (/^\[(system|thinking|tool_progress)\]/i.test(s))
+        const hm = HIDDEN_LINE_RE.exec(s);
+        if (hm && (/^\S*\[(system|thinking|tool_progress)\]/i.test(s) || HIDDEN_NAMES.has(hm[1])))
           continue;
         push({ kind: "text", text: _clip(s) });
         continue;
       }
-      if (HIDDEN_TYPES.has(ev.type))
+      if (_hiddenEvent(ev))
         continue;
+      curTs = ev.timestamp || ev.ts || curTs;
       if (ev.type === "assistant" && ev.message && Array.isArray(ev.message.content)) {
         for (const b of ev.message.content) {
           if (!b || HIDDEN_TYPES.has(b.type))
@@ -6592,7 +6664,7 @@ ${listing}`
             } else if (b.name === "Bash") {
               const row = push({ kind: "ran", text: `Ran ${_cmdName(input2.command)}` });
               if (b.id)
-                pending.set(b.id, { row, base: row.text });
+                pending.set(b.id, { row, base: row.text, test: _isTestCmd(input2.command) });
             } else {
               push({ kind: "ran", text: `Used ${b.name || "tool"}` });
             }
@@ -6604,7 +6676,8 @@ ${listing}`
             continue;
           const p = pending.get(b.tool_use_id);
           if (p) {
-            p.row.text = `${p.base} \u2192 ${summarizeResult(b.content, b.is_error)}`;
+            const sum = summarizeResult(b.content, b.is_error);
+            p.row.text = p.test && /passed|failed/.test(sum) ? `Ran tests: ${sum}` : `${p.base} \u2192 ${sum}`;
             if (b.is_error)
               p.row.error = true;
             pending.delete(b.tool_use_id);
@@ -6637,7 +6710,7 @@ ${listing}`
   function feedRowsHtml(rows) {
     if (!rows.length)
       return `<div class="af-empty">No activity yet</div>`;
-    return rows.map((r) => `<div class="af-row af-${_esc2(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${_esc2(r.text)}</div>`).join("");
+    return rows.map((r) => `<div class="af-row af-${_esc2(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${r.time ? `<span class="af-time" style="color:var(--text-sub);margin-right:8px">${_esc2(r.time)}</span>` : ""}${_esc2(r.text)}</div>`).join("");
   }
   function feedBodyHtml(text, raw) {
     return raw ? _esc2(text) : feedRowsHtml(parseFeed(text));
@@ -7516,7 +7589,7 @@ ${log || ""}`;
       return "not estimated";
     if (missing > 0)
       return `~${_fmtH(rd.estimate_hours)}h + ${missing} not estimated`;
-    return `about ${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h estimate`;
+    return `~${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h`;
   }
   var _created = /* @__PURE__ */ new Map();
   function planSetCreatedAt(label, ts) {
@@ -7600,8 +7673,7 @@ ${log || ""}`;
   function planMenuHtml(label, display, canDelete, ticketCount = 0) {
     const l = _esc5(label);
     const hasTickets = ticketCount > 0;
-    const delOk = canDelete && !hasTickets;
-    const delDisabled = delOk ? "" : ` disabled aria-disabled="true" title="${hasTickets ? "Move the tickets to backlog first" : "Only draft sprints can be deleted"}"`;
+    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
     const moveDisabled = hasTickets ? "" : ' disabled aria-disabled="true" title="No tickets to move"';
     const item = (act, text, extra = "", cls = "") => `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
     return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
@@ -7613,7 +7685,7 @@ ${log || ""}`;
       ${item("reconcile", "Reconcile")}
       ${item("copy-dispatch", "Copy dispatch command")}
       ${item("copy-overnight", "Copy overnight command")}
-      ${item("delete", "Delete empty sprint", delDisabled, " plan-row-menu-item--danger")}
+      ${item("delete", "Delete sprint", delDisabled, " plan-row-menu-item--danger")}
     </div>`;
   }
   function planSprintRowHtml(label, opts) {
@@ -7859,7 +7931,7 @@ ${log || ""}`;
         key: "unestimated",
         ok: unest === 0,
         count: unest,
-        text: unest ? `${plural(unest, "ticket")} unestimated` : "All tickets estimated"
+        text: unest ? `${plural(unest, "ticket")} not estimated` : "All tickets estimated"
       },
       {
         key: "collisions",
@@ -7890,7 +7962,8 @@ ${log || ""}`;
       number: t.number,
       title: t.title || "",
       hasAc: !missing.has(t.id),
-      size: t.size || null
+      size: t.size || null,
+      estimateStatus: t.estimate_status || ""
     }));
   }
   function _checklistHtml(items) {
@@ -7900,7 +7973,7 @@ ${log || ""}`;
   }
   function _ticketRowHtml(t, sizeMinutes) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
-    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">not estimated</span>';
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : `<span class="plan-chip plan-chip--none" data-chip="size" title="${_esc6(t.estimateStatus || "No estimate yet; no retry queued")}">not estimated</span>`;
     return `<div class="plan-ticket-row" data-issue="${_esc6(t.number)}"><span class="mono plan-ticket-num">#${_esc6(t.number)}</span><span class="plan-ticket-title">${_esc6(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
@@ -7915,12 +7988,13 @@ ${log || ""}`;
     const chip2 = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
     const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
     const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
+    const waitMsg = busy && opts.waiting ? `<div class="plan-fix-waiting" role="status" data-ref-role="fix-waiting">${_esc6(opts.waiting)}</div>` : "";
     const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc6(error)}</div>` : "";
     return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
     <div class="plan-not-ready-head" style="position:relative">${chip2}<b class="plan-row-name smgmt-sprint-name">${_esc6(display)}</b>
       <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc6(planEstimateText(pf.sprint_readiness))}` : ""}${planDraftAgeFor(label) ? ` \xB7 ${_esc6(planDraftAgeFor(label))}` : ""}</span>
       <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true, rows.length)}</div>
-    ${err}${_checklistHtml(items)}
+    ${waitMsg}${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
   }
@@ -7934,6 +8008,37 @@ ${log || ""}`;
     if (!r.ok)
       throw new Error(`preflight ${r.status}`);
     return r.json();
+  }
+  function planParseSse(text) {
+    const out = [];
+    for (const block of String(text || "").split(/\n\n+/)) {
+      let event = "message";
+      const data = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:"))
+          event = line.slice(6).trim();
+        else if (line.startsWith("data:"))
+          data.push(line.slice(5).trim());
+      }
+      if (!data.length)
+        continue;
+      let d = data.join("\n");
+      try {
+        d = JSON.parse(d);
+      } catch (_) {
+      }
+      out.push({ event, data: d });
+    }
+    return out;
+  }
+  function planFixErrorsText(frames) {
+    const done = frames.filter((fr) => fr.event === "done").pop();
+    const errs = done && done.data && Array.isArray(done.data.errors) ? done.data.errors : [];
+    return errs.length ? `Fix readiness hit ${errs.length} error(s): ${errs.join("; ")}` : "";
+  }
+  function planFixWaitingText(frames) {
+    const w = frames.filter((fr) => fr.event === "log" && /^Waiting for a free ICA slot/.test(String(fr.data)));
+    return w.length ? String(w[w.length - 1].data) : "";
   }
   async function planFixReadiness(view) {
     const { label, repo, state } = view;
@@ -7950,8 +8055,28 @@ ${log || ""}`;
       );
       if (!res.ok)
         throw new Error(`Fix readiness failed (${res.status})`);
-      if (res.text)
-        await res.text();
+      let frames = [];
+      if (res.body && res.body.getReader && typeof TextDecoder !== "undefined") {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (; ; ) {
+          const { value, done } = await reader.read();
+          if (done)
+            break;
+          buf += dec.decode(value, { stream: true });
+          frames = planParseSse(buf);
+          const w = planFixWaitingText(frames);
+          if (w !== (state.waiting || "")) {
+            state.waiting = w;
+            view.render();
+          }
+        }
+      } else if (res.text) {
+        frames = planParseSse(await res.text());
+      }
+      state.waiting = "";
+      state.error = planFixErrorsText(frames) || null;
       state.pf = await _getPreflight(label, repo, f, true);
     } catch (e) {
       state.error = e && e.message ? e.message : "Fix readiness failed";
@@ -8099,7 +8224,7 @@ ${log || ""}`;
   function planBacklogRowHtml(t, repo = "") {
     const size = planTicketSize(t);
     const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
-    const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
+    const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">not estimated</span>';
     const url = `https://github.com/${repo}/issues/${t.number}`;
     return `<div class="plan-bl-row" data-issue="${_esc7(t.number)}"><div class="plan-bl-main"><a class="plan-bl-link" href="${_esc7(url)}" target="_blank" rel="noopener"><span class="mono plan-ticket-num">#${_esc7(t.number)}</span> <span class="plan-bl-title">${_esc7(t.title)}</span></a><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
   }
@@ -8118,14 +8243,11 @@ ${log || ""}`;
   function planBacklogFiltersHtml(state) {
     const counts = planBacklogCounts(state.tickets, state.search);
     const chips = PLAN_BACKLOG_FILTERS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]} ${counts[f]}</button>`).join("");
-    const opts = ["", ...PLAN_BACKLOG_SIZES].map((z) => `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size \u25BE"}</option>`).join("");
+    const opts = ["", ...PLAN_BACKLOG_SIZES].map((z) => `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size"}</option>`).join("");
     return chips + `<select class="plan-bl-size" aria-label="Filter by size">${opts}</select>`;
   }
   function planBacklogPanelHtml(state) {
     return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><span class="plan-bl-sub">tickets not in a sprint</span></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search number or title\u2026" aria-label="Search backlog" value="${_esc7(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter" data-role="filters">${planBacklogFiltersHtml(state)}</div></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.size, state.repo)}</div><div class="plan-bl-foot" data-role="foot">${planBacklogFootHtml(state)}</div></aside>`;
-  }
-  function planNewSprintTargetHtml() {
-    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint</div>`;
   }
   var _state = { tickets: [], search: "", filter: "all", size: "", repo: "" };
   function _mount2() {
@@ -8693,7 +8815,6 @@ ${log || ""}`;
       } else {
         cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
         cards += draftLabels.map(_buildCard).join("");
-        cards += planNewSprintTargetHtml();
         cards += `</div>`;
       }
     }
@@ -9385,7 +9506,7 @@ ${log || ""}`;
     const dagHasLevels = cachedDagData && (cachedDagData.levels || []).length > 0;
     const dagHasCycles = cachedDagData && (cachedDagData.cycles || []).length > 0;
     const dagOrderBtnDisabled = !dagHasLevels || dagHasCycles ? "disabled" : "";
-    const dagOrderBtnTitle = dagHasCycles ? "Apply DAG Order (disabled: circular dependencies detected)" : !dagHasLevels ? "Apply DAG Order (loading DAG preview\u2026)" : cachedDagData && cachedDagData.partial ? "Apply DAG Order (partial preview: some tickets unestimated)" : "Apply DAG Order";
+    const dagOrderBtnTitle = dagHasCycles ? "Apply DAG Order (disabled: circular dependencies detected)" : !dagHasLevels ? "Apply DAG Order (loading DAG preview\u2026)" : cachedDagData && cachedDagData.partial ? "Apply DAG Order (partial preview: some tickets not estimated)" : "Apply DAG Order";
     const dagOrderBtn = showDagOrderBtn ? `<button class="smgmt-dag-order-btn" id="dag-order-btn-${escHtml(label)}"
                ${dagOrderBtnDisabled}
                title="${escHtml(dagOrderBtnTitle)}"
@@ -10679,9 +10800,11 @@ ${log || ""}`;
     } catch (_) {
     }
   }
-  function renderFromCache(render, storage) {
+  function renderFromCache(render, storage, slug2) {
     const sidebar = cacheRead(CACHE_KEYS.sidebar, storage);
-    const header = cacheRead(CACHE_KEYS.header, storage);
+    let header = cacheRead(CACHE_KEYS.header, storage);
+    if (slug2 && header && !(header.data && header.data.slug === slug2))
+      header = null;
     const tabs = cacheRead(CACHE_KEYS.tabs, storage);
     if (sidebar && render.sidebar)
       render.sidebar(sidebar.data);
@@ -10873,6 +10996,8 @@ ${log || ""}`;
     const paint = () => renderSyncedLine(line, iso, now());
     const timer = (setIntervalFn || setInterval)(paint, TICK_MS);
     button.addEventListener("click", () => {
+      if (!getProject())
+        return;
       runResync({
         project: getProject(),
         button,
@@ -11631,7 +11756,15 @@ ${log || ""}`;
         if (act === "signoff") {
           const confirmFn = deps.confirm || globalThis.confirm;
           const sprint = row.getAttribute("data-sprint"), project = row.getAttribute("data-project");
-          if (confirmFn && !confirmFn(`Sign off ${sprint}? This closes its UAT tickets.`))
+          let _pv = null;
+          try {
+            _pv = await (await f(`/api/sprints/${encodeURIComponent(sprint)}/uat-preview?project=${encodeURIComponent(project)}`)).json();
+          } catch (_) {
+            _pv = null;
+          }
+          const _close = _pv && typeof _pv.count === "number" ? `Close ${_pv.count} ticket${_pv.count !== 1 ? "s" : ""}` : "Close its UAT tickets";
+          const _move = _pv && _pv.move_count ? `, Move ${_pv.move_count} to backlog` : "";
+          if (confirmFn && !confirmFn(`Sign off ${sprint}? ${_close}${_move}.`))
             return;
           await _post3(f, `/api/sprints/${encodeURIComponent(sprint)}/uat-signoff`, { project });
           for (const q of st.run.queues)
@@ -11762,13 +11895,28 @@ ${log || ""}`;
   function fmtLastRun(iso, now = Date.now()) {
     return fmtDate(iso, now);
   }
+  var _CHIP = {
+    failed: "background:#FEE2E2;color:#991B1B",
+    done: "background:#DCFCE7;color:#166534",
+    complete: "background:#DCFCE7;color:#166534",
+    completed: "background:#DCFCE7;color:#166534",
+    running: "background:#DBEAFE;color:#1E40AF",
+    paused: "background:#FEF3C7;color:#92400E"
+  };
+  function prettySprint(label) {
+    const m = /^sprint[-\s]*(\d+(?:\.\d+)*)$/i.exec(String(label || "").trim());
+    return m ? `Sprint ${m[1]}` : String(label || "");
+  }
+  function dedupeRole(reason) {
+    return String(reason || "").replace(/^\s*(\w+)(?:\s*:)?\s+\1\b/i, "$1");
+  }
   function idleHtml(idle, now = Date.now()) {
     const last = idle && idle.last_run;
     const next = idle && idle.next_sprint;
     let lastHtml = "";
     if (last) {
       const when = fmtLastRun(last.finished_at, now);
-      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc10(last.status)}">${_esc10(last.status)}</span> <span class="mono">${_esc10(last.sprint_label || "")}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc10(last.reason)}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc10(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc10(last.sprint_label || "")}">View in History</a></div>`;
+      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc10(last.status)}" style="${_CHIP[String(last.status).toLowerCase()] || ""}">${_esc10(last.status)}</span> <span class="mono">${_esc10(prettySprint(last.sprint_label))}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc10(dedupeRole(last.reason))}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc10(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc10(last.sprint_label || "")}">View in History</a></div>`;
     }
     const num2 = next ? String(next.label || "").match(/(\d+)\s*$/) : null;
     const runText = next ? `\u25B6 Run Sprint ${num2 ? num2[1] : _esc10(next.label)}` : "";
@@ -12592,8 +12740,10 @@ ${log || ""}`;
   }
   function rowHtml3(row, now) {
     const type = rowType(row);
-    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
-    const title = row.reason ? what + " \u2014 " + row.reason : what;
+    const sm = row.ticket == null ? /^sprint-(\d+)/.exec(row.sprint || "") : null;
+    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sm ? "Sprint " + sm[1] : row.sprint || "";
+    const reason = String(row.reason || "").replace(/^Not ready: /, "");
+    const title = reason ? what + (row.ticket != null ? " \u2014 " : " \xB7 ") + reason : what;
     const acts = row.actions || [];
     return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc3(row.kind) + '" data-type="' + esc3(type) + '" data-id="' + esc3(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc3(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc3(rowHref(row)) + '"><span class="ov-what">' + esc3(title) + '</span><span class="ov-meta">' + esc3(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
@@ -12906,6 +13056,11 @@ ${log || ""}`;
     }
     if (p.status === "idle" && p.last_sprint) {
       return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc3(p.last_sprint.status) + '">Last sprint ' + esc3(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc3(sprintName(p.last_sprint.label)) + "</div>";
+    }
+    if (p.status === "running" && p.sprint) {
+      const href = sprintHref(p, p.sprint);
+      const t = esc3(val(p.sprint));
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc3(href + "&view=run") + '">' + t + "</a>" : t;
     }
     return esc3(val(p.sprint));
   }

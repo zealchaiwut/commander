@@ -33,8 +33,8 @@ test('ac2: "ready to run" never appears while a check fails', () => {
 });
 
 test('ac3: card shows estimate versus budget', () => {
-  assert.equal(planEstimateText(RD), 'about 4.5h of 3h estimate');
-  assert.match(html(PF), /about 4\.5h of 3h estimate/);
+  assert.equal(planEstimateText(RD), '~4.5h of 3h');
+  assert.match(html(PF), /~4\.5h of 3h/);
 });
 
 test('ac4: failing check rows render action buttons, passing rows do not', () => {

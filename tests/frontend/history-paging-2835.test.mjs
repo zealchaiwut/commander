@@ -41,12 +41,12 @@ const page = (url) => {
   return { ok: true, json: async () => ({ total: 155, sprints: mk(Math.max(1, top - lim + 1), top) }) };
 };
 
-test('AC2: first load requests 20; Load more appends next 20, no duplicates', async () => {
+test('AC2: first load requests 20; Show older appends next 20, no duplicates', async () => {
   const urls = setup(page);
   await _histLoadLedger('owner/test', { force: true });
   assert.match(urls.find((u) => u.includes('/history')), /limit=20/);
   assert.equal(globalThis._histLedgerData.length, 20);
-  assert.ok(ledger.innerHTML.includes('Load more'));
+  assert.ok(ledger.innerHTML.includes('Show older'));
   await _histLoadMore();
   assert.match(urls.at(-1), /offset=20/);
   const labels = globalThis._histLedgerData.map((s) => s.label);
@@ -72,7 +72,7 @@ test('AC4: failed request shows error row with Retry, no skeleton', async () => 
   assert.ok(!ledger.innerHTML.includes('hist-ledger-skeleton'));
 });
 
-test('AC4b: Load more failure shows Retry', async () => {
+test('AC4b: Show older failure shows Retry', async () => {
   let fail = false;
   setup(async (u) => { if (fail) throw new Error('x'); return page(u); });
   await _histLoadLedger('owner/test', { force: true });

@@ -323,7 +323,11 @@ Output ONLY the JSON object. No other text."""
 
         try:
             from services.sprint_manager import llm_slots
-            with llm_slots.gate("estimator", issue_num):
+            with llm_slots.gate(
+                "estimator", issue_num,
+                on_wait=lambda: sys.stderr.write("[estimator-slot] waiting\n") or sys.stderr.flush(),
+                on_acquired=lambda: sys.stderr.write("[estimator-slot] acquired\n") or sys.stderr.flush(),
+            ):
                 result = subprocess.run(
                     cmd,
                     capture_output=True,

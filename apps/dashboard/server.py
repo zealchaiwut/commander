@@ -225,12 +225,17 @@ async def lifespan(app: FastAPI):
         logger.warning("snapshot warm-up failed", exc_info=True)
     task8 = asyncio.create_task(snapshot_cache.run_loop())
     task9 = asyncio.create_task(_lifecycle_sweep_loop())
+    from services.sprint_manager import estimate_queue as _estimate_queue  # noqa: PLC0415
+    task10 = asyncio.create_task(_estimate_queue.worker_loop(
+        on_success=lambda *_a: (github_client.invalidate("open_issues_body:"),
+                                github_client.invalidate("open_issues:"))))
     try:  # resume autopilot runs a restart interrupted (#3012)
         from routers.autopilot import resume_on_startup as _ap_resume  # noqa: PLC0415
         await asyncio.to_thread(_ap_resume)
     except Exception:
         logger.warning("autopilot resume failed", exc_info=True)
     yield
+    task10.cancel()
     task9.cancel()
     task8.cancel()
     try:

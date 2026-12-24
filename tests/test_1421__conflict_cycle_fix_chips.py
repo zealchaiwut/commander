@@ -16,6 +16,7 @@ import json
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+import pytest
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).parent.parent
@@ -66,6 +67,13 @@ def _read_plan(sprints_dir: Path, sprint_label: str) -> list[int]:
     return raw if isinstance(raw, list) else []
 
 
+@pytest.fixture(autouse=True)
+def _known_project(monkeypatch):
+    """The assign route resolves its required ``project`` (#3069)."""
+    import project_resolver
+    monkeypatch.setattr(project_resolver, "resolve_project_repo", lambda p, *_a, **_k: p)
+
+
 @contextmanager
 def _make_client(tmp_path: Path, issues: list[dict], assign_side_effect=None):
     if "server" in sys.modules:
@@ -78,12 +86,12 @@ def _make_client(tmp_path: Path, issues: list[dict], assign_side_effect=None):
 
     assign_calls = []
 
-    def fake_assign(issue_num, sprint_num):
+    def fake_assign(issue_num, sprint_num, repo_name=None):
         assign_calls.append({"issue": issue_num, "sprint": sprint_num})
         if assign_side_effect:
             raise assign_side_effect
 
-    def fake_assign_by_label(issue_num, label):
+    def fake_assign_by_label(issue_num, label, repo_name=None):
         assign_calls.append({"issue": issue_num, "sprint_label": label})
 
     def fake_invalidate(key):
@@ -91,7 +99,7 @@ def _make_client(tmp_path: Path, issues: list[dict], assign_side_effect=None):
 
     with (
         patch.object(srv.github_client, "cached_open_issues_with_body", return_value=issues),
-        patch.object(srv.github_client, "get_issue", side_effect=lambda n: next(
+        patch.object(srv.github_client, "get_issue", side_effect=lambda n, repo_name=None: next(
             (i for i in issues if i["number"] == n), {"number": n, "labels": []}
         )),
         patch.object(srv.github_client, "assign_sprint", side_effect=fake_assign),
@@ -329,7 +337,7 @@ def test_assign_api_removes_sprint_label(tmp_path):
     with _make_client(tmp_path, issues) as (client, root, assign_calls):
         resp = client.post(
             "/api/sprint-planning/assign",
-            content=json.dumps({"issue": 5, "sprint": None}),
+            content=json.dumps({"issue": 5, "sprint": None, "project": "owner/repo"}),
             headers={"Content-Type": "application/json"},
         )
         assert resp.status_code == 200, f"Expected 200; got {resp.status_code}: {resp.text}"
@@ -349,7 +357,7 @@ def test_assign_api_move_to_backlog(tmp_path):
     with _make_client(tmp_path, issues) as (client, root, assign_calls):
         resp = client.post(
             "/api/sprint-planning/assign",
-            content=json.dumps({"issue": 7, "sprint": None}),
+            content=json.dumps({"issue": 7, "sprint": None, "project": "owner/repo"}),
             headers={"Content-Type": "application/json"},
         )
         assert resp.status_code == 200, resp.text

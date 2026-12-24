@@ -75,7 +75,7 @@ export function planBacklogRowHtml(t, repo = "") {
     : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
   const sz = size
     ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>`
-    : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
+    : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">not estimated</span>';
   const url = `https://github.com/${repo}/issues/${t.number}`;
   return `<div class="plan-bl-row" data-issue="${_esc(t.number)}">` +
     `<div class="plan-bl-main"><a class="plan-bl-link" href="${_esc(url)}" target="_blank" rel="noopener">` +
@@ -105,7 +105,7 @@ export function planBacklogFiltersHtml(state) {
     `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" ` +
     `data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]} ${counts[f]}</button>`).join("");
   const opts = ["", ...PLAN_BACKLOG_SIZES].map((z) =>
-    `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size ▾"}</option>`).join("");
+    `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size"}</option>`).join("");
   return chips + `<select class="plan-bl-size" aria-label="Filter by size">${opts}</select>`;
 }
 
@@ -119,12 +119,6 @@ export function planBacklogPanelHtml(state) {
     `<div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.size, state.repo)}</div>` +
     `<div class="plan-bl-foot" data-role="foot">${planBacklogFootHtml(state)}</div>` +
     `</aside>`;
-}
-
-/** The single "+ New sprint" target shown in place of empty drafts (#2858). */
-export function planNewSprintTargetHtml() {
-  return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" ` +
-    `role="button" tabindex="0">+ New sprint</div>`;
 }
 
 const _state = { tickets: [], search: "", filter: "all", size: "", repo: "" };

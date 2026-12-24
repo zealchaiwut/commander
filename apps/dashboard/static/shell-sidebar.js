@@ -132,7 +132,7 @@
       var active = !onSettings && p.slug === slug;
       var si = statusInfo(p);
       h += '<a class="ss-item' + (active ? " ss-on" : "") + '" href="/project/' + encodeURIComponent(p.slug) +
-        '/sprint-mgmt" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
+        '/sprint-mgmt?view=' + (p.sprint_running ? 'run' : 'plan') + '" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
         ' aria-label="' + esc(projectAriaLabel(p)) + '"' +
         (active ? ' aria-current="page"' : "") + '><span class="ss-dot ss-dot-' + si.status + '" data-status="' + si.status + '" role="img" aria-label="' +
         esc(si.label) + '"></span>' +

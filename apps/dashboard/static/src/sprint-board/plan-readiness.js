@@ -26,7 +26,7 @@ export function planUnestimatedCount(rd) {
 
 /**
  * Estimate wording. All tickets missing -> "not estimated"; some missing ->
- * "~1.2h + 2 not estimated"; none missing -> "about 4.5h of 3h estimate".
+ * "~1.2h + 2 not estimated"; none missing -> "~4.5h of 3h".
  */
 export function planEstimateText(rd) {
   if (!rd) return "";
@@ -34,7 +34,7 @@ export function planEstimateText(rd) {
   const total = rd.ticket_count || 0;
   if (missing > 0 && missing >= total) return "not estimated";
   if (missing > 0) return `~${_fmtH(rd.estimate_hours)}h + ${missing} not estimated`;
-  return `about ${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h estimate`;
+  return `~${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h`;
 }
 
 const _created = new Map();

@@ -66,41 +66,29 @@ function resetState() {
 
 // ── AC: falsy repo renders empty state, not a permanent skeleton ───────────────
 
-test('AC: falsy repo (null) renders empty state, not a skeleton that never resolves', async () => {
-  resetState();
-
-  const ledger = makeLedgerEl();
-  patchDocument(ledger);
-
-  await _histLoadLedger(null, {});
-
-  assert.ok(
-    !ledger.innerHTML.includes('hist-ledger-skeleton'),
-    'skeleton must NOT appear for falsy repo — it would never be cleared',
-  );
-  assert.ok(
-    ledger.innerHTML.includes('hist-ledger-empty'),
-    'empty state must render for falsy repo so the pane does not hang on a skeleton',
-  );
-});
-
-test('AC: falsy repo (empty string) renders empty state, not a skeleton', async () => {
-  resetState();
-
-  const ledger = makeLedgerEl();
-  patchDocument(ledger);
-
-  await _histLoadLedger('', {});
-
-  assert.ok(
-    !ledger.innerHTML.includes('hist-ledger-skeleton'),
-    'skeleton must NOT appear for empty-string repo',
-  );
-  assert.ok(
-    ledger.innerHTML.includes('hist-ledger-empty'),
-    'empty state must render for empty-string repo',
-  );
-});
+for (const [name, repo] of [['null', null], ['empty string', '']]) {
+  test(`AC: falsy repo (${name}) shows loading, then an error with Retry, never a permanent skeleton (#3074)`, async () => {
+    resetState();
+    const ledger = makeLedgerEl();
+    patchDocument(ledger);
+    const known = globalThis._cachedFullRepo;
+    globalThis._cachedFullRepo = {};
+    const realSetTimeout = globalThis.setTimeout;
+    let deadline = null;
+    globalThis.setTimeout = (fn, ms) => { if (ms === 20000) deadline = fn; return 0; };
+    try {
+      await _histLoadLedger(repo, {});
+      assert.ok(ledger.innerHTML.includes('hist-ledger-skeleton'));
+      assert.ok(deadline, 'a deadline must be set');
+      deadline();
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis._cachedFullRepo = known;
+    }
+    assert.ok(!ledger.innerHTML.includes('hist-ledger-skeleton'));
+    assert.ok(ledger.innerHTML.includes('Retry'));
+  });
+}
 
 test('AC: falsy repo with background=true leaves ledger content unchanged', async () => {
   resetState();

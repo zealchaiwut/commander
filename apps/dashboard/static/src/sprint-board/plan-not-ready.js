@@ -53,7 +53,7 @@ export function planReadinessItems(pf, opts = {}) {
     { key: "missing-ac", ok: missingAc === 0, count: missingAc,
       text: missingAc ? `${plural(missingAc, "ticket")} missing AC` : "All tickets have AC" },
     { key: "unestimated", ok: unest === 0, count: unest,
-      text: unest ? `${plural(unest, "ticket")} unestimated` : "All tickets estimated" },
+      text: unest ? `${plural(unest, "ticket")} not estimated` : "All tickets estimated" },
     { key: "collisions", ok: collisions === 0, count: collisions,
       text: collisions ? `${plural(collisions, "branch collision")}` : "No branch collisions" },
     { key: "budget", ok: !over, count: total,
@@ -79,6 +79,7 @@ export function planTicketRows(pf) {
     title: t.title || "",
     hasAc: !missing.has(t.id),
     size: t.size || null,
+    estimateStatus: t.estimate_status || "",
   }));
 }
 
@@ -100,7 +101,7 @@ function _ticketRowHtml(t, sizeMinutes) {
     : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
   const size = t.size
     ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc(t.size)}">${_esc(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>`
-    : '<span class="plan-chip plan-chip--none" data-chip="size">not estimated</span>';
+    : `<span class="plan-chip plan-chip--none" data-chip="size" title="${_esc(t.estimateStatus || "No estimate yet; no retry queued")}">not estimated</span>`;
   return `<div class="plan-ticket-row" data-issue="${_esc(t.number)}"><span class="mono plan-ticket-num">#${_esc(t.number)}</span>` +
     `<span class="plan-ticket-title">${_esc(t.title)}</span>${ac}${size}</div>`;
 }
@@ -129,13 +130,15 @@ export function planNotReadyHtml(label, opts) {
   const run = ready
     ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">▶ Run</button>`
     : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">▶ Run</button>`;
+  const waitMsg = busy && opts.waiting
+    ? `<div class="plan-fix-waiting" role="status" data-ref-role="fix-waiting">${_esc(opts.waiting)}</div>` : "";
   const err = error
     ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc(error)}</div>` : "";
   return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
     <div class="plan-not-ready-head" style="position:relative">${chip}<b class="plan-row-name smgmt-sprint-name">${_esc(display)}</b>
       <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` · ${_esc(planEstimateText(pf.sprint_readiness))}` : ""}${planDraftAgeFor(label) ? ` · ${_esc(planDraftAgeFor(label))}` : ""}</span>
       <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true, rows.length)}</div>
-    ${err}${_checklistHtml(items)}
+    ${waitMsg}${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
 }
@@ -149,6 +152,39 @@ async function _getPreflight(label, repo, fetchFn, fresh = false) {
     `/api/sprints/${encodeURIComponent(label)}/preflight?project=${encodeURIComponent(repo)}`);
   if (!r.ok) throw new Error(`preflight ${r.status}`);
   return r.json();
+}
+
+/**
+ * Parse an SSE body into [{event, data}] frames (data JSON-decoded when it can be).
+ */
+export function planParseSse(text) {
+  const out = [];
+  for (const block of String(text || "").split(/\n\n+/)) {
+    let event = "message";
+    const data = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).trim());
+    }
+    if (!data.length) continue;
+    let d = data.join("\n");
+    try { d = JSON.parse(d); } catch (_) { /* keep raw */ }
+    out.push({ event, data: d });
+  }
+  return out;
+}
+
+/** Error text from the final "done" event: one line per failed ticket, or "". */
+export function planFixErrorsText(frames) {
+  const done = frames.filter((fr) => fr.event === "done").pop();
+  const errs = done && done.data && Array.isArray(done.data.errors) ? done.data.errors : [];
+  return errs.length ? `Fix readiness hit ${errs.length} error(s): ${errs.join("; ")}` : "";
+}
+
+/** Last "Waiting for a free ICA slot" log line, or "". */
+export function planFixWaitingText(frames) {
+  const w = frames.filter((fr) => fr.event === "log" && /^Waiting for a free ICA slot/.test(String(fr.data)));
+  return w.length ? String(w[w.length - 1].data) : "";
 }
 
 /**
@@ -168,7 +204,25 @@ export async function planFixReadiness(view) {
       `/api/sprints/${encodeURIComponent(label)}/preflight-fix?project=${encodeURIComponent(repo)}`,
       { method: "POST" });
     if (!res.ok) throw new Error(`Fix readiness failed (${res.status})`);
-    if (res.text) await res.text(); // drain the SSE stream to its end
+    let frames = [];
+    if (res.body && res.body.getReader && typeof TextDecoder !== "undefined") {
+      // Stream so a "Waiting for a free ICA slot" log shows while it waits.
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        frames = planParseSse(buf);
+        const w = planFixWaitingText(frames);
+        if (w !== (state.waiting || "")) { state.waiting = w; view.render(); }
+      }
+    } else if (res.text) {
+      frames = planParseSse(await res.text()); // drain the SSE stream to its end
+    }
+    state.waiting = "";
+    state.error = planFixErrorsText(frames) || null;
     state.pf = await _getPreflight(label, repo, f, true);
   } catch (e) {
     state.error = e && e.message ? e.message : "Fix readiness failed";

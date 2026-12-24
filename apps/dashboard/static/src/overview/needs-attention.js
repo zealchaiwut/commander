@@ -98,8 +98,10 @@ function actionHtml(a, rowId, primary) {
 
 export function rowHtml(row, now) {
   const type = rowType(row);
-  const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : (row.sprint || "");
-  const title = row.reason ? what + " — " + row.reason : what;
+  const sm = row.ticket == null ? /^sprint-(\d+)/.exec(row.sprint || "") : null;
+  const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : (sm ? "Sprint " + sm[1] : row.sprint || "");
+  const reason = String(row.reason || "").replace(/^Not ready: /, "");
+  const title = reason ? what + (row.ticket != null ? " — " : " · ") + reason : what;
   const acts = row.actions || [];
   return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) +
     '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '">' +

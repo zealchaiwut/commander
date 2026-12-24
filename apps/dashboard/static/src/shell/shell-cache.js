@@ -51,9 +51,12 @@ export function cacheWrite(key, data, ts, storage) {
  * Render synchronously from cache, before any network response.
  * @returns {boolean} true when something was rendered
  */
-export function renderFromCache(render, storage) {
+export function renderFromCache(render, storage, slug) {
   const sidebar = cacheRead(CACHE_KEYS.sidebar, storage);
-  const header = cacheRead(CACHE_KEYS.header, storage);
+  let header = cacheRead(CACHE_KEYS.header, storage);
+  // #3073: the header cache is one slot; ignore it unless it belongs to the
+  // project in the URL, so another project's data never paints first.
+  if (slug && header && !(header.data && header.data.slug === slug)) header = null;
   const tabs = cacheRead(CACHE_KEYS.tabs, storage);
   if (sidebar && render.sidebar) render.sidebar(sidebar.data);
   if (header && header.data && render.header) render.header(header.data);

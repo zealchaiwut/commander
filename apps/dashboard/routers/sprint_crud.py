@@ -332,15 +332,32 @@ def delete_sprint(sprint_label: str, project: str):
 
     for iss in sprint_issues:
         try:
-            github_client.update_labels(iss["number"], add=[], remove=[sprint_label], repo_name=project)
+            has_backlog = any(l.get("name") == "backlog" for l in iss.get("labels", []))
+            github_client.update_labels(
+                iss["number"], add=[] if has_backlog else ["backlog"],
+                remove=[sprint_label], repo_name=project,
+            )
             unlabelled_count += 1
         except subprocess.CalledProcessError as e:
-            errors.append(f"#{iss['number']} failed: {e.stderr.strip()}")
+            errors.append(f"#{iss['number']} failed: {(e.stderr or '').strip()}")
+
+    if errors:
+        # Some tickets still carry the label: keep it so they are not orphaned.
+        github_client.invalidate("open_issues_body:")
+        github_client.invalidate("open_issues:")
+        github_client.invalidate("issues:")
+        invalidate_board(project)
+        return {
+            "deleted_label": None,
+            "label_kept": sprint_label,
+            "unlabelled_count": unlabelled_count,
+            "errors": errors,
+        }
 
     try:
         github_client.delete_label(sprint_label, repo_name=project)
     except subprocess.CalledProcessError as e:
-        errors.append(f"Label deletion failed: {e.stderr.strip()}")
+        errors.append(f"Label deletion failed: {(e.stderr or '').strip()}")
 
     (commander / "sprints" / f"{sprint_label}-state.json").unlink(missing_ok=True)
     (commander / "sprints" / f"{sprint_label}-goal.txt").unlink(missing_ok=True)

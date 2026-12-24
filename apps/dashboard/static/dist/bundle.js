@@ -2844,6 +2844,7 @@ Replace the existing draft (${data.existing_label})?`
   var _histFoldSize = 10;
   var _histFoldExpanded = /* @__PURE__ */ new Set();
   var _histLedgerCacheRepo = "";
+  var _histGen = 0;
   var _histLedgerCacheAt = 0;
   var _HIST_LEDGER_TTL_MS = 3e5;
   var _histLedgerInflight = null;
@@ -2852,6 +2853,7 @@ Replace the existing draft (${data.existing_label})?`
   var _histSearchText = "";
   var _histTidyOpen = false;
   function _histResetLedgerCache() {
+    _histGen += 1;
     _histLedgerData = [];
     globalThis._histLedgerData = _histLedgerData;
     _histTotal = 0;
@@ -4685,6 +4687,7 @@ Replace the existing draft (${data.existing_label})?`
       _histShowLedgerSkeleton();
     else if (hasCache && !background)
       _histRenderLedger(_histLedgerData);
+    const gen = _histGen;
     const loadPromise = (async () => {
       try {
         const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
@@ -4696,6 +4699,8 @@ Replace the existing draft (${data.existing_label})?`
           fetch(historyUrl),
           fetch(countsUrl).catch(() => null)
         ]);
+        if (gen !== _histGen)
+          return;
         if (cresp && cresp.ok) {
           try {
             _histCounts = await cresp.json();
@@ -4722,6 +4727,8 @@ Replace the existing draft (${data.existing_label})?`
           return;
         }
         const data = await resp.json();
+        if (gen !== _histGen)
+          return;
         const sprints = data.sprints || [];
         _histLedgerData = sprints;
         globalThis._histLedgerData = sprints;
@@ -10731,9 +10738,11 @@ ${log || ""}`;
     } catch (_) {
     }
   }
-  function renderFromCache(render, storage) {
+  function renderFromCache(render, storage, slug2) {
     const sidebar = cacheRead(CACHE_KEYS.sidebar, storage);
-    const header = cacheRead(CACHE_KEYS.header, storage);
+    let header = cacheRead(CACHE_KEYS.header, storage);
+    if (slug2 && header && !(header.data && header.data.slug === slug2))
+      header = null;
     const tabs = cacheRead(CACHE_KEYS.tabs, storage);
     if (sidebar && render.sidebar)
       render.sidebar(sidebar.data);
@@ -10925,6 +10934,8 @@ ${log || ""}`;
     const paint = () => renderSyncedLine(line, iso, now());
     const timer = (setIntervalFn || setInterval)(paint, TICK_MS);
     button.addEventListener("click", () => {
+      if (!getProject())
+        return;
       runResync({
         project: getProject(),
         button,

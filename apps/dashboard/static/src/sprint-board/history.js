@@ -66,6 +66,7 @@ const _histFoldExpanded = new Set(); // ids of currently-expanded fold groups
 // auto-revalidate on every open — a manual "Refresh all" forces a reload.
 // Overridable via the global `history_cache_ttl_min` setting.
 let _histLedgerCacheRepo = "";
+let _histGen = 0; // bumped on project reset: late responses from the old project are dropped (#3073)
 let _histLedgerCacheAt = 0;
 let _HIST_LEDGER_TTL_MS = 300000;
 let _histLedgerInflight = null;
@@ -80,6 +81,7 @@ let _histSearchText = "";
 let _histTidyOpen = false;
 
 export function _histResetLedgerCache() {
+  _histGen += 1;
   _histLedgerData = [];
   globalThis._histLedgerData = _histLedgerData;
   _histTotal = 0;
@@ -2851,6 +2853,7 @@ export async function _histLoadLedger(repo, opts) {
   if (!hasCache && !background) _histShowLedgerSkeleton();
   else if (hasCache && !background) _histRenderLedger(_histLedgerData);
 
+  const gen = _histGen;
   const loadPromise = (async () => {
     try {
       const settingsUrl = `/api/projects/${encodeURIComponent(_slug)}/settings`;
@@ -2870,6 +2873,7 @@ export async function _histLoadLedger(repo, opts) {
         fetch(historyUrl),
         fetch(countsUrl).catch(() => null),
       ]);
+      if (gen !== _histGen) return;
       if (cresp && cresp.ok) {
         try {
           _histCounts = await cresp.json();
@@ -2896,6 +2900,7 @@ export async function _histLoadLedger(repo, opts) {
         return;
       }
       const data = await resp.json();
+      if (gen !== _histGen) return;
       const sprints = data.sprints || [];
       _histLedgerData = sprints;
       globalThis._histLedgerData = sprints;

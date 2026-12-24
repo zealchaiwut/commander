@@ -738,6 +738,24 @@ def _finish_summary_error(finish_result) -> str | None:
         return None
 
 
+def _finish_errors(finish_result) -> tuple[list[str], bool]:
+    """(errors, merge_failed) from a finish result (dict or JSONResponse).
+
+    Errors starting with "PR merge" mean the sprint PR was not merged; any other
+    error (issue close, plan.json) happened after a successful merge (#3093).
+    """
+    import json as _json
+    data = finish_result
+    if not isinstance(data, dict):
+        try:
+            data = _json.loads(finish_result.body)
+        except Exception:  # noqa: BLE001
+            data = {}
+    errors = [str(e) for e in (data.get("errors") or [])]
+    merge_failed = any(e.startswith("PR merge") for e in errors)
+    return errors, merge_failed
+
+
 def _rerecord_baseline_after_merge(repo: str, project_root) -> None:
     """Refresh the project's test baseline after a merge into develop (#3083).
 
@@ -865,19 +883,30 @@ async def complete_after_dispatch_endpoint(
             "errors": gate["errors"],
         }
     if body.uat_signoff:
-        finish_result = await _run_finish(pr_url, merge_pr=not gate["already_merged"])
-        _rerecord_baseline_after_merge(body.project, project_root)
+        merge_failed = False
+        finish_errors: list[str] = []
+        finish_result = None
+        try:
+            finish_result = await _run_finish(pr_url, merge_pr=not gate["already_merged"])
+            finish_errors, merge_failed = _finish_errors(finish_result)
+        except HTTPException as exc:
+            # finish aborts before merging (409 merge_failed etc.): nothing merged.
+            merge_failed = True
+            finish_errors = [f"finish failed: {exc.detail}"]
+        merged = not merge_failed
+        if merged:
+            _rerecord_baseline_after_merge(body.project, project_root)
         return {
             "preview": False,
-            "ok": True,
-            "merged": True,
+            "ok": merged,
+            "merged": merged,
             "uat_signoff": True,
             "sprint_pr": lookup["sprint_pr"],
             "uat_tickets": lookup.get("uat_tickets") or [],
             "finish_result": finish_result,
-            "errors": [],
+            "errors": finish_errors,
             # finish already updated the summary issue; just surface its result.
-            "summary_error": _finish_summary_error(finish_result),
+            "summary_error": _finish_summary_error(finish_result) if finish_result is not None else None,
         }
 
     ok, detail = _merge_pr(pr_url, body.project)

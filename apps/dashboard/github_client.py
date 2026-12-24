@@ -542,7 +542,7 @@ def edit_label(old_name: str, new_name: str, description: str | None = None,
 def assign_sprint(issue_id: int, sprint_num: int | None, repo_name: str | None = None) -> None:
     """Assign (or remove) a sprint-N label on an issue.
 
-    If sprint_num is None, removes all sprint-* labels (move to backlog).
+    If sprint_num is None, removes all sprint-* labels and adds 'backlog'.
     If sprint_num is set, ensures the label exists, removes other sprint-* labels
     and removes the 'backlog' label if present, then adds sprint-N.
     """
@@ -556,10 +556,13 @@ def assign_sprint(issue_id: int, sprint_num: int | None, repo_name: str | None =
 
     if sprint_num is None:
         # Remove all sprint labels (ticket moves to backlog)
-        if current_sprint_labels:
+        to_add_backlog = "backlog" not in current_labels
+        if current_sprint_labels or to_add_backlog:
             cmd = ["issue", "edit", str(issue_id), "--repo", r]
             for lbl in current_sprint_labels:
                 cmd += ["--remove-label", lbl]
+            if to_add_backlog:
+                cmd += ["--add-label", "backlog"]
             _run(*cmd)
     else:
         ensure_sprint_label(sprint_num, repo_name=repo_name)
@@ -809,10 +812,13 @@ def assign_sprint_by_label(issue_id: int, sprint_label: str | None,
     current_sprint_labels = [lbl for lbl in current_labels if SPRINT_LABEL_RE_ALL.match(lbl)]
 
     if sprint_label is None:
-        if current_sprint_labels:
+        to_add_backlog = "backlog" not in current_labels
+        if current_sprint_labels or to_add_backlog:
             cmd = ["issue", "edit", str(issue_id), "--repo", r]
             for lbl in current_sprint_labels:
                 cmd += ["--remove-label", lbl]
+            if to_add_backlog:
+                cmd += ["--add-label", "backlog"]
             _run(*cmd)
         invalidate(f"issues:{r}:")
         return

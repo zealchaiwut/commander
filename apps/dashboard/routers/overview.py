@@ -209,7 +209,8 @@ def _project_rows(proj: dict) -> list[dict]:
                        reason="Sprint PR ready to merge")
     for s in sprints:
         n_uat = _resolver.uat_waiting_count(s, by_sprint.get(s, []))  # shared with Plan (#3056)
-        if s not in taken and lifecycle.get(s) != "deleted" and n_uat:
+        # A running sprint is not waiting for sign-off yet (#3087).
+        if s not in taken and s not in running_now and lifecycle.get(s) != "deleted" and n_uat:
             sprint_row("uat_waiting", s, "sign_off", "Sign off",
                        f"{base}?view=history&sprint={s}&action=signoff",
                        reason=f"{n_uat} ticket{'s' if n_uat != 1 else ''} waiting for sign-off",

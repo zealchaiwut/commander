@@ -7600,8 +7600,7 @@ ${log || ""}`;
   function planMenuHtml(label, display, canDelete, ticketCount = 0) {
     const l = _esc5(label);
     const hasTickets = ticketCount > 0;
-    const delOk = canDelete && !hasTickets;
-    const delDisabled = delOk ? "" : ` disabled aria-disabled="true" title="${hasTickets ? "Move the tickets to backlog first" : "Only draft sprints can be deleted"}"`;
+    const delDisabled = canDelete ? "" : ' disabled aria-disabled="true" title="Only draft sprints can be deleted"';
     const moveDisabled = hasTickets ? "" : ' disabled aria-disabled="true" title="No tickets to move"';
     const item = (act, text, extra = "", cls = "") => `<button type="button" role="menuitem" class="plan-row-menu-item${cls}" data-menu-action="${act}" data-label="${l}"${extra}>${text}</button>`;
     return `<button type="button" class="plan-row-btn plan-row-more" aria-haspopup="menu" aria-expanded="false"
@@ -7613,7 +7612,7 @@ ${log || ""}`;
       ${item("reconcile", "Reconcile")}
       ${item("copy-dispatch", "Copy dispatch command")}
       ${item("copy-overnight", "Copy overnight command")}
-      ${item("delete", "Delete empty sprint", delDisabled, " plan-row-menu-item--danger")}
+      ${item("delete", "Delete sprint", delDisabled, " plan-row-menu-item--danger")}
     </div>`;
   }
   function planSprintRowHtml(label, opts) {

@@ -92,7 +92,9 @@
   }
 
   function skeletonHtml() {
-    var h = '<div class="ss-brand"><b>Commander</b></div><div class="ss-hdr">PROJECTS</div>' +
+    var h = '<div class="ss-brand"><b>Commander</b></div>' +
+      '<a class="ss-item" href="/" data-ref="shell.sidebar.overview">Overview<span class="ss-badge ss-badge-loading" data-ref="shell.sidebar.attention-badge" aria-busy="true"><span class="ss-spin" role="presentation"></span></span></a>' +
+      '<div class="ss-hdr">PROJECTS</div>' +
       '<div class="ss-projects" data-ref="shell.sidebar.skeleton" aria-busy="true">';
     for (var i = 0; i < 3; i++) h += '<div class="ss-skel" aria-hidden="true"></div>';
     return h + "</div>";
@@ -174,6 +176,7 @@
     ".ss-env-uat{background:var(--color-warn);color:var(--color-warn-fg)}.ss-env-dev{background:var(--color-info);color:var(--color-info-fg)}" +
     ".ss-toggle{display:none;margin-left:auto;background:none;border:0;cursor:pointer;font-size:16px;color:var(--text-muted);border-radius:6px}" +
     ".ss-build{margin-top:8px;padding:0 10px;font:12px ui-monospace,monospace;color:var(--text-sub);overflow:hidden;text-overflow:ellipsis}" +
+    ".ss-badge-loading{background:transparent;padding:1px 0}.ss-spin{display:inline-block;width:14px;height:14px;box-sizing:border-box;border:2px solid var(--border);border-top-color:var(--blue,#2563eb);border-radius:50%;animation:ss-spin .8s linear infinite;vertical-align:middle}@keyframes ss-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.ss-spin{animation:none}}" +
     ".ss-skel{height:28px;border-radius:6px;background:linear-gradient(90deg,var(--surface-2),var(--border),var(--surface-2))}" +
     ".ss-item:focus-visible,.ss-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}" +
     "@media (pointer:coarse){.ss-item{min-height:44px}.ss-toggle{min-width:44px;min-height:44px}}" +

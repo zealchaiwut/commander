@@ -175,6 +175,8 @@ export function usageChipsHtml(summary) {
   }).join("");
 }
 
+import { createSection, setCountPending, setCount, shimmerListHtml } from "../shared/loading.js";
+
 async function _json(url, init) {
   const r = await fetch(url, init);
   if (!r.ok) throw new Error(url + " → " + r.status);
@@ -204,17 +206,36 @@ export function renderAttention(snapshot, sinks, now) {
   return rows;
 }
 
-export async function loadAttention(root, fetcher) {
+function applyAttention(root, data) {
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
-  const data = await (fetcher || _json)("/api/overview/attention");
   const sum = root.querySelector('[data-ref="overview.summary"]');
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
   renderAttention(data, {
     list: (html) => { host.innerHTML = html; },
     summary: (t) => { if (sum) sum.textContent = t; },
-    badge: (t) => { if (cnt) cnt.textContent = t; },
+    badge: (t) => { if (cnt) setCount(cnt, t); },
   });
+}
+
+export async function loadAttention(root, fetcher) {
+  const data = await (fetcher || _json)("/api/overview/attention");
+  applyAttention(root, data);
   return data;
+}
+
+/** First load goes through the shared section loader (shimmer, spinner words, Retry);
+ *  later calls with {background:true} keep the rows on screen. */
+export function attentionSection(root, fetcher) {
+  const host = root.querySelector('[data-ref="overview.needs-attention"]');
+  const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
+  const sec = createSection({
+    host, statusEl: root.querySelector('[data-ref="overview.needs-attention.status"]'),
+    label: "Loading what needs you…", noun: "what needs attention", shimmer: () => shimmerListHtml(4),
+  });
+  setCountPending(cnt);
+  const reload = (o) => sec.load(({ signal }) => (fetcher || _json)("/api/overview/attention", { signal }),
+    (data) => applyAttention(root, data), o);
+  return { section: sec, load: reload };
 }
 
 /** "Autopilot running · 2 projects · ends ~02:30"; empty string when no run is active (#3030). */
@@ -283,7 +304,5 @@ export function mount(root) {
   loadAutopilotChip(root);
   if (globalThis.commanderOverviewTable) globalThis.commanderOverviewTable.loadProjects(root);
   if (globalThis.commanderOverviewEnv) globalThis.commanderOverviewEnv.loadEnvironments(root);
-  return loadAttention(root).catch((e) => {
-    host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
-  });
+  return attentionSection(root).load();
 }

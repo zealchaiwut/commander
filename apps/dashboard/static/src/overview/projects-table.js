@@ -3,6 +3,7 @@
  * Rows come from GET /api/overview/projects; nothing is hard-coded.
  */
 import { esc } from "./needs-attention.js";
+import { createSection, shimmerTableHtml } from "../shared/loading.js";
 
 export const EMPTY = "—";
 
@@ -151,16 +152,16 @@ export function tableHtml(projects) {
       '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
 }
 
-export async function loadProjects(root, fetcher) {
+export async function loadProjects(root, fetcher, opts) {
   const host = root.querySelector('[data-ref="overview.projects-table"]');
   if (!host) return null;
-  const f = fetcher || (async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(u + " → " + r.status); return r.json(); });
-  try {
-    const data = await f("/api/overview/projects");
+  const f = fetcher || (async (u, init) => { const r = await fetch(u, init); if (!r.ok) throw new Error(u + " → " + r.status); return r.json(); });
+  const sec = createSection({
+    host, statusEl: root.querySelector('[data-ref="overview.projects.status"]'),
+    label: "Loading projects…", noun: "projects",
+    shimmer: () => shimmerTableHtml(COLUMNS, ["70%", "60%", "50%", "70%", "50%", "40%", "50%", "30%", "30%"], 4),
+  });
+  return sec.load(({ signal }) => f("/api/overview/projects", { signal }), (data) => {
     host.innerHTML = tableHtml(data.projects);
-    return data;
-  } catch (e) {
-    host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc(e.message) + "</p>";
-    return null;
-  }
+  }, opts);
 }

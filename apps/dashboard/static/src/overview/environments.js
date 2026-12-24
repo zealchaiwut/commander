@@ -4,6 +4,7 @@
  * GET /api/projects/{slug}/environments/{env}/run-state. No new endpoints.
  */
 import { esc } from "./needs-attention.js";
+import { createSection, shimmerTableHtml } from "../shared/loading.js";
 
 export const EMPTY = "—";
 export const COLUMNS = ["Env", "Branch", "Commit", "Status", "Port", "Drift"];
@@ -84,8 +85,8 @@ function manageLink(project) {
     '" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration=\'underline\'" onmouseout="this.style.textDecoration=\'none\'">Manage in More › Deploy</a></div>';
 }
 
-async function defaultFetch(u) {
-  const r = await fetch(u);
+async function defaultFetch(u, init) {
+  const r = await fetch(u, init);
   if (!r.ok) throw new Error(u + " → " + r.status);
   return r.json();
 }
@@ -105,22 +106,20 @@ export async function loadStates(cards, f) {
   return states;
 }
 
-export async function loadEnvironments(root, fetcher) {
+export async function loadEnvironments(root, fetcher, opts) {
   const host = root.querySelector('[data-ref="overview.environments"]');
   if (!host) return null;
   const f = fetcher || defaultFetch;
-  if (host.style) host.style.minHeight = "220px"; // reserve space so the page does not jump while loading
-  host.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading environments"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div></div>';
-  try {
-    const data = await f("/api/deploy/overview");
+  const sec = createSection({
+    host, statusEl: root.querySelector('[data-ref="overview.environments.status"]'),
+    label: "Loading environments…", noun: "environments",
+    shimmer: () => shimmerTableHtml(COLUMNS, ["40%", "60%", "60%", "60%", "40%", "50%"], 3),
+  });
+  return sec.load(({ signal }) => f("/api/deploy/overview", signal ? { signal } : undefined), async (data) => {
     const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
     const cards = (data && data.environments || []).filter((c) => c && c.project && c.env && (!reg || reg.has(c.project)));
     host.innerHTML = tableHtml(cards, {});
     const states = await loadStates(cards, f);
     host.innerHTML = tableHtml(cards, states);
-    return data;
-  } catch (e) {
-    host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc(e.message) + "</p>";
-    return null;
-  }
+  }, opts);
 }

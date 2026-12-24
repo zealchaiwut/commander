@@ -1,0 +1,7 @@
+Reviewer complete: sprint-41 has no blockers. I posted the review on #389 and opened follow-up #390.
+
+I reviewed the merged diffs for #382–#388 against their specs by reading them only. I did not run the test suite, so the baseline of 20 failing tests is the #388 coder's figure. I also skipped the visual gap review (Step 2.5), because I didn't check UAT from this headless run.
+
+- **#382–#385, #387, #388:** every acceptance criterion I checked is covered in the diffs.
+- **#386:** voice notes are stored per page and reply updates filter by `page_id`. The draft-check path still reads the old global voice-notes key, so per-page notes never reach its prompts. That is the follow-up, #390 (`gather_diagnosis_evidence` called without a page id). The same gap exists in `scripts/analyze_gold_claude.py:1903`.
+- **Unconfirmed assumption:** #387 sends the Meta token as an `Authorization: Bearer` header. Tests use fakes, so one real pull at UAT should confirm it works.

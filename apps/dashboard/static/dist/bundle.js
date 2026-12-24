@@ -11361,7 +11361,9 @@ ${log || ""}`;
     if (!sf || !sf.message)
       return "";
     const link = run.run_id && sf.log_path ? ` <a class="run-hdr-sf-log" data-ref="run.header.sprint-failure-log" target="_blank" rel="noopener" href="/api/sprints/dispatch/${encodeURIComponent(run.run_id)}/sprint-log">Log</a>` : "";
-    return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc8(sf.message)}${link}</div>`;
+    const tests = Array.isArray(run.sprint_failure_tests) ? run.sprint_failure_tests : [];
+    const list = tests.length ? `<ul class="run-hdr-sf-tests" data-ref="run.header.sprint-failure-tests">` + tests.slice(0, 20).map((t) => `<li class="mono">${_esc8(t)}</li>`).join("") + (tests.length > 20 ? `<li>and ${tests.length - 20} more (see log)</li>` : "") + `</ul>` : "";
+    return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc8(sf.message)}${link}${list}</div>`;
   }
   function runHeaderHtml(run, opts = {}) {
     const { busy = {}, error = "", stopping = false, queue = null } = opts;

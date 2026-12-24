@@ -145,6 +145,8 @@ class DispatchRun:
     # Wrap-up failure owned by the sprint, never a ticket (#2994):
     # {"step": "full_suite", "message": "Full suite: N new failures", "log_path": str|None}.
     sprint_failure: Optional[dict] = None
+    # Test ids behind a full_suite failure, for the Run page (#3083).
+    sprint_failure_tests: Optional[list] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -168,6 +170,7 @@ class DispatchRun:
             "failed_issue": self.failed_issue,
             "failed_step": self.failed_step,
             "sprint_failure": self.sprint_failure,
+            "sprint_failure_tests": self.sprint_failure_tests,
             "reviewer_findings": self.reviewer_findings,
             "outcomes": [o.to_dict() for o in self.outcomes],
             "started_at": self.started_at,
@@ -435,6 +438,7 @@ def dispatch_live_fields(run: dict) -> dict:
         "step_status": run.get("step_status"),
         "failed_issue": run.get("failed_issue"),
         "sprint_failure": run.get("sprint_failure"),
+        "sprint_failure_tests": run.get("sprint_failure_tests"),
         "tickets": list(run.get("tickets") or []),
         "remaining": list(run.get("remaining") or []),
         "outcomes": list(run.get("outcomes") or [])[-10:],
@@ -982,6 +986,91 @@ def parse_follow_up_tickets(text: str) -> list[int]:
 
 
 NO_FINDINGS_DETAIL = "reviewer produced no findings line"
+REVIEW_POSTED_WARNING = "review posted, counts unknown"
+REVIEW_COMMENT_MARKER = "Code Reviewer Report"
+REVIEW_RESULT_FILENAME = "reviewer-result.json"
+_REVIEW_COUNT_KEYS = ("blockers", "suggestions", "nits", "follow_ups", "design_gaps")
+_NOT_COMPLETE_RE = re.compile(r"\b(?:is|are|was|were)\s+not\s+complete\b", re.IGNORECASE)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+
+
+def validate_reviewer_result(data) -> Optional[dict]:
+    """Normalise a structured reviewer result, or None when it is invalid (#3082).
+
+    Required: ``complete`` (bool) and integer ``blockers``, ``suggestions``,
+    ``nits``, ``follow_ups``, ``design_gaps``. ``follow_ups`` may also be a list
+    of issue numbers (its length is the count).
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("complete"), bool):
+        return None
+    out: dict = {"complete": data["complete"]}
+    for key in _REVIEW_COUNT_KEYS:
+        val = data.get(key)
+        if key == "follow_ups" and isinstance(val, list):
+            if not all(isinstance(n, int) and not isinstance(n, bool) for n in val):
+                return None
+            out["follow_up_tickets"] = list(val)
+            val = len(val)
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            return None
+        out[key] = val
+    return out
+
+
+def parse_reviewer_result(text: str, result_file: Optional[Path] = None) -> Optional[dict]:
+    """Structured reviewer result from the result file, else a JSON block in ``text``.
+
+    Never matches prose: a sentence is not a result (#3082).
+    """
+    if result_file is not None:
+        try:
+            got = validate_reviewer_result(
+                json.loads(Path(result_file).read_text(encoding="utf-8")))
+            if got is not None:
+                return got
+        except (OSError, ValueError):
+            pass
+    got = None
+    for m in _JSON_FENCE_RE.finditer(text or ""):
+        try:
+            cand = validate_reviewer_result(json.loads(m.group(1)))
+        except ValueError:
+            continue
+        if cand is not None:
+            got = cand
+    return got
+
+
+def reviewer_says_not_complete(text: str) -> bool:
+    """True when the reviewer's prose says the sprint "is not complete" (#3082)."""
+    return bool(_NOT_COMPLETE_RE.search(text or ""))
+
+
+def review_comment_exists(run: "DispatchRun") -> bool:
+    """True when a review comment is already posted on the sprint summary issue."""
+    if not run.summary_issue_number or not run.repo:
+        return False
+    try:
+        import github_client  # noqa: PLC0415
+
+        raw = github_client._run("issue", "view", str(run.summary_issue_number),
+                                 "--repo", run.repo, "--json", "comments")
+        comments = json.loads(raw).get("comments") or []
+        return any(REVIEW_COMMENT_MARKER in (c.get("body") or "") for c in comments)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def build_reviewer_result_retry_prompt(run: "DispatchRun", result_file: Path) -> str:
+    """Prompt asking the reviewer for only its result, without reviewing again."""
+    return (
+        f"You already reviewed {run.repo} / {run.sprint_label} and posted the review. "
+        "Do NOT review again, do not post another comment and do not open tickets.\n"
+        f"Write only your result as JSON to {result_file} with exactly these keys: "
+        '{"complete": true|false, "blockers": N, "suggestions": N, "nits": N, '
+        '"follow_ups": N, "design_gaps": N}. '
+        "`complete` is false when the sprint is not complete. Then exit.\n"
+    )
 
 
 def _review_soft_fail() -> bool:
@@ -1602,6 +1691,7 @@ def _gate_sprint_pr(
     """
     from services.sprint_manager.commander_paths import discover_commander_dir
     from services.sprint_manager.merge_baseline import (
+        MergeCheck,
         check_against_baseline,
         collection_failed,
         load_baseline,
@@ -1620,15 +1710,21 @@ def _gate_sprint_pr(
 
     baseline = load_baseline(repo or "", commander_dir)
     if baseline is None:
-        # AC4 of #2329: "Neither merge may bypass it." Skipping here would be a
-        # bypass — and not a hypothetical one: per-ticket merges can be waved
-        # through with --override-baseline, so "the per-ticket gate already
-        # checked" does not hold. #2316's rule is that an unmeasured project is
-        # not a safe one, and a missing baseline refuses.
-        return False, (
-            f"no baseline recorded for {repo} — record one with "
-            f"scripts/record_test_baseline.py before the sprint PR can open"
+        # #3083: an unmeasured project is still not a safe one (#2316), but
+        # failing the sprint on it blamed every run for old failures. Measure
+        # develop first and compare against that. If it cannot be measured the
+        # gate still refuses — a branch never sets its own baseline.
+        from services.sprint_manager.baseline_recorder import record_baseline_from_ref
+
+        baseline, rec_msg = record_baseline_from_ref(
+            repo=repo or "", cwd=cwd, commander_dir=commander_dir,
+            ref=target, python=python,
         )
+        if baseline is None:
+            return False, (
+                f"no baseline recorded for {repo} and recording one from "
+                f"{target} failed: {rec_msg}"
+            )
 
     # shlex, not str.split: since #2339 a recorded baseline carries
     # `tests/ -q -m "not live_http"`, and str.split would hand pytest the
@@ -1671,7 +1767,7 @@ def _gate_sprint_pr(
         except Exception:  # noqa: BLE001
             pass
 
-    def _measure(attempt: int):
+    def _measure(attempt: int, extra_args: Optional[list] = None):
         """One pytest run in a fresh worktree -> (rc, output, error_msg)."""
         tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
         wt = str(Path(tmpdir) / "wt")
@@ -1691,7 +1787,7 @@ def _gate_sprint_pr(
                 )
             try:
                 py_kw = {"python": python} if python else {}
-                result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
+                result = run_pytest(extra_args or pytest_args, cwd=wt, timeout=timeout, **py_kw)
                 out = (result.stdout or "") + (result.stderr or "")
                 rc = result.returncode
                 _write_log(f"# pytest rc={rc}\n{out}", attempt)
@@ -1759,8 +1855,56 @@ def _gate_sprint_pr(
         errored_now=errored_now,
         erroring_test_ids_now=error_ids,
     )
+    # #3083: fail only for tests that pass on the baseline commit and fail on
+    # the sprint branch, after one re-run of those tests. A baseline that holds
+    # ids decides on ids alone; the raw count is not a verdict (it rises when a
+    # flaky baseline test happens to fail).
+    if not check.allowed and passed_now + failed_now > 0 and (
+        baseline.failed_test_ids or not baseline.failed
+    ):
+        from services.sprint_manager.merge_baseline import (
+            MAX_RETRY_IDS,
+            flaky_ids_after_rerun,
+            new_failure_candidates,
+        )
+
+        base_fail = set(baseline.failed_test_ids or [])
+        cands = sorted(set(failed_ids) - base_fail)
+        if baseline.errored_test_ids is not None:
+            new_err = sorted(set(error_ids) - set(baseline.errored_test_ids))
+        else:
+            new_err = []
+        if cands and len(cands) <= MAX_RETRY_IDS:
+            _rc2, out2, err2 = _measure(3, ["-q", "-p", "no:cacheprovider", *cands])
+            if not err2:
+                flaky = set(flaky_ids_after_rerun(cands, out2))
+                cands = [c for c in cands if c not in flaky]
+        if not cands and not new_err:
+            return True, (
+                f"no new failures against baseline {baseline.recorded_from_sha[:8] or baseline.recorded_from_ref}: "
+                f"{failed_now} failing, all already failing or flaky"
+            )
+        check = MergeCheck(
+            allowed=False,
+            reason=f"{len(cands) + len(new_err)} test(s) pass on the baseline and fail on {sprint_branch}",
+            new_failing_tests=cands, new_erroring_tests=new_err,
+            failed_now=failed_now, failed_baseline=baseline.failed,
+            errored_now=errored_now, errored_baseline=baseline.errored or 0,
+        )
+
     summary = check.summary()
     return check.allowed, f"{summary} (gate log: {log_path})" if not check.allowed else summary
+
+
+def _full_suite_failed_tests(gate_error: str) -> list[str]:
+    """Test ids the gate named as new failures/errors (#3083)."""
+    text = gate_error or ""
+    out: list[str] = []
+    for marker in ("not failing in the baseline:", "not erroring in the baseline:"):
+        if marker in text:
+            chunk = text.split(marker, 1)[1].split("\n\n", 1)[0]
+            out += re.findall(r"^\s+- (\S+)", chunk, re.M)
+    return out
 
 
 def _full_suite_failure(gate_error: str) -> dict:
@@ -1861,6 +2005,76 @@ def _wrapup_skipped(step: str) -> bool:
     return False
 
 
+def _reviewer_result_path(run: "DispatchRun", repo_root: Path) -> Path:
+    return dispatch_log_path(run.run_id, 0, "reviewer", repo_root).with_name(
+        REVIEW_RESULT_FILENAME)
+
+
+def _settle_reviewer(run, detail, spawn, step_cwd, config, baseline_note,
+                     spawn_kwargs, repo_root) -> bool:
+    """Read the reviewer's structured result and decide whether the sprint goes on (#3082).
+
+    1. Result file / JSON block. 2. If absent or invalid, ask once more for only
+    the result. 3. Still absent: a posted review comment lets the sprint continue
+    with a warning; no comment fails the step. Blockers above 0, or a review that
+    says the sprint is not complete, stop the merge.
+    """
+    result_file = _reviewer_result_path(run, repo_root)
+    texts = [detail]
+    result = parse_reviewer_result(detail, result_file)
+    if (result is None and parse_reviewer_line(detail) is None
+            and not reviewer_says_not_complete(detail)):
+        retry_ok, retry_detail = spawn(
+            "reviewer", 0, run.repo,
+            cwd=step_cwd, baseline_note=baseline_note,
+            prompt=build_reviewer_result_retry_prompt(run, result_file),
+            model=_wrapup_model("reviewer", config), **spawn_kwargs)
+        if retry_ok:
+            texts.append(retry_detail)
+            result = parse_reviewer_result(retry_detail, result_file)
+    outcome = run.outcomes[-1]
+    run.reviewer_follow_ups = parse_follow_up_tickets("\n".join(texts))
+    if result is not None:
+        run.reviewer_findings = {k: v for k, v in result.items() if k != "follow_up_tickets"}
+        if result.get("follow_up_tickets"):
+            run.reviewer_follow_ups = result["follow_up_tickets"]
+        if result["blockers"] > 0:
+            outcome.ok = False
+            outcome.detail = f"reviewer found {result['blockers']} blockers"
+            return False
+        if not result["complete"]:
+            outcome.ok = False
+            outcome.detail = "reviewer says the sprint is not complete"
+            return False
+        return True
+    # No structured result. A prose "not complete" still stops the merge.
+    if any(reviewer_says_not_complete(t) for t in texts):
+        run.reviewer_findings = None
+        outcome.ok = False
+        outcome.detail = "reviewer says the sprint is not complete"
+        return False
+    legacy = parse_reviewer_line("\n".join(texts))
+    if legacy is not None:
+        run.reviewer_findings = legacy
+        if legacy["blockers"] > 0:
+            outcome.ok = False
+            outcome.detail = f"reviewer found {legacy['blockers']} blockers"
+            return False
+        return True
+    run.reviewer_findings = None
+    if review_comment_exists(run):
+        run.reviewer_warning = REVIEW_POSTED_WARNING
+        outcome.detail = f"warning: {REVIEW_POSTED_WARNING}"
+        return True
+    if _review_soft_fail():
+        run.reviewer_warning = NO_FINDINGS_DETAIL
+        outcome.detail = f"warning: {NO_FINDINGS_DETAIL}"
+        return True
+    outcome.ok = False
+    outcome.detail = NO_FINDINGS_DETAIL
+    return False
+
+
 def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None) -> str:
     """Prompt for a once-per-sprint wrap-up agent (reviewer / documentor)."""
     branch = run.sprint_branch or "(no sprint branch)"
@@ -1870,7 +2084,7 @@ def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None
         inputs = "".join(
             f"{k}={refs.get(k) or '(unavailable)'}\n"
             for k in ("REPO", "SPRINT_LABEL", "SPRINT_SUMMARY_ISSUE",
-                      "SPRINT_BRANCH", "BASE_REF", "HEAD_REF"))
+                      "SPRINT_BRANCH", "BASE_REF", "HEAD_REF", "REVIEW_RESULT_FILE"))
         return (
             f"You are the sprint reviewer for {run.repo} / {run.sprint_label}.\n"
             f"Sprint branch: {branch}\n"
@@ -1881,7 +2095,9 @@ def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None
             "diffs vs their specs, post one structured review comment on "
             "SPRINT_SUMMARY_ISSUE, open follow-up tickets for non-blockers, then "
             "exit. Never ask for input — if an input is missing, still review and "
-            "print the `Reviewer complete:` line with the reason. "
+            "report the reason in the result. Report your result as JSON in the file "
+            "named by REVIEW_RESULT_FILE (also print it as a ```json block) with keys "
+            "complete, blockers, suggestions, nits, follow_ups, design_gaps. "
             "Do not open the sprint→develop PR — dispatch owns that.\n"
             "UAT_BASE_URL, UAT_DEPLOYED_SHA and AGENT_BROWSER are set in your "
             "environment for the visual gap review (Step 2.5); when AGENT_BROWSER "
@@ -2627,7 +2843,14 @@ def _execute_run_inner(
             spawn_kwargs = {}
             if step == "reviewer":
                 refs = reviewer_refs(run, step_cwd)
-                spawn_kwargs["extra_env"] = {**reviewer_env(run.repo), **refs}
+                result_file = _reviewer_result_path(run, repo_root)
+                try:
+                    result_file.unlink()
+                except OSError:
+                    pass
+                spawn_kwargs["extra_env"] = {
+                    **reviewer_env(run.repo), **refs,
+                    "REVIEW_RESULT_FILE": str(result_file)}
             _CURRENT.last_usage = None
             _CURRENT.stop_reason = None
             _spawn_started = _now()
@@ -2646,16 +2869,8 @@ def _execute_run_inner(
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
             _emit(run, "step_finished", step=step, ok=ok)
             if ok and step == "reviewer":
-                run.reviewer_findings = parse_reviewer_line(detail)
-                run.reviewer_follow_ups = parse_follow_up_tickets(detail)
-                if run.reviewer_findings is None:
-                    if _review_soft_fail():
-                        run.reviewer_warning = NO_FINDINGS_DETAIL
-                        run.outcomes[-1].detail = f"warning: {NO_FINDINGS_DETAIL}"
-                    else:
-                        ok = False
-                        run.outcomes[-1].ok = False
-                        run.outcomes[-1].detail = NO_FINDINGS_DETAIL
+                ok = _settle_reviewer(run, detail, spawn, step_cwd, config,
+                                      baseline_note, spawn_kwargs, repo_root)
 
             if not ok and stop_requested(run.run_id, repo_root):
                 return _stopped(run, repo_root, None, step)
@@ -2705,6 +2920,7 @@ def _execute_run_inner(
             run.failed_step = "full_suite"
             run.error = run.sprint_pr_error
             run.sprint_failure = _full_suite_failure(run.sprint_pr_error)
+            run.sprint_failure_tests = _full_suite_failed_tests(run.sprint_pr_error) or None
 
     if run.failed_tickets and run.status == "done":
         run.stop_reason = "completed_with_failures"

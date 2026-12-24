@@ -252,7 +252,7 @@
       var status = cs() && cs().getLatest ? cs().getLatest() : null;
       st = { ctx: ctx, mode: "overnight", signoff: true, autopilot: false, ap: null, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
       opener = doc.activeElement;
-      root = doc.createElement("div"); root.className = "mds-root"; root.setAttribute("data-ref", "m.dispatch");
+      root = doc.createElement("div"); root.className = "mds-root ms-keep"; root.setAttribute("data-ref", "m.dispatch");
       root.innerHTML = sheetHtml(ctx, st);
       doc.body.appendChild(root);
       prevOverflow = doc.body.style.overflow; doc.body.style.overflow = "hidden"; doc.body.classList.add("mds-lock");

@@ -168,6 +168,16 @@
     }).catch(function (e) { err.textContent = e && e.message ? e.message : "Could not " + act; err.hidden = false; btn.disabled = false; });
   }
 
+  /* Settings row: save the API token ahead of time so a later write never waits on a prompt. */
+  function paintToken(host) {
+    var row = host.querySelector('[data-ref="m.token-row"]'), tk = window.commanderMobileToken;
+    if (!row || !tk) return;
+    var has = tk.hasToken();
+    row.innerHTML = '<div class="mn-token-row" style="display:flex;align-items:center;gap:10px;padding:12px 0"><span class="mn-token-text" style="flex:1;font-size:14px">API token: ' +
+      (has ? "saved on this phone" : "not set") + '</span><button type="button" class="mn-btn" data-token-act="' + (has ? "clear" : "set") +
+      '" style="min-height:44px;padding:0 14px">' + (has ? "Remove" : "Set token") + "</button></div>";
+  }
+
   function mount(doc) {
     var style = doc.createElement("style");
     style.textContent = CSS;
@@ -175,7 +185,8 @@
     var host = doc.createElement("div");
     host.className = "mn-root";
     host.setAttribute("data-ref", "m.now");
-    host.innerHTML = '<div data-ref="m.autopilot"></div><section data-ref="m.running"></section><section data-ref="m.needs-you"></section><section data-ref="m.idle-projects"></section>';
+    host.innerHTML = '<div data-ref="m.autopilot"></div><section data-ref="m.running"></section><section data-ref="m.needs-you"></section><section data-ref="m.idle-projects"></section><section class="mn-token" data-ref="m.token-row"></section>';
+    paintToken(host);
     var stale = doc.createElement("div");
     stale.className = "mn-stale"; stale.setAttribute("role", "status"); stale.setAttribute("data-ref", "m.now.error"); stale.hidden = true;
     stale.textContent = "Can't refresh · showing last snapshot";
@@ -207,6 +218,13 @@
     loadAttention();
 
     host.addEventListener("click", function (ev) {
+      var tb = ev.target.closest && ev.target.closest("[data-token-act]");
+      if (tb && window.commanderMobileToken) {
+        var tk = window.commanderMobileToken;
+        if (tb.getAttribute("data-token-act") === "clear") { tk.clearToken(); paintToken(host); }
+        else tk.prompt().then(function (t) { if (t) tk.setToken(t); paintToken(host); });
+        return;
+      }
       var apb = ev.target.closest && ev.target.closest("[data-ap]");
       if (apb) { apAction(host, apb, state.status && state.status.autopilot); return; }
       var btn = ev.target.closest && ev.target.closest(".mn-need .mn-btn");
@@ -217,7 +235,7 @@
       if (!act) { err.textContent = "Action no longer available."; err.hidden = false; return; }
       if (!act.url) { window.location.href = act.href; return; } // Finish / Fix: existing page handlers
       btn.disabled = true; err.hidden = true;
-      fetch(act.url, { method: act.method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(act.body || {}) })
+      (window.commanderMobileToken ? window.commanderMobileToken.write : fetch.bind(window))(act.url, { method: act.method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(act.body || {}) })
         .then(function (r) {
           if (!r.ok) return r.text().then(function (t) { throw new Error(t || "HTTP " + r.status); });
           state.attention = { rows: (state.attention.rows || []).filter(function (x) { return x.id !== n.row.id; }) };

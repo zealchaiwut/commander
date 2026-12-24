@@ -131,7 +131,7 @@
   }
 
   var CSS = ".mr-root{display:none}@media (max-width:767px){" +
-    "body.mr-active>*:not(.ms-keep):not(.mr-root){display:none!important}" +
+    "body.mr-active>*:not(.ms-keep):not(.mds-toast):not(.mr-root){display:none!important}" +
     "body.mr-active .mr-root{display:flex;flex-direction:column;gap:14px;padding:0 0 16px;box-sizing:border-box;max-width:100vw;font:14px/1.4 Inter,system-ui,sans-serif;color:var(--text,#18181b)}" +
     ".mr-head{display:flex;flex-direction:column;gap:10px;padding:10px 16px 12px;background:var(--surface,#fff);border-bottom:1px solid var(--border,#e4e4e7)}" +
     ".mr-row{display:flex;align-items:center;gap:8px;min-width:0}.mr-grow{flex:1;min-width:0}.mr-right{margin-left:auto}" +

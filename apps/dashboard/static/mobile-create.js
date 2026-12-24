@@ -77,7 +77,7 @@
   }
 
   var CSS = ".mc-root{display:none}@media (max-width:767px){" +
-    "body.mc-active>*:not(.ms-keep):not(.mc-root){display:none!important}" +
+    "body.mc-active>*:not(.ms-keep):not(.mds-toast):not(.mc-root){display:none!important}" +
     "body.mc-active .mc-root{display:flex;flex-direction:column;gap:14px;padding:4px 16px 150px;box-sizing:border-box;max-width:100vw;font:14px/1.4 Inter,system-ui,sans-serif;color:var(--text,#18181b)}" +
     ".mc-target{display:flex;gap:8px}.mc-target select{flex:1;min-width:0;min-height:44px;border:1px solid #d4d4d8;border-radius:10px;padding:0 10px;font:600 14px Inter,sans-serif;background:#fff}" +
     ".mc-seg{flex:1.3;display:flex;background:#e4e4e7;border-radius:10px;padding:4px}.mc-seg button{flex:1;min-height:36px;border:0;background:transparent;border-radius:8px;font:600 13px Inter,sans-serif;color:#52525b}" +

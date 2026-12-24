@@ -226,14 +226,47 @@ def _ensure_tables(conn) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS notifier_state (k TEXT PRIMARY KEY, v INTEGER NOT NULL)")
 
 
+_TS_CACHE: dict = {}
+
+
+def _tailscale_host() -> str:
+    """Tailscale MagicDNS name (or IP) of this machine; '' when unavailable. Cached."""
+    if "host" in _TS_CACHE:
+        return _TS_CACHE["host"]
+    host = ""
+    try:
+        import json as _json  # noqa: PLC0415
+        import shutil as _shutil  # noqa: PLC0415
+        import subprocess as _sp  # noqa: PLC0415
+        exe = _shutil.which("tailscale") or ("/usr/local/bin/tailscale" if os.path.exists("/usr/local/bin/tailscale") else "")
+        if exe:
+            out = _sp.run([exe, "status", "--json"], capture_output=True, text=True, timeout=5).stdout
+            me = (_json.loads(out) or {}).get("Self") or {}
+            host = str(me.get("DNSName") or "").rstrip(".") or next(iter(me.get("TailscaleIPs") or []), "")
+    except Exception:  # noqa: BLE001
+        host = ""
+    if host:
+        _TS_CACHE["host"] = host  # do not cache a miss: tailscale may come up later
+    return host
+
+
 def _base_url() -> str:
-    return (os.environ.get("COMMANDER_PUBLIC_URL") or "http://localhost:8000").rstrip("/")
+    """Phone-reachable base URL: COMMANDER_PUBLIC_URL, else the Tailscale address."""
+    explicit = (os.environ.get("COMMANDER_PUBLIC_URL") or "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    host = _tailscale_host()
+    if host:
+        return f"http://{host}:{os.environ.get('COMMANDER_PORT') or 8000}"
+    return "http://localhost:8000"
 
 
 def _kinds_for(ev: dict) -> list[str]:
     t, p = ev.get("type"), ev.get("payload") or {}
     if t == "ticket_failed":
         return ["ticket_failed"]
+    if t == "run_interrupted":
+        return ["server_restarted"]
     if t == "run_stopped" and p.get("stop_reason") == "stalled":
         return ["run_stalled"]
     if t == "run_finished":
@@ -241,20 +274,32 @@ def _kinds_for(ev: dict) -> list[str]:
     return []
 
 
+def _phone_link(repo: str) -> str:
+    """Phone Run page for the project's sprint."""
+    slug = repo.split("/")[-1] if repo else ""
+    if not slug:
+        return _base_url()
+    return f"{_base_url()}/project/{slug}/sprint-mgmt?view=run"
+
+
 def build_message(kind: str, ev: dict) -> tuple[str, str, str]:
+    """Title/body hold project, sprint and ticket number only (no logs, code or tokens)."""
     p = ev.get("payload") or {}
-    repo, ticket, run_id = ev.get("project") or "", ev.get("ticket"), ev.get("run_id")
-    run_link = f"{_base_url()}/api/sprints/dispatch/{run_id}" if run_id else _base_url()
-    sprint = p.get("sprint") or ""
+    repo, ticket = ev.get("project") or "", ev.get("ticket")
+    sprint = str(p.get("sprint") or "")
+    where = " · ".join(x for x in (repo.split("/")[-1], sprint) if x) or "Commander"
+    link = _phone_link(repo)
     if kind == "ticket_failed":
-        link = f"https://github.com/{repo}/issues/{ticket}" if repo and ticket else run_link
-        detail = str(p.get("detail") or "")[:200]
-        return (f"Ticket #{ticket} failed", f"Step {ev.get('step') or '?'} failed. {detail}".strip(), link)
+        return (f"Ticket #{ticket} failed", where, link)
     if kind == "run_finished":
-        return ("Run finished", f"Run {run_id} finished with status {p.get('status') or 'unknown'}.", run_link)
+        if p.get("status") == "failed":
+            return ("Sprint failed", where, link)
+        return ("Run finished", where, link)
     if kind == "run_stalled":
-        return ("Run stalled", f"Run {run_id} stalled at step {ev.get('step') or '?'}.", run_link)
-    return ("Sprint waiting for sign-off", f"Run {run_id} completed; the sprint is awaiting your sign-off.", run_link)
+        return ("Run stalled", where, link)
+    if kind == "server_restarted":
+        return ("Server restarted, run interrupted", where, link)
+    return ("Sprint waiting for sign-off", where, link)
 
 
 def process_new_events(channels: Optional[list[Notifier]] = None) -> int:

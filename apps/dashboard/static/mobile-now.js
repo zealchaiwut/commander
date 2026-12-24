@@ -114,6 +114,19 @@
 
   function setHtml(el, html) { if (el.innerHTML !== html) el.innerHTML = html; } // no-op when unchanged: no flash on refresh
 
+  /* No-channel warning (#3088): shown until ntfy or Web Push is set. */
+  function warnEl(doc) {
+    var w = doc.createElement("a");
+    w.setAttribute("data-ref", "m.notif-warning"); w.setAttribute("role", "alert");
+    w.hidden = true;
+    w.href = "/project/commander/settings";
+    w.style.cssText = "display:block;box-sizing:border-box;min-height:44px;margin:8px 16px;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font:600 13px Inter,system-ui,sans-serif;text-decoration:none";
+    w.textContent = "No notification channel set. A failed sprint will go unnoticed. Set up ntfy in Settings.";
+    fetch("/api/notifications/channel").then(function (r) { return r.json(); })
+      .then(function (c) { w.hidden = !c || c.active !== "none"; }).catch(function () {});
+    return w;
+  }
+
   function render(host, status, attention) {
     setHtml(host.querySelector('[data-ref="m.autopilot"]'), autopilotHtml(status && status.autopilot));
     var g = groupStatus(status), ny = needsYou(attention && attention.rows);
@@ -186,6 +199,7 @@
     host.className = "mn-root";
     host.setAttribute("data-ref", "m.now");
     host.innerHTML = '<div data-ref="m.autopilot"></div><section data-ref="m.running"></section><section data-ref="m.needs-you"></section><section data-ref="m.idle-projects"></section><section class="mn-token" data-ref="m.token-row"></section>';
+    host.insertBefore(warnEl(doc), host.firstChild);
     paintToken(host);
     var stale = doc.createElement("div");
     stale.className = "mn-stale"; stale.setAttribute("role", "status"); stale.setAttribute("data-ref", "m.now.error"); stale.hidden = true;

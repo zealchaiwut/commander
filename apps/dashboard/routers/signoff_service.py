@@ -161,11 +161,31 @@ def signoff_message(closed: int, moved: int) -> str:
     return f"Close {closed} ticket{'s' if closed != 1 else ''}, move {moved} to backlog"
 
 
-def reconcile_signed_off_labels(repo: str) -> list[int]:
-    """Move open tickets carrying the label of an already signed-off sprint to the backlog (#3070 AC6).
+RECONCILE_WINDOW_DAYS = 7
+_reuse_reported: set[tuple[str, int]] = set()
 
-    Called after each issues-mirror sync. Records a ``sprint_label_reverted`` event per ticket.
+
+def _parse_ts(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def reconcile_signed_off_labels(repo: str) -> list[int]:
+    """Move leftover tickets carrying a signed-off sprint's label to the backlog (#3070 AC6, #3080).
+
+    Called after each issues-mirror sync. Bounded: only sprints signed off within
+    ``RECONCILE_WINDOW_DAYS`` are listed (an unknown sign-off time is kept in
+    scope). A ticket created *after* sign-off is deliberate reuse of the label:
+    it is left alone and reported once as ``sprint_label_reused``. Each move
+    records a ``sprint_label_reverted`` event; failures a ``sprint_label_revert_failed``.
     """
+    from datetime import timedelta  # noqa: PLC0415
+
     srv = _server()
     project_root = srv._project_root_path(repo)
     import github_client as _gc  # noqa: PLC0415
@@ -173,16 +193,45 @@ def reconcile_signed_off_labels(repo: str) -> list[int]:
     signed = set(srv._locally_signed_off_sprint_labels(project_root))
     if not signed:
         return []
+    now = datetime.now(timezone.utc)
     moved_all: list[int] = []
     for label in sorted(signed):
-        rows = [dict(r, needs_rework=False) for r in _gc.list_open_sprint_labelled_issues(label, repo_name=repo)]
+        signed_at = None
+        read_plan = getattr(srv, "_read_plan_json", None)
+        if read_plan:
+            try:
+                signed_at = _parse_ts((read_plan(project_root, label) or {}).get("ended_at"))
+            except Exception:  # noqa: BLE001
+                signed_at = None
+        if signed_at and now - signed_at > timedelta(days=RECONCILE_WINDOW_DAYS):
+            continue
+        listed = _gc.list_open_sprint_labelled_issues(label, repo_name=repo)
+        rows = []
+        for r in listed:
+            created = _parse_ts(r.get("createdAt"))
+            if signed_at and created and created > signed_at:
+                if (repo, r["number"]) not in _reuse_reported:
+                    _reuse_reported.add((repo, r["number"]))
+                    srv._emit_dashboard_event(
+                        project=repo, type="sprint_label_reused", target=str(r["number"]),
+                        detail={"sprint_label": label, "signed_off_at": signed_at.isoformat()},
+                        action_id=str(uuid.uuid4()),
+                    )
+                continue
+            rows.append(dict(r, needs_rework=False))
         if not rows:
             continue
-        moved, _errs = apply_backlog_moves(repo, rows)
+        moved, errs = apply_backlog_moves(repo, rows)
         for num in moved:
             srv._emit_dashboard_event(
                 project=repo, type="sprint_label_reverted", target=str(num),
                 detail={"sprint_label": label, "moved_to": "backlog"},
+                action_id=str(uuid.uuid4()),
+            )
+        if errs:
+            srv._emit_dashboard_event(
+                project=repo, type="sprint_label_revert_failed", target=label,
+                detail={"sprint_label": label, "errors": errs},
                 action_id=str(uuid.uuid4()),
             )
         moved_all += moved

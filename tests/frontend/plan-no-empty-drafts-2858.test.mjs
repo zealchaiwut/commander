@@ -113,13 +113,15 @@ const emptyFixture = {
 test('test_no_empty_drafts__three_empty_drafts_render_zero_cards_one_new_sprint_target', () => {
   try { br._smgmtRender(emptyFixture); } catch (e) { assert.fail('render threw: ' + e.stack); }
   const h = listEl.innerHTML;
-  assert.equal((h.match(/data-ref="plan\.new-sprint"/g) || []).length, 1, h.slice(0, 500));
+  assert.doesNotMatch(h, /\+ New sprint/); // #3077: target removed
+  assert.equal((h.match(/plan-empty-draft"/g) || []).length, 1, h.slice(0, 500));
+  assert.match(h, /Bulk create/);
   assert.doesNotMatch(h, /data-label="sprint-[123]"/);
   assert.doesNotMatch(h, /id="smgmt-card-sprint-[123]"/);
 });
 
 test('test_no_empty_drafts__new_sprint_target_markup', () => {
-  assert.match(pb.planNewSprintTargetHtml(), /\+ New sprint/);
+  assert.equal(pb.planNewSprintTargetHtml, undefined); // #3077: target removed
 });
 
 test('test_what_to_do__no_entries_for_empty_or_finished_sprints', () => {

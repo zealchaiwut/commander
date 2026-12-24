@@ -37,7 +37,7 @@ def test_plan_readiness__ac4_failing_checks_have_actions():
     rd = compute_readiness(_fixture(), 180)
     acts = {c["key"]: c["action"] for c in rd["checks"] if not c["ok"]}
     assert acts["missing-ac"]["label"] == "Draft AC with BA"
-    assert acts["unestimated"]["label"] == "Estimate unsized"
+    assert acts["unestimated"]["label"] == "Estimate tickets"
     assert acts["budget"]["label"] == "Move tickets"
     assert all(c["action"] is None for c in rd["checks"] if c["ok"])
 

@@ -30,7 +30,7 @@ def test_ac1_some_missing_says_tilde_plus_count():
 
 def test_ac1_none_missing_keeps_budget_wording():
     out = _node("""console.log(R.planEstimateText({ticket_count:2,estimate_hours:1.5,budget_hours:3,checks:[]}))""")
-    assert out == "about 1.5h of 3h estimate"
+    assert out == "~1.5h of 3h"
     assert "0h of" not in out
 
 

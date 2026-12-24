@@ -170,6 +170,8 @@ class SprintDispatchBody(BaseModel):
     # (desktop, Claude Code) keeps the historical behaviour incl. the 409.
     mode: str | None = None
     signoff: bool = False
+    # "Merge into develop when green" (#3087); False leaves the sprint PR for the operator.
+    merge: bool = True
 
 
 def _commander_repo_root():
@@ -300,6 +302,16 @@ def _started_by(request: Request, body_value: str | None) -> str:
     return (body_value or "").strip() or "api"
 
 
+def _ops_for(repo, body):
+    """Queue ops; with ``merge`` off the complete step does nothing (#3087)."""
+    import dataclasses  # noqa: PLC0415
+    from . import overnight_queue as oqr  # noqa: PLC0415
+    ops = oqr._build_ops(repo, body.signoff and body.merge)
+    if body.merge:
+        return ops
+    return dataclasses.replace(ops, complete=lambda sprint, uat_signoff: {"ok": True, "merged": 0})
+
+
 def _dispatch_or_queue(sprint_label, body, repo, repo_root):
     """Mobile dispatch (#2938): start now when the project is idle, else queue.
 
@@ -329,11 +341,12 @@ def _dispatch_or_queue(sprint_label, body, repo, repo_root):
     rec = svc.create_queue(
         project=repo, sprints=[sprint_label], signoff=body.signoff, stop_after=None,
         max_child_retries=svc.DEFAULT_MAX_CHILD_RETRIES if mode == "overnight" else 0,
-        repo_root=repo_root, ops=oqr._build_ops(repo, body.signoff),
+        repo_root=repo_root, ops=_ops_for(repo, body),
         wait_fn=_clear if running else None,
     )
     out = {"queue_id": rec["queue_id"], "sprint_label": sprint_label, "mode": mode,
-           "signoff": body.signoff, "status": "queued" if running else "started"}
+           "signoff": body.signoff and body.merge, "merge": body.merge,
+           "status": "queued" if running else "started"}
     if running:
         out["queued_after"] = running
     return out

@@ -38,10 +38,36 @@ def run_startup_checks(slog) -> None:
         if n:
             slog.event("dispatch.stale_runs_interrupted", project="dashboard",
                        request_id=str(uuid.uuid4()), count=n)
+    except Exception:
+        pass
+    _resume_after_restart(slog)
+
+
+def _resume_after_restart(slog) -> None:
+    """Auto-resume interrupted runs. A failure is logged and surfaced as a
+    ``dispatch.resume_failed`` event; startup always completes (#3094)."""
+    try:
+        from routers.sprints import _commander_repo_root  # noqa: PLC0415
         from services.sprint_manager.dispatch_runner import resume_interrupted_runs  # noqa: PLC0415
         resumed = resume_interrupted_runs(_commander_repo_root())
         if resumed:
             slog.event("dispatch.resumed_after_restart", project="dashboard",
                        request_id=str(uuid.uuid4()), run_ids=resumed)
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        import logging  # noqa: PLC0415
+        import traceback  # noqa: PLC0415
+        logging.getLogger(__name__).exception("startup auto-resume failed")
+        try:
+            slog.event("dispatch.resume_failed", project="dashboard",
+                       request_id=str(uuid.uuid4()),
+                       error=f"{type(exc).__name__}: {exc}",
+                       traceback=traceback.format_exc())
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import db as _db  # noqa: PLC0415
+            _db.record_dispatch_event(
+                "dispatch.resume_failed", project="dashboard",
+                payload={"error": f"{type(exc).__name__}: {exc}"})
+        except Exception:  # noqa: BLE001
+            pass

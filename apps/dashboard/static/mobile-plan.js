@@ -42,15 +42,16 @@
     return "~" + (m >= 60 ? Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "") : m + "m");
   }
 
-  /* Draft readiness: needs tickets, a sprint goal and an estimate on every ticket. */
-  function draftReadiness(card) {
-    var tickets = (card && card.tickets) || [];
-    var unest = (card && card.mini_rail && card.mini_rail.unestimated) || [];
-    var issues = [];
-    if (!tickets.length) issues.push("no tickets");
-    if (!String((card && card.goal) || "").trim()) issues.push("no goal");
-    if (unest.length) issues.push(unest.length + " not estimated");
-    return { ready: issues.length === 0, issues: issues };
+  /* Draft readiness comes from the server's sprint_readiness (same object desktop uses, via preflight).
+   * A missing goal never blocks Run. Over budget is the only failure that can still be run, after a confirm. */
+  function draftReadiness(card, rd) {
+    if (!rd) return { state: rd === false ? "unavailable" : "checking", ready: false, canRun: false, overBudget: false, issues: [] };
+    var failing = (rd.checks || []).filter(function (c) { return !c.ok; });
+    var blocking = failing.filter(function (c) { return c.key !== "budget"; });
+    var over = failing.some(function (c) { return c.key === "budget"; });
+    var issues = failing.map(function (c) { return c.text; });
+    if (!(card && card.tickets || []).length) { blocking = blocking.concat([{}]); issues.unshift("no tickets"); }
+    return { state: "ok", ready: !!rd.ready && !blocking.length, canRun: !blocking.length, overBudget: over, issues: issues };
   }
 
   /* Project chips from the poller's project list; the active slug first-class. */
@@ -107,25 +108,32 @@
   }
 
   /* [M-Plan.html › m.plan-draft-ready] and [m.plan-draft-not-ready] */
-  function draftHtml(card) {
-    var r = draftReadiness(card), ts = card.tickets || [], t = sprintTitle(card.label), est = hoursText(card.estimate_hours);
-    if (r.ready) {
+  function draftHtml(card, rd) {
+    var r = draftReadiness(card, rd), ts = card.tickets || [], t = sprintTitle(card.label);
+    var est = hoursText(rd && rd.estimate_hours != null ? rd.estimate_hours : card.estimate_hours);
+    var meta = '<span class="mp-dim">' + ts.length + " ticket" + (ts.length === 1 ? "" : "s") + (est ? " · " + est : "") + "</span>";
+    var reasons = r.issues.length ? '<div class="mp-chips">' + r.issues.map(function (i) {
+      return '<span class="mp-chip" style="background:#FEF2F2;color:#991B1B">✕ ' + esc(i) + "</span>"; }).join("") + "</div>" : "";
+    if (r.state !== "ok") {
+      return '<div data-ref="m.plan-draft-not-ready" class="mp-card" data-label="' + esc(card.label) + '">' +
+        '<div class="mp-row mp-pad"><span class="mp-chip" style="background:#F4F4F5;color:#52525B">' + (r.state === "checking" ? "Checking" : "Unknown") + "</span><b>" + esc(t) + "</b>" + meta + "</div>" +
+        '<div class="mp-pad mp-top"><button type="button" class="mp-btn mp-pri mp-full" data-action="run" data-label="' + esc(card.label) + '" disabled>▶ Run ' + esc(t) + "</button></div></div>";
+    }
+    if (r.canRun) {
       return '<div data-ref="m.plan-draft-ready" class="mp-card" data-label="' + esc(card.label) + '">' +
-        '<div class="mp-row mp-pad"><span class="mp-chip" style="background:#DCFCE7;color:#166534">Ready</span><b>' + esc(t) + "</b>" +
-        '<span class="mp-dim">' + ts.length + " tickets" + (est ? " · " + est : "") + "</span></div>" + ts.map(ticketRow).join("") +
-        '<div class="mp-pad mp-top"><button type="button" class="mp-btn mp-pri mp-full" data-action="run" data-label="' + esc(card.label) + '">▶ Run ' + esc(t) + "</button></div></div>";
+        '<div class="mp-row mp-pad"><span class="mp-chip" style="background:' + (r.overBudget ? "#FEF3C7;color:#92400E" : "#DCFCE7;color:#166534") + '">' + (r.overBudget ? "Over budget" : "Ready") + "</span><b>" + esc(t) + "</b>" + meta + "</div>" +
+        reasons + ts.map(ticketRow).join("") +
+        '<div class="mp-pad mp-top"><button type="button" class="mp-btn mp-pri mp-full" data-action="run" data-label="' + esc(card.label) + '"' + (r.overBudget ? ' data-over="1"' : "") + '>▶ Run ' + esc(t) + "</button></div>" + statusHtml(card.label, UI) + "</div>";
     }
     return '<div data-ref="m.plan-draft-not-ready" class="mp-card" data-label="' + esc(card.label) + '">' +
-      '<div class="mp-row mp-pad"><span class="mp-chip" style="background:#FEF3C7;color:#92400E">Not ready</span><b>' + esc(t) + "</b>" +
-      '<span class="mp-dim">' + ts.length + " tickets</span></div>" +
-      '<div class="mp-chips">' + r.issues.map(function (i) { return '<span class="mp-chip" style="background:#FEF2F2;color:#991B1B">✕ ' + esc(i) + "</span>"; }).join("") + "</div>" +
+      '<div class="mp-row mp-pad"><span class="mp-chip" style="background:#FEF3C7;color:#92400E">Not ready</span><b>' + esc(t) + "</b>" + meta + "</div>" + reasons +
       '<div class="mp-row mp-pad"><button type="button" class="mp-btn mp-pri mp-grow" data-action="fix"' + (busy(card.label) ? " disabled" : "") + '>Fix readiness</button>' +
       '<button type="button" class="mp-btn" data-action="run" disabled>▶ Run</button></div>' + statusHtml(card.label, UI) + '</div>';
   }
 
-  function draftsHtml(cards) {
+  function draftsHtml(cards, rds) {
     if (!cards.length) return "";
-    return '<section class="mp-sec"><div class="mp-h">DRAFTS · ' + cards.length + "</div>" + cards.map(draftHtml).join("") + "</section>";
+    return '<section class="mp-sec"><div class="mp-h">DRAFTS · ' + cards.length + "</div>" + cards.map(function (c) { return draftHtml(c, rds ? rds[c.label] : undefined); }).join("") + "</section>";
   }
 
   /* [M-Plan.html › m.plan-retry] render-only; wired in #2943 */
@@ -282,15 +290,17 @@
     var s = ui && ui[label];
     if (!s) return "";
     var h = '<div class="mp-pad mp-top mp-st' + (s.kind === "err" ? " mp-err" : "") + '" role="' + (s.kind === "err" ? "alert" : "status") + '" data-ref="m.plan-status">' + esc(s.text);
-    if (s.confirm) h += '<div class="mp-row" style="margin-top:8px"><button type="button" class="mp-btn mp-pri mp-grow" data-action="merge-confirm" data-label="' + esc(label) + '">Confirm</button>' +
+    if (s.confirm === "run") h += '<div class="mp-row" style="margin-top:8px"><button type="button" class="mp-btn mp-pri mp-grow" data-action="run-confirm" data-label="' + esc(label) + '">Run anyway</button>' +
+      '<button type="button" class="mp-btn" data-action="merge-cancel" data-label="' + esc(label) + '">Cancel</button></div>';
+    else if (s.confirm) h += '<div class="mp-row" style="margin-top:8px"><button type="button" class="mp-btn mp-pri mp-grow" data-action="merge-confirm" data-label="' + esc(label) + '">Confirm</button>' +
       '<button type="button" class="mp-btn" data-action="merge-cancel" data-label="' + esc(label) + '">Cancel</button></div>';
     return h + "</div>";
   }
 
-  function bodyHtml(slug, status, board) {
+  function bodyHtml(slug, status, board, rds) {
     var sec = (board && board.sections) || {};
     var out = runningHtml(runningFor(status, slug), slug) + mergeHtml(sec.ready_to_merge || [], board && board.summaries) +
-      draftsHtml(sec.draft || []) + retryHtml(sec.needs_rework || []);
+      draftsHtml(sec.draft || [], rds) + retryHtml(sec.needs_rework || []);
     return out || '<div class="mp-empty">' + (board ? "Nothing planned yet" : "Loading…") + "</div>";
   }
 
@@ -325,7 +335,7 @@
     var bareMgmt = !view && phone && /^\/project\/[^/]+\/sprint-mgmt\/?$/.test(loc.pathname);
     if (!m || (view !== "plan" && view !== "board" && !bareMgmt)) return null;
     var cs = win.commanderStatus;
-    var st = { slug: decodeURIComponent(m[1]), status: null, board: null, runKey: null, seq: 0 };
+    var st = { slug: decodeURIComponent(m[1]), status: null, board: null, runKey: null, seq: 0, rd: {} };
 
     var style = doc.createElement("style");
     style.textContent = CSS;
@@ -340,7 +350,7 @@
 
     function paint() {
       sw.innerHTML = switcherHtml(projectChips(st.status, st.slug));
-      body.innerHTML = bodyHtml(st.slug, st.status, st.board);
+      body.innerHTML = bodyHtml(st.slug, st.status, st.board, st.rd);
     }
     function repoFor(slug) {
       var chips = projectChips(st.status, slug);
@@ -348,12 +358,27 @@
         chips.filter(function (x) { return x.slug === st.slug; })[0];
       return c ? c.repo : slug;
     }
+    /* The board needs the full owner/repo. Until the project list arrives it is unknown: wait,
+     * and the status subscriber below asks again. */
     function loadBoard() {
+      var repo = repoFor(st.slug);
+      if (repo.indexOf("/") < 0) return Promise.resolve();
       var seq = ++st.seq, f = cs && cs.limitedFetch ? cs.limitedFetch : win.fetch.bind(win);
-      return f("/api/board?project=" + encodeURIComponent(repoFor(st.slug))).then(function (r) {
+      return f("/api/board?project=" + encodeURIComponent(repo)).then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
-      }).then(function (b) { if (seq === st.seq) { st.board = b; paint(); } }).catch(function () { /* keep last good */ });
+      }).then(function (b) { if (seq === st.seq) { st.board = b; st.boardRepo = repo; paint(); loadReadiness(b, repo, seq); } }).catch(function () { /* keep last good */ });
+    }
+    /* sprint_readiness per draft, from the same preflight endpoint desktop reads. */
+    function loadReadiness(b, repo, seq) {
+      var f = cs && cs.limitedFetch ? cs.limitedFetch : win.fetch.bind(win);
+      (((b || {}).sections || {}).draft || []).forEach(function (c) {
+        f("/api/sprints/" + encodeURIComponent(c.label) + "/preflight?project=" + encodeURIComponent(repo)).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (d) { return d && d.sprint_readiness ? d.sprint_readiness : false; }, function () { return false; })
+          .then(function (rd) { if (seq === st.seq) { st.rd[c.label] = rd; paint(); } });
+      });
     }
     var act = actions(win, function () { return repoFor(st.slug); }, function () {});
     function setUi(label, o) { if (o) UI[label] = o; else delete UI[label]; paint(); }
@@ -384,14 +409,14 @@
         var changed = st.runKey !== null && key !== st.runKey;
         st.runKey = key;
         paint();
-        if (changed) loadBoard(); // sprint started/finished: drafts and merge rows moved
+        if (changed || !st.boardRepo) loadBoard(); // sprint started/finished: drafts and merge rows moved
       });
       if (cs.start) cs.start();
     }
 
     function switchTo(slug) {
       if (!slug || slug === st.slug) return;
-      st.slug = slug; st.board = null; st.runKey = null;
+      st.slug = slug; st.board = null; st.boardRepo = null; st.rd = {}; st.runKey = null;
       try { win.history.pushState({ slug: slug }, "", "/project/" + encodeURIComponent(slug) + "/sprint-mgmt?view=plan"); } catch (_) { /* no history */ }
       ["plan", "create"].forEach(function (t) {
         var a = doc.querySelector('.ms-bar [data-tab="' + t + '"]');
@@ -405,12 +430,19 @@
       var t = ev.target.closest && ev.target.closest("[data-slug],[data-action]");
       if (!t) return;
       if (t.hasAttribute("data-slug")) { switchTo(t.getAttribute("data-slug")); return; }
-      if (t.getAttribute("data-action") === "run" && !t.disabled) {
+      if ((t.getAttribute("data-action") === "run" || t.getAttribute("data-action") === "run-confirm") && !t.disabled) {
         var label = t.getAttribute("data-label");
+        if (t.getAttribute("data-action") === "run" && t.getAttribute("data-over") === "1") {
+          var rdo = st.rd[label], bt = ((rdo && rdo.checks) || []).filter(function (c) { return c.key === "budget"; })[0];
+          setUi(label, { text: (bt && bt.text ? bt.text : "Over budget") + ". Run it anyway?", confirm: "run" });
+          return;
+        }
+        if (t.getAttribute("data-action") === "run-confirm") setUi(label, null);
         var card = (((st.board || {}).sections || {}).draft || []).filter(function (c) { return c.label === label; })[0] || null;
         var ctx = { sprint: label, repo: repoFor(st.slug), tickets: card ? (card.tickets || []).map(function (x) { return x.number; }) : [] };
         if (win.commanderDispatchSheet && win.commanderDispatchSheet.open) win.commanderDispatchSheet.open(ctx);
         doc.dispatchEvent(new win.CustomEvent("commander:open-dispatch", { detail: ctx }));
+        return;
       }
       var a = t.getAttribute("data-action"), lb = t.getAttribute("data-label") || "";
       if (!lb && t.closest) { var host2 = t.closest("[data-label]"); lb = host2 ? host2.getAttribute("data-label") : ""; }

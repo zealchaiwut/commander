@@ -593,6 +593,9 @@ def get_board(project: str):
           summaries: {<label>: <summary>}
         }
     """
+    # Short names resolve to owner/repo; unknown ones 404 (never an empty 200 board).
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    project = resolve_project_repo(project)
     try:
         repo = github_client.get_repo_for_operation(project)
     except Exception as exc:

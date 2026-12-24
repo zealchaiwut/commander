@@ -10175,6 +10175,7 @@
               <div class="settings-hint" style="margin-bottom:8px">All four are on by default.</div>
               <div id="notif-toggle-list"></div>
               <div class="settings-hint" id="notif-channel" style="margin:8px 0">Channel: checking…</div>
+              <div class="settings-hint" id="notif-warning" role="alert" data-ref="m.notif-warning" style="margin:8px 0;color:#b45309;font-weight:600" hidden>No notification channel is set. A failed or stalled sprint will go unnoticed. Set an ntfy topic below.</div>
               <div id="notif-push-box" hidden>
                 <button class="ds-btn" type="button" id="notif-push-subscribe">Enable Web Push</button>
               </div>
@@ -28788,6 +28789,7 @@ async function scaffoldApplyConfirm() {
     fetch('/api/notifications/channel?secure_context=' + (canPush ? 'true' : 'false'))
       .then(function (r) { return r.json(); }).then(function (c) {
         var label = { web_push: 'Web Push', ntfy: 'ntfy', none: 'none' }[c.active] || 'none';
+        $('notif-warning').hidden = c.active !== 'none';
         $('notif-channel').textContent = 'Channel: ' + label + (c.web_push_available ? '' : ' (Web Push unavailable)');
         $('notif-push-box').hidden = !(canPush && c.web_push_available);
         $('notif-ntfy-box').hidden = !!(canPush && c.web_push_available);

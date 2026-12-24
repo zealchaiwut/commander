@@ -2262,6 +2262,13 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, f)
             n += 1
+            try:  # phone notification: restart interrupted a run
+                import db as _db  # noqa: PLC0415
+                _db.record_dispatch_event(
+                    "run_interrupted", project=data.get("repo"), run_id=rid0,
+                    payload={"sprint": data.get("sprint_label")})
+            except Exception:  # noqa: BLE001
+                pass
     # Overnight / queue records left active by the dead process (#2696).
     for pat, active in (("overnight-*.json", ("queued", "dispatching", "retrying")),
                         ("queue-*.json", ("queued", "running", "dispatching", "retrying"))):
@@ -2401,6 +2408,7 @@ def _emit(run: "DispatchRun", type: str, *, ticket: Optional[int] = None,
     """
     try:
         import db as _db  # noqa: PLC0415
+        payload.setdefault("sprint", run.sprint_label)
         _db.record_dispatch_event(
             type, project=run.repo, run_id=run.run_id,
             ticket=ticket, step=step, payload=payload)

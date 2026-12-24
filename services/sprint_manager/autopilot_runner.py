@@ -248,7 +248,11 @@ notify_sink: Callable[[str, str, str], None] = _default_notify
 
 
 def _run_link(rec: dict) -> str:
-    base = (os.environ.get("COMMANDER_PUBLIC_URL") or "http://localhost:8000").rstrip("/")
+    try:
+        import notifier  # noqa: PLC0415
+        base = notifier._base_url()
+    except Exception:  # noqa: BLE001
+        base = (os.environ.get("COMMANDER_PUBLIC_URL") or "http://localhost:8000").rstrip("/")
     return f"{base}/autopilot/{rec['autopilot_id']}"
 
 

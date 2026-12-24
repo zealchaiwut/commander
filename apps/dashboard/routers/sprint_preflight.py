@@ -34,6 +34,8 @@ from services.sprint_manager.definition_of_ready import (
     check_ticket_readiness as _check_dor,
 )
 import services.sprint_manager.settings_repo as _settings_repo
+from services.sprint_manager import estimate_queue as _eq
+from services.sprint_manager import llm_slots as _llm_slots
 from services.sprint_manager.settings_schema import (
     APP_CONFIG_KEY as _APP_CONFIG_KEY,
     build_effective_response as _build_effective_response,
@@ -67,6 +69,20 @@ def _server():
 def _issue_has_estimate(iss: dict, estimates_dir: Path) -> bool:
     srv = _server()
     return srv._resolve_issue_estimate(iss, estimates_dir)["estimated"]
+
+
+def _slot_wait_message() -> str | None:
+    """"Waiting for a free ICA slot (2 of 2 in use)" when every slot is held."""
+    try:
+        snap = _llm_slots.snapshot()
+    except Exception:  # noqa: BLE001
+        return None
+    if snap["provider"] != "ica":
+        return None
+    used, cap = len(snap["in_use"]), snap["cap"]
+    if used >= cap:
+        return f"Waiting for a free ICA slot ({used} of {cap} in use)"
+    return None
 
 
 def _preflight_estimate_one(issue_num: int, repo: str) -> bool:
@@ -169,16 +185,26 @@ async def preflight_fix(sprint_label: str, project: str):
 
             if item["needs_size"]:
                 yield _sse("log", f"Estimating #{num} ({idx}/{total})…")
+                task = asyncio.ensure_future(asyncio.to_thread(
+                    _preflight_estimate_one, num, repo))
                 try:
-                    ok = await asyncio.to_thread(
-                        _preflight_estimate_one, num, repo
-                    )
+                    while True:
+                        done, _ = await asyncio.wait({task}, timeout=2.0)
+                        if done:
+                            break
+                        msg = await asyncio.to_thread(_slot_wait_message)
+                        if msg:
+                            yield _sse("log", msg)
+                    ok = task.result()
                     if ok:
                         estimated += 1
+                        _eq.record_success(num, repo)
                     else:
                         errors.append(f"#{num} estimate: failed")
+                        _eq.record_failure(num, repo, "estimator returned no size")
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"#{num} estimate: {e}")
+                    _eq.record_failure(num, repo, str(e))
 
         srv.github_client.invalidate("open_issues_body:")
         srv.github_client.invalidate("open_issues:")
@@ -297,6 +323,10 @@ def get_sprint_preflight(sprint_label: str, project: str):
                     "size": size,
                     "files_touched": files_touched,
                 }
+                if not resolved["estimated"]:
+                    _qe = _eq.get_entry(num, srv.github_client.get_repo_for_operation(project))
+                    if _qe:
+                        ticket_map[tid]["estimate_status"] = _eq.status_text(_qe)
 
                 if not resolved["estimated"]:
                     warnings["unestimated"].append(tid)

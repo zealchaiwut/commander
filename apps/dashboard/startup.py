@@ -6109,26 +6109,23 @@ async def _run_estimator_for_issue(issue_number: int, repo: str) -> None:
             "--save-comment",
             "--save-label",
         ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                proc.communicate(), timeout=240.0
-            )
-            returncode = proc.returncode or 0
-        except asyncio.TimeoutError:
-            proc.kill()
+        from services.sprint_manager import estimate_queue as _eq
+        returncode, _so, _se, _timed_out = await _eq.run_estimator_subprocess(cmd)
+        stdout_bytes, stderr_bytes = _so.encode(), _se.encode()
+        if _timed_out:
             _logging.warning(
                 f"[estimator] background estimation for #{issue_number} timed out after 240s"
             )
-            # Post warning comment via update_ticket.py resilient path
+            _eq.record_failure(issue_number, repo, "estimation timed out after 240s of running")
             _post_estimator_warning(issue_number, repo, "estimation timed out after 240s")
             return
     except Exception as exc:
         _logging.warning(f"[estimator] background estimation for #{issue_number} failed: {exc}")
+        try:
+            from services.sprint_manager import estimate_queue as _eq
+            _eq.record_failure(issue_number, repo, str(exc))
+        except Exception:
+            pass
         _post_estimator_warning(issue_number, repo, str(exc))
         return
 
@@ -6137,6 +6134,8 @@ async def _run_estimator_for_issue(issue_number: int, repo: str) -> None:
         _logging.warning(
             f"[estimator] estimate_issue.py exited {returncode} for #{issue_number}: {err}"
         )
+        from services.sprint_manager import estimate_queue as _eq
+        _eq.record_failure(issue_number, repo, f"estimator exited {returncode}: {err or '(no output)'}")
         _post_estimator_warning(issue_number, repo, f"estimator exited {returncode}: {err or '(no output)'}")
         return
 
@@ -6251,6 +6250,7 @@ async def _run_bulk_estimator_for_ticket(
     returncode: int = -1
 
     try:
+        from services.sprint_manager import estimate_queue as _eq
         async with semaphore:
             cmd = [
                 sys.executable,
@@ -6260,39 +6260,33 @@ async def _run_bulk_estimator_for_ticket(
                 "--save-comment",
                 "--save-label",
             ]
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            try:
-                stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                    proc.communicate(), timeout=240.0
-                )
-                returncode = proc.returncode or 0
-            except asyncio.TimeoutError:
-                proc.kill()
+            # Time spent waiting for an ICA slot does not count (#3071).
+            returncode, _so, _se, _timed_out = await _eq.run_estimator_subprocess(cmd)
+            stdout_bytes, stderr_bytes = _so.encode(), _se.encode()
+            if _timed_out:
                 _logging.warning(
                     f"[bulk-estimator] estimation for #{issue_number} (job {job_id}) timed out after 240s"
                 )
                 _post_estimator_warning(issue_number, repo, "bulk estimation timed out after 240s")
-                # Re-fetch job in case it was updated while waiting
+                entry = _eq.record_failure(issue_number, repo, "estimation timed out after 240s of running")
                 job = _get_bulk_job(job_id)
                 if job:
                     ticket = job["tickets"][index]
                     ticket["state"] = "estimate_failed"
-                    ticket["estimate_error"] = "estimation timed out after 240s"
+                    ticket["estimate_error"] = _eq.status_text(entry)
                     _persist_bulk_job(job)
                     await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
                 return
     except Exception as exc:
         _logging.warning(f"[bulk-estimator] estimation for #{issue_number} failed: {exc}")
         _post_estimator_warning(issue_number, repo, str(exc))
+        from services.sprint_manager import estimate_queue as _eq
+        _entry = _eq.record_failure(issue_number, repo, str(exc))
         job = _get_bulk_job(job_id)
         if job:
             ticket = job["tickets"][index]
             ticket["state"] = "estimate_failed"
-            ticket["estimate_error"] = str(exc)[:200]
+            ticket["estimate_error"] = _eq.status_text(_entry)
             _persist_bulk_job(job)
             await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
         return
@@ -6307,8 +6301,9 @@ async def _run_bulk_estimator_for_ticket(
         reason = f"estimator exited {returncode}: {err or '(no output)'}"
         _logging.warning(f"[bulk-estimator] estimate_issue.py exited {returncode} for #{issue_number}: {err}")
         _post_estimator_warning(issue_number, repo, reason)
+        from services.sprint_manager import estimate_queue as _eq
         ticket["state"] = "estimate_failed"
-        ticket["estimate_error"] = reason
+        ticket["estimate_error"] = _eq.status_text(_eq.record_failure(issue_number, repo, reason))
         _persist_bulk_job(job)
         await _broadcast_bulk_event(job_id, {"type": "ticket_update", "ticket": dict(ticket)})
         return
@@ -6317,6 +6312,8 @@ async def _run_bulk_estimator_for_ticket(
     stdout_text = stdout_bytes.decode("utf-8", errors="replace")
     size = _extract_size_from_estimator_stdout(stdout_text)
 
+    from services.sprint_manager import estimate_queue as _eq
+    _eq.record_success(issue_number, repo)
     # Transition to sized
     ticket["state"] = "sized"
     ticket["estimate_size"] = size  # "S", "M", "L", "XL", or None

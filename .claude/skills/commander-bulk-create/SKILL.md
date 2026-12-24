@@ -179,7 +179,15 @@ The estimator runs automatically per posted ticket.
 Created 7 tickets: #2490 #2491 #2492 #2493 #2494 #2495 #2496 (backlog)
 Rejected 2 (need a human): see table above
 Failed drafts 0 (includes drafts whose body failed lint_ticket_spec.py)
+Estimates: 5 sized; 1 failed (#2493: estimator exited 1 — retry queued); 1 waiting (#2494: no free ICA slot)
 ```
+
+The estimator runs after posting and may not have finished. Before this output,
+poll `GET /api/tickets/bulk/{job_id}` until no ticket is `estimating`, then list
+every ticket whose `state` is `estimate_failed` (with its `estimate_error`, which
+says whether a retry is queued) or still `estimating` (waiting for a free ICA
+slot). Never write "all estimated" without checking. Failed estimates are retried
+automatically (up to 3 times) when a slot frees.
 
 ## Follow-up tickets
 

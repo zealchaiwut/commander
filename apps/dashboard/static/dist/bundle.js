@@ -7889,7 +7889,8 @@ ${log || ""}`;
       number: t.number,
       title: t.title || "",
       hasAc: !missing.has(t.id),
-      size: t.size || null
+      size: t.size || null,
+      estimateStatus: t.estimate_status || ""
     }));
   }
   function _checklistHtml(items) {
@@ -7899,7 +7900,7 @@ ${log || ""}`;
   }
   function _ticketRowHtml(t, sizeMinutes) {
     const ac = t.hasAc ? '<span class="plan-chip plan-chip--ok" data-chip="ac">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac">no AC</span>';
-    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size">not estimated</span>';
+    const size = t.size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${_esc6(t.size)}">${_esc6(planSizeChipText(t.size, sizeMinutes) || t.size)}</span>` : `<span class="plan-chip plan-chip--none" data-chip="size" title="${_esc6(t.estimateStatus || "No estimate yet; no retry queued")}">not estimated</span>`;
     return `<div class="plan-ticket-row" data-issue="${_esc6(t.number)}"><span class="mono plan-ticket-num">#${_esc6(t.number)}</span><span class="plan-ticket-title">${_esc6(t.title)}</span>${ac}${size}</div>`;
   }
   function planNotReadyHtml(label, opts) {
@@ -7914,12 +7915,13 @@ ${log || ""}`;
     const chip2 = ready ? '<span class="plan-row-chip plan-row-chip--ready">Ready</span>' : '<span class="plan-row-chip plan-row-chip--warn">Not ready</span>';
     const fix = `<button type="button" class="plan-row-btn${ready ? "" : " plan-row-btn--pri"}" data-action="fix-readiness" data-label="${l}"${busy ? ' disabled aria-disabled="true"' : ""}>${busy ? "Fixing\u2026" : "Fix readiness"}</button>`;
     const run = ready ? `<button type="button" class="plan-row-btn plan-row-btn--pri" data-action="run" data-label="${l}">\u25B6 Run</button>` : `<button type="button" class="plan-row-btn" data-action="run" disabled aria-disabled="true">\u25B6 Run</button>`;
+    const waitMsg = busy && opts.waiting ? `<div class="plan-fix-waiting" role="status" data-ref-role="fix-waiting">${_esc6(opts.waiting)}</div>` : "";
     const err = error ? `<div class="plan-fix-error" role="alert" data-ref-role="fix-error">${_esc6(error)}</div>` : "";
     return `<div class="plan-not-ready${ready ? " plan-not-ready--ready" : ""}" id="smgmt-card-${l}" data-label="${l}" data-ref="plan.sprint-not-ready" data-expanded="true">
     <div class="plan-not-ready-head" style="position:relative">${chip2}<b class="plan-row-name smgmt-sprint-name">${_esc6(display)}</b>
       <span class="plan-row-meta">${rows.length} ticket${rows.length === 1 ? "" : "s"}${pf && pf.sprint_readiness ? ` \xB7 ${_esc6(planEstimateText(pf.sprint_readiness))}` : ""}${planDraftAgeFor(label) ? ` \xB7 ${_esc6(planDraftAgeFor(label))}` : ""}</span>
       <span class="plan-row-spacer"></span>${fix}${run}${planMenuHtml(label, display, true, rows.length)}</div>
-    ${err}${_checklistHtml(items)}
+    ${waitMsg}${err}${_checklistHtml(items)}
     <div class="plan-ticket-rows">${shown.map((t) => _ticketRowHtml(t, sizeMinutes)).join("")}</div>${more}
   </div>`;
   }
@@ -7933,6 +7935,37 @@ ${log || ""}`;
     if (!r.ok)
       throw new Error(`preflight ${r.status}`);
     return r.json();
+  }
+  function planParseSse(text) {
+    const out = [];
+    for (const block of String(text || "").split(/\n\n+/)) {
+      let event = "message";
+      const data = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:"))
+          event = line.slice(6).trim();
+        else if (line.startsWith("data:"))
+          data.push(line.slice(5).trim());
+      }
+      if (!data.length)
+        continue;
+      let d = data.join("\n");
+      try {
+        d = JSON.parse(d);
+      } catch (_) {
+      }
+      out.push({ event, data: d });
+    }
+    return out;
+  }
+  function planFixErrorsText(frames) {
+    const done = frames.filter((fr) => fr.event === "done").pop();
+    const errs = done && done.data && Array.isArray(done.data.errors) ? done.data.errors : [];
+    return errs.length ? `Fix readiness hit ${errs.length} error(s): ${errs.join("; ")}` : "";
+  }
+  function planFixWaitingText(frames) {
+    const w = frames.filter((fr) => fr.event === "log" && /^Waiting for a free ICA slot/.test(String(fr.data)));
+    return w.length ? String(w[w.length - 1].data) : "";
   }
   async function planFixReadiness(view) {
     const { label, repo, state } = view;
@@ -7949,8 +7982,28 @@ ${log || ""}`;
       );
       if (!res.ok)
         throw new Error(`Fix readiness failed (${res.status})`);
-      if (res.text)
-        await res.text();
+      let frames = [];
+      if (res.body && res.body.getReader && typeof TextDecoder !== "undefined") {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (; ; ) {
+          const { value, done } = await reader.read();
+          if (done)
+            break;
+          buf += dec.decode(value, { stream: true });
+          frames = planParseSse(buf);
+          const w = planFixWaitingText(frames);
+          if (w !== (state.waiting || "")) {
+            state.waiting = w;
+            view.render();
+          }
+        }
+      } else if (res.text) {
+        frames = planParseSse(await res.text());
+      }
+      state.waiting = "";
+      state.error = planFixErrorsText(frames) || null;
       state.pf = await _getPreflight(label, repo, f, true);
     } catch (e) {
       state.error = e && e.message ? e.message : "Fix readiness failed";

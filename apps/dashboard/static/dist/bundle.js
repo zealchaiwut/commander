@@ -7438,9 +7438,9 @@ ${log || ""}`;
       _planExpanded.add(label);
     const open = _planExpanded.has(label);
     const q = (sel) => root2 && root2.querySelector ? [...root2.querySelectorAll(sel)] : [];
-    const esc4 = (v) => String(v).replace(/"/g, '\\"');
-    q(`[data-expand-toggle="${esc4(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
-    q(`[data-ref="plan.running-tickets"][data-label="${esc4(label)}"]`).forEach((m) => {
+    const esc5 = (v) => String(v).replace(/"/g, '\\"');
+    q(`[data-expand-toggle="${esc5(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+    q(`[data-ref="plan.running-tickets"][data-label="${esc5(label)}"]`).forEach((m) => {
       m.hidden = !open;
     });
     if (open)
@@ -12657,9 +12657,10 @@ ${log || ""}`;
     KIND_ORDER: () => KIND_ORDER,
     TYPE_LABEL: () => TYPE_LABEL,
     ageText: () => ageText,
+    attentionSection: () => attentionSection,
     autopilotChipText: () => autopilotChipText,
     draftText: () => draftText,
-    esc: () => esc3,
+    esc: () => esc4,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
     listHtml: () => listHtml,
@@ -12677,6 +12678,191 @@ ${log || ""}`;
     summaryText: () => summaryText2,
     usageChipsHtml: () => usageChipsHtml
   });
+
+  // apps/dashboard/static/src/shared/loading.js
+  var STILL_AFTER_MS = 1e4;
+  var TIMEOUT_MS = 45e3;
+  function esc3(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  function loadingText(label, elapsedMs, stillAfterMs) {
+    const after = stillAfterMs == null ? STILL_AFTER_MS : stillAfterMs;
+    if (elapsedMs >= after)
+      return "Still loading\u2026 " + Math.floor(elapsedMs / 1e3) + " s";
+    return label;
+  }
+  function spinnerHtml(extraClass) {
+    return '<span class="ld-spin' + (extraClass ? " " + extraClass : "") + '" data-ref="loading.spinner" role="presentation"></span>';
+  }
+  function statusHtml(text) {
+    return spinnerHtml() + '<span class="ld-text" data-ref="loading.text">' + esc3(text) + "</span>";
+  }
+  function shimmerBlock(width, extra) {
+    return '<span class="ld-shimmer" data-ref="loading.shimmer" style="width:' + esc3(width) + ";" + (extra || "") + '"></span>';
+  }
+  function shimmerListHtml(n) {
+    const widths = ["300px", "260px", "320px", "240px"];
+    let h = '<ul class="ov-list ld-skel-list" aria-hidden="true">';
+    for (let i = 0; i < n; i++) {
+      h += '<li class="ov-row ld-skel-row">' + shimmerBlock("74px", "height:20px;border-radius:10px") + shimmerBlock("112px", "height:20px;border-radius:10px") + '<span style="flex:1;min-width:0">' + shimmerBlock(widths[i % widths.length], "height:10px;max-width:100%") + "</span>" + shimmerBlock("82px", "height:26px;border-radius:6px") + shimmerBlock("64px", "height:26px;border-radius:6px") + "</li>";
+    }
+    return h + "</ul>";
+  }
+  function shimmerTableHtml(columns, widths, rows) {
+    let h = '<table class="ovt ld-skel-table" aria-hidden="true"><thead><tr>' + columns.map((c) => "<th>" + esc3(c) + "</th>").join("") + "</tr></thead><tbody>";
+    for (let i = 0; i < rows; i++) {
+      h += "<tr>" + columns.map((_, j) => "<td>" + shimmerBlock(widths[j % widths.length] || "70%", "height:10px") + "</td>").join("") + "</tr>";
+    }
+    return h + "</tbody></table>";
+  }
+  function errorHtml(label, reason) {
+    return '<div class="ld-error" role="alert" data-ref="loading.error"><span>Could not load ' + esc3(label) + ": " + esc3(reason) + '</span> <button type="button" class="ld-retry" data-ref="loading.retry">Retry</button></div>';
+  }
+  var _bars = /* @__PURE__ */ new WeakMap();
+  function loadingBar(doc) {
+    const d = doc || globalThis.document;
+    if (!d)
+      return { begin() {
+      }, end() {
+      }, active: () => 0 };
+    if (_bars.has(d))
+      return _bars.get(d);
+    let n = 0;
+    let el = null;
+    const ensure = () => {
+      if (el && el.isConnected !== false)
+        return el;
+      el = d.createElement("div");
+      el.className = "ld-bar";
+      el.setAttribute("data-ref", "loading.bar");
+      el.setAttribute("role", "progressbar");
+      el.setAttribute("aria-label", "Loading");
+      el.hidden = true;
+      el.innerHTML = '<div class="ld-bar-fill"></div>';
+      (d.body || d.documentElement).insertBefore(el, (d.body || d.documentElement).firstChild);
+      return el;
+    };
+    const bar = {
+      begin() {
+        n++;
+        ensure().hidden = false;
+      },
+      end() {
+        n = Math.max(0, n - 1);
+        if (!n && el)
+          el.hidden = true;
+      },
+      active: () => n
+    };
+    _bars.set(d, bar);
+    return bar;
+  }
+  function setCountPending(el) {
+    if (!el)
+      return;
+    el.innerHTML = spinnerHtml("ld-spin-sm");
+    el.setAttribute("aria-busy", "true");
+    el.hidden = false;
+  }
+  function setCount(el, value) {
+    if (!el)
+      return;
+    el.removeAttribute("aria-busy");
+    if (value == null || value === "") {
+      el.textContent = "";
+      el.hidden = true;
+      return;
+    }
+    el.textContent = String(value);
+    el.hidden = false;
+  }
+  function createSection(opts) {
+    const { host, statusEl, label, noun, shimmer } = opts;
+    const doc = host && host.ownerDocument;
+    const timeoutMs = opts.timeoutMs == null ? TIMEOUT_MS : opts.timeoutMs;
+    const stillMs = opts.stillAfterMs == null ? STILL_AFTER_MS : opts.stillAfterMs;
+    const bar = opts.bar || loadingBar(doc);
+    let last = null;
+    let seq = 0;
+    let hasData = false;
+    function setBusy(on) {
+      if (host) {
+        if (on)
+          host.setAttribute("aria-busy", "true");
+        else
+          host.removeAttribute("aria-busy");
+      }
+    }
+    function clearStatus() {
+      if (statusEl) {
+        statusEl.innerHTML = "";
+        statusEl.removeAttribute("data-loading");
+      }
+    }
+    async function load(task, render, o) {
+      last = { task, render };
+      const background = !!(o && o.background) && hasData;
+      const my = ++seq;
+      let tick = null, tm = null;
+      const started = Date.now();
+      const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      if (!background) {
+        setBusy(true);
+        bar.begin();
+        if (host)
+          host.innerHTML = shimmer ? shimmer() : "";
+        if (statusEl) {
+          statusEl.setAttribute("data-loading", "1");
+          statusEl.innerHTML = statusHtml(label);
+        }
+        tick = setInterval(() => {
+          const t = statusEl && statusEl.querySelector && statusEl.querySelector(".ld-text");
+          if (t)
+            t.textContent = loadingText(label, Date.now() - started, stillMs);
+        }, 1e3);
+      }
+      try {
+        const data = await Promise.race([
+          Promise.resolve().then(() => task({ signal: ctl && ctl.signal })),
+          new Promise((_, rej) => {
+            tm = setTimeout(() => {
+              if (ctl)
+                ctl.abort();
+              rej(new Error("Timed out after " + Math.round(timeoutMs / 1e3) + " s"));
+            }, timeoutMs);
+          })
+        ]);
+        if (my !== seq)
+          return null;
+        render(data);
+        hasData = true;
+        return data;
+      } catch (e) {
+        if (my !== seq)
+          return null;
+        if (background)
+          return null;
+        if (host)
+          host.innerHTML = errorHtml(noun || label, e && e.message || String(e));
+        const btn = host && host.querySelector && host.querySelector('[data-ref="loading.retry"]');
+        if (btn)
+          btn.addEventListener("click", () => load(last.task, last.render));
+        return null;
+      } finally {
+        clearTimeout(tm);
+        if (tick)
+          clearInterval(tick);
+        if (!background) {
+          clearStatus();
+          setBusy(false);
+          bar.end();
+        }
+      }
+    }
+    return { load, hasData: () => hasData };
+  }
+
+  // apps/dashboard/static/src/overview/needs-attention.js
   var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
   var KIND_LABEL = {
     failed: "Failed",
@@ -12684,7 +12870,7 @@ ${log || ""}`;
     uat_waiting: "UAT waiting",
     not_ready: "Not ready"
   };
-  function esc3(s) {
+  function esc4(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
   function orderRows(rows) {
@@ -12746,9 +12932,9 @@ ${log || ""}`;
   function actionHtml(a, rowId, primary) {
     const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
     if (a.href) {
-      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc3(a.type) + '" href="' + esc3(a.href) + '">' + esc3(a.label) + "</a>";
+      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc4(a.type) + '" href="' + esc4(a.href) + '">' + esc4(a.label) + "</a>";
     }
-    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc3(a.type) + '" data-row="' + esc3(rowId) + '">' + esc3(a.label) + "</button>";
+    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc4(a.type) + '" data-row="' + esc4(rowId) + '">' + esc4(a.label) + "</button>";
   }
   function rowHtml3(row, now) {
     const type = rowType(row);
@@ -12757,7 +12943,7 @@ ${log || ""}`;
     const reason = String(row.reason || "").replace(/^Not ready: /, "");
     const title = reason ? what + (row.ticket != null ? " \u2014 " : " \xB7 ") + reason : what;
     const acts = row.actions || [];
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc3(row.kind) + '" data-type="' + esc3(type) + '" data-id="' + esc3(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc3(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc3(rowHref(row)) + '"><span class="ov-what">' + esc3(title) + '</span><span class="ov-meta">' + esc3(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc4(row.kind) + '" data-type="' + esc4(type) + '" data-id="' + esc4(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc4(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc4(rowHref(row)) + '"><span class="ov-what">' + esc4(title) + '</span><span class="ov-meta">' + esc4(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
   function lastRunLine(r) {
     const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
@@ -12773,7 +12959,7 @@ ${log || ""}`;
     const ordered = orderRows(rows);
     if (!ordered.length) {
       const last = (lastResults || []).filter((r) => r && r.project).map(lastRunLine);
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc3(last.join("; ")) : "") + "</p>";
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc4(last.join("; ")) : "") + "</p>";
     }
     return '<ul class="ov-list">' + ordered.map((r) => rowHtml3(r, now)).join("") + "</ul>";
   }
@@ -12817,7 +13003,7 @@ ${log || ""}`;
       const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
       const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
       const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
-      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc3(n) + '" data-level="' + level + '" title="' + esc3(tip) + '"' + style + ">" + esc3(text) + "</span>";
+      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc4(n) + '" data-level="' + level + '" title="' + esc4(tip) + '"' + style + ">" + esc4(text) + "</span>";
     }).join("");
   }
   async function _json2(url, init) {
@@ -12842,9 +13028,8 @@ ${log || ""}`;
     sinks.badge(String(total));
     return rows;
   }
-  async function loadAttention(root2, fetcher) {
+  function applyAttention(root2, data) {
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
-    const data = await (fetcher || _json2)("/api/overview/attention");
     const sum = root2.querySelector('[data-ref="overview.summary"]');
     const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
     renderAttention(data, {
@@ -12857,10 +13042,32 @@ ${log || ""}`;
       },
       badge: (t) => {
         if (cnt)
-          cnt.textContent = t;
+          setCount(cnt, t);
       }
     });
+  }
+  async function loadAttention(root2, fetcher) {
+    const data = await (fetcher || _json2)("/api/overview/attention");
+    applyAttention(root2, data);
     return data;
+  }
+  function attentionSection(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
+    const sec = createSection({
+      host,
+      statusEl: root2.querySelector('[data-ref="overview.needs-attention.status"]'),
+      label: "Loading what needs you\u2026",
+      noun: "what needs attention",
+      shimmer: () => shimmerListHtml(4)
+    });
+    setCountPending(cnt);
+    const reload = (o) => sec.load(
+      ({ signal }) => (fetcher || _json2)("/api/overview/attention", { signal }),
+      (data) => applyAttention(root2, data),
+      o
+    );
+    return { section: sec, load: reload };
   }
   function autopilotChipText(ap) {
     if (!ap || !ap.active)
@@ -12947,9 +13154,7 @@ ${log || ""}`;
       globalThis.commanderOverviewTable.loadProjects(root2);
     if (globalThis.commanderOverviewEnv)
       globalThis.commanderOverviewEnv.loadEnvironments(root2);
-    return loadAttention(root2).catch((e) => {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc3(e.message) + "</p>";
-    });
+    return attentionSection(root2).load();
   }
 
   // apps/dashboard/static/src/overview/projects-table.js
@@ -13063,18 +13268,18 @@ ${log || ""}`;
     if (p.status === "uat-pending" && (p.uat_sprint || p.sprint)) {
       const label = p.uat_sprint || p.sprint;
       const href = sprintHref(p, label);
-      const t = esc3(sprintName(label)) + " \xB7 awaiting sign-off";
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc3(href) + '">' + t + "</a>" : t;
+      const t = esc4(sprintName(label)) + " \xB7 awaiting sign-off";
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc4(href) + '">' + t + "</a>" : t;
     }
     if (p.status === "idle" && p.last_sprint) {
-      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc3(p.last_sprint.status) + '">Last sprint ' + esc3(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc3(sprintName(p.last_sprint.label)) + "</div>";
+      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc4(p.last_sprint.status) + '">Last sprint ' + esc4(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc4(sprintName(p.last_sprint.label)) + "</div>";
     }
     if (p.status === "running" && p.sprint) {
       const href = sprintHref(p, p.sprint);
-      const t = esc3(val(p.sprint));
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc3(href + "&view=run") + '">' + t + "</a>" : t;
+      const t = esc4(val(p.sprint));
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc4(href + "&view=run") + '">' + t + "</a>" : t;
     }
-    return esc3(val(p.sprint));
+    return esc4(val(p.sprint));
   }
   function progressHtml(counts, opts) {
     const o = opts || {};
@@ -13082,8 +13287,8 @@ ${log || ""}`;
     const s = progressSegments(counts);
     if (!s.total)
       return '<span data-ref="overview.projects-table.progress-empty">' + EMPTY + "</span>";
-    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc3(label) + '" aria-label="' + esc3(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc3(legend) + "</div>" : "");
+    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc4(label) + '" aria-label="' + esc4(label) + '"></div>' : "";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc4(legend) + "</div>" : "");
   }
   function shownCounts(p) {
     const c = p.counts || {};
@@ -13104,30 +13309,32 @@ ${log || ""}`;
   function rowHtml4(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc3(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc3(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc3(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc3(p.status) + '">' + esc3(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc3(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc3(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc3(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc3(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc3(fmtPct(p.first_pass_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc4(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc4(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc4(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc4(p.status) + '">' + esc4(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc4(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc4(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc4(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc4(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc4(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
-    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc3(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml4).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
+    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc4(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml4).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
   }
-  async function loadProjects(root2, fetcher) {
+  async function loadProjects(root2, fetcher, opts) {
     const host = root2.querySelector('[data-ref="overview.projects-table"]');
     if (!host)
       return null;
-    const f = fetcher || (async (u) => {
-      const r = await fetch(u);
+    const f = fetcher || (async (u, init) => {
+      const r = await fetch(u, init);
       if (!r.ok)
         throw new Error(u + " \u2192 " + r.status);
       return r.json();
     });
-    try {
-      const data = await f("/api/overview/projects");
+    const sec = createSection({
+      host,
+      statusEl: root2.querySelector('[data-ref="overview.projects.status"]'),
+      label: "Loading projects\u2026",
+      noun: "projects",
+      shimmer: () => shimmerTableHtml(COLUMNS, ["70%", "60%", "50%", "70%", "50%", "40%", "50%", "30%", "30%"], 4)
+    });
+    return sec.load(({ signal }) => f("/api/overview/projects", { signal }), (data) => {
       host.innerHTML = tableHtml(data.projects);
-      return data;
-    } catch (e) {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc3(e.message) + "</p>";
-      return null;
-    }
+    }, opts);
   }
 
   // apps/dashboard/static/src/overview/environments.js
@@ -13172,9 +13379,9 @@ ${log || ""}`;
     const d = driftInfo(card.commits_behind);
     const stale = card.drift_stale === true && typeof card.commits_behind === "number";
     const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
-    const tip = stale ? ' title="Drift is older than 5 minutes' + esc3(age) + '"' : "";
-    const driftCell = d.text === EMPTY2 ? esc3(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc3(d.text) + "</span>";
-    return '<tr data-ref="overview.environments.row" data-project="' + esc3(card.project) + '" data-env="' + esc3(card.env) + '"><td style="font-weight:600">' + esc3(card.env) + '</td><td class="ovt-mono">' + esc3(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc3(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc3(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc3(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    const tip = stale ? ' title="Drift is older than 5 minutes' + esc4(age) + '"' : "";
+    const driftCell = d.text === EMPTY2 ? esc4(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc4(d.text) + "</span>";
+    return '<tr data-ref="overview.environments.row" data-project="' + esc4(card.project) + '" data-env="' + esc4(card.env) + '"><td style="font-weight:600">' + esc4(card.env) + '</td><td class="ovt-mono">' + esc4(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc4(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc4(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc4(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
@@ -13193,17 +13400,17 @@ ${log || ""}`;
     rows.forEach((c) => {
       if (c.project !== last) {
         last = c.project;
-        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc3(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc3(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc3(c.repo) + "</span>" : "") + "</th></tr>";
+        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc4(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc4(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc4(c.repo) + "</span>" : "") + "</th></tr>";
       }
       body += rowHtml5(c, st[c.project + "/" + c.env]);
     });
-    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc3(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
+    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc4(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
   }
   function manageLink(project) {
     return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + `/deploy" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Manage in More \u203A Deploy</a></div>`;
   }
-  async function defaultFetch(u) {
-    const r = await fetch(u);
+  async function defaultFetch(u, init) {
+    const r = await fetch(u, init);
     if (!r.ok)
       throw new Error(u + " \u2192 " + r.status);
     return r.json();
@@ -13225,26 +13432,25 @@ ${log || ""}`;
     }));
     return states;
   }
-  async function loadEnvironments(root2, fetcher) {
+  async function loadEnvironments(root2, fetcher, opts) {
     const host = root2.querySelector('[data-ref="overview.environments"]');
     if (!host)
       return null;
     const f = fetcher || defaultFetch;
-    if (host.style)
-      host.style.minHeight = "220px";
-    host.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading environments"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div></div>';
-    try {
-      const data = await f("/api/deploy/overview");
+    const sec = createSection({
+      host,
+      statusEl: root2.querySelector('[data-ref="overview.environments.status"]'),
+      label: "Loading environments\u2026",
+      noun: "environments",
+      shimmer: () => shimmerTableHtml(COLUMNS2, ["40%", "60%", "60%", "60%", "40%", "50%"], 3)
+    });
+    return sec.load(({ signal }) => f("/api/deploy/overview", signal ? { signal } : void 0), async (data) => {
       const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
       const cards = (data && data.environments || []).filter((c) => c && c.project && c.env && (!reg || reg.has(c.project)));
       host.innerHTML = tableHtml2(cards, {});
       const states = await loadStates(cards, f);
       host.innerHTML = tableHtml2(cards, states);
-      return data;
-    } catch (e) {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc3(e.message) + "</p>";
-      return null;
-    }
+    }, opts);
   }
 
   // apps/dashboard/static/src/index.js

@@ -1,0 +1,9 @@
+Reviewer complete: sprint-190 is not complete. Six of the nine tickets are merged and pass tests. #2332, #2337 and #2338 are not in the sprint branch.
+
+- **Merged and passing:** #2330, #2331, #2333, #2334, #2335 and #2336. I ran the 12 sprint test files against `origin/sprint/sprint-190` in a throwaway worktree: 663 passed, 5 skipped, 0 failed. I did not run the full suite against the recorded baseline.
+- **#2332:** the work is on `origin/feature/2332-session-drawer-22a` but was never merged. The issue carries both `backlog` and `SIT` labels.
+- **#2337:** the work is on `origin/feature/2337-ladder-reps` but was never merged. It is labelled SIT.
+- **#2338:** no branch and no commits. It is still `backlog` and depends on #2332.
+- **Visual gap review:** skipped, because `AGENT_BROWSER=0` and UAT is deployed at 36f79e93, which is not the sprint HEAD.
+
+I posted the review on #2339 and opened follow-up #2340 to merge the two feature branches and build #2338. I did not open the sprint→develop PR.

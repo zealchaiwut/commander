@@ -985,6 +985,91 @@ def parse_follow_up_tickets(text: str) -> list[int]:
 
 
 NO_FINDINGS_DETAIL = "reviewer produced no findings line"
+REVIEW_POSTED_WARNING = "review posted, counts unknown"
+REVIEW_COMMENT_MARKER = "Code Reviewer Report"
+REVIEW_RESULT_FILENAME = "reviewer-result.json"
+_REVIEW_COUNT_KEYS = ("blockers", "suggestions", "nits", "follow_ups", "design_gaps")
+_NOT_COMPLETE_RE = re.compile(r"\b(?:is|are|was|were)\s+not\s+complete\b", re.IGNORECASE)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+
+
+def validate_reviewer_result(data) -> Optional[dict]:
+    """Normalise a structured reviewer result, or None when it is invalid (#3082).
+
+    Required: ``complete`` (bool) and integer ``blockers``, ``suggestions``,
+    ``nits``, ``follow_ups``, ``design_gaps``. ``follow_ups`` may also be a list
+    of issue numbers (its length is the count).
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("complete"), bool):
+        return None
+    out: dict = {"complete": data["complete"]}
+    for key in _REVIEW_COUNT_KEYS:
+        val = data.get(key)
+        if key == "follow_ups" and isinstance(val, list):
+            if not all(isinstance(n, int) and not isinstance(n, bool) for n in val):
+                return None
+            out["follow_up_tickets"] = list(val)
+            val = len(val)
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            return None
+        out[key] = val
+    return out
+
+
+def parse_reviewer_result(text: str, result_file: Optional[Path] = None) -> Optional[dict]:
+    """Structured reviewer result from the result file, else a JSON block in ``text``.
+
+    Never matches prose: a sentence is not a result (#3082).
+    """
+    if result_file is not None:
+        try:
+            got = validate_reviewer_result(
+                json.loads(Path(result_file).read_text(encoding="utf-8")))
+            if got is not None:
+                return got
+        except (OSError, ValueError):
+            pass
+    got = None
+    for m in _JSON_FENCE_RE.finditer(text or ""):
+        try:
+            cand = validate_reviewer_result(json.loads(m.group(1)))
+        except ValueError:
+            continue
+        if cand is not None:
+            got = cand
+    return got
+
+
+def reviewer_says_not_complete(text: str) -> bool:
+    """True when the reviewer's prose says the sprint "is not complete" (#3082)."""
+    return bool(_NOT_COMPLETE_RE.search(text or ""))
+
+
+def review_comment_exists(run: "DispatchRun") -> bool:
+    """True when a review comment is already posted on the sprint summary issue."""
+    if not run.summary_issue_number or not run.repo:
+        return False
+    try:
+        import github_client  # noqa: PLC0415
+
+        raw = github_client._run("issue", "view", str(run.summary_issue_number),
+                                 "--repo", run.repo, "--json", "comments")
+        comments = json.loads(raw).get("comments") or []
+        return any(REVIEW_COMMENT_MARKER in (c.get("body") or "") for c in comments)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def build_reviewer_result_retry_prompt(run: "DispatchRun", result_file: Path) -> str:
+    """Prompt asking the reviewer for only its result, without reviewing again."""
+    return (
+        f"You already reviewed {run.repo} / {run.sprint_label} and posted the review. "
+        "Do NOT review again, do not post another comment and do not open tickets.\n"
+        f"Write only your result as JSON to {result_file} with exactly these keys: "
+        '{"complete": true|false, "blockers": N, "suggestions": N, "nits": N, '
+        '"follow_ups": N, "design_gaps": N}. '
+        "`complete` is false when the sprint is not complete. Then exit.\n"
+    )
 
 
 def _review_soft_fail() -> bool:
@@ -1872,6 +1957,76 @@ def _wrapup_skipped(step: str) -> bool:
     return False
 
 
+def _reviewer_result_path(run: "DispatchRun", repo_root: Path) -> Path:
+    return dispatch_log_path(run.run_id, 0, "reviewer", repo_root).with_name(
+        REVIEW_RESULT_FILENAME)
+
+
+def _settle_reviewer(run, detail, spawn, step_cwd, config, baseline_note,
+                     spawn_kwargs, repo_root) -> bool:
+    """Read the reviewer's structured result and decide whether the sprint goes on (#3082).
+
+    1. Result file / JSON block. 2. If absent or invalid, ask once more for only
+    the result. 3. Still absent: a posted review comment lets the sprint continue
+    with a warning; no comment fails the step. Blockers above 0, or a review that
+    says the sprint is not complete, stop the merge.
+    """
+    result_file = _reviewer_result_path(run, repo_root)
+    texts = [detail]
+    result = parse_reviewer_result(detail, result_file)
+    if (result is None and parse_reviewer_line(detail) is None
+            and not reviewer_says_not_complete(detail)):
+        retry_ok, retry_detail = spawn(
+            "reviewer", 0, run.repo,
+            cwd=step_cwd, baseline_note=baseline_note,
+            prompt=build_reviewer_result_retry_prompt(run, result_file),
+            model=_wrapup_model("reviewer", config), **spawn_kwargs)
+        if retry_ok:
+            texts.append(retry_detail)
+            result = parse_reviewer_result(retry_detail, result_file)
+    outcome = run.outcomes[-1]
+    run.reviewer_follow_ups = parse_follow_up_tickets("\n".join(texts))
+    if result is not None:
+        run.reviewer_findings = {k: v for k, v in result.items() if k != "follow_up_tickets"}
+        if result.get("follow_up_tickets"):
+            run.reviewer_follow_ups = result["follow_up_tickets"]
+        if result["blockers"] > 0:
+            outcome.ok = False
+            outcome.detail = f"reviewer found {result['blockers']} blockers"
+            return False
+        if not result["complete"]:
+            outcome.ok = False
+            outcome.detail = "reviewer says the sprint is not complete"
+            return False
+        return True
+    # No structured result. A prose "not complete" still stops the merge.
+    if any(reviewer_says_not_complete(t) for t in texts):
+        run.reviewer_findings = None
+        outcome.ok = False
+        outcome.detail = "reviewer says the sprint is not complete"
+        return False
+    legacy = parse_reviewer_line("\n".join(texts))
+    if legacy is not None:
+        run.reviewer_findings = legacy
+        if legacy["blockers"] > 0:
+            outcome.ok = False
+            outcome.detail = f"reviewer found {legacy['blockers']} blockers"
+            return False
+        return True
+    run.reviewer_findings = None
+    if review_comment_exists(run):
+        run.reviewer_warning = REVIEW_POSTED_WARNING
+        outcome.detail = f"warning: {REVIEW_POSTED_WARNING}"
+        return True
+    if _review_soft_fail():
+        run.reviewer_warning = NO_FINDINGS_DETAIL
+        outcome.detail = f"warning: {NO_FINDINGS_DETAIL}"
+        return True
+    outcome.ok = False
+    outcome.detail = NO_FINDINGS_DETAIL
+    return False
+
+
 def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None) -> str:
     """Prompt for a once-per-sprint wrap-up agent (reviewer / documentor)."""
     branch = run.sprint_branch or "(no sprint branch)"
@@ -1881,7 +2036,7 @@ def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None
         inputs = "".join(
             f"{k}={refs.get(k) or '(unavailable)'}\n"
             for k in ("REPO", "SPRINT_LABEL", "SPRINT_SUMMARY_ISSUE",
-                      "SPRINT_BRANCH", "BASE_REF", "HEAD_REF"))
+                      "SPRINT_BRANCH", "BASE_REF", "HEAD_REF", "REVIEW_RESULT_FILE"))
         return (
             f"You are the sprint reviewer for {run.repo} / {run.sprint_label}.\n"
             f"Sprint branch: {branch}\n"
@@ -1892,7 +2047,9 @@ def build_wrapup_prompt(step: str, run: DispatchRun, refs: Optional[dict] = None
             "diffs vs their specs, post one structured review comment on "
             "SPRINT_SUMMARY_ISSUE, open follow-up tickets for non-blockers, then "
             "exit. Never ask for input — if an input is missing, still review and "
-            "print the `Reviewer complete:` line with the reason. "
+            "report the reason in the result. Report your result as JSON in the file "
+            "named by REVIEW_RESULT_FILE (also print it as a ```json block) with keys "
+            "complete, blockers, suggestions, nits, follow_ups, design_gaps. "
             "Do not open the sprint→develop PR — dispatch owns that.\n"
             "UAT_BASE_URL, UAT_DEPLOYED_SHA and AGENT_BROWSER are set in your "
             "environment for the visual gap review (Step 2.5); when AGENT_BROWSER "
@@ -2638,7 +2795,14 @@ def _execute_run_inner(
             spawn_kwargs = {}
             if step == "reviewer":
                 refs = reviewer_refs(run, step_cwd)
-                spawn_kwargs["extra_env"] = {**reviewer_env(run.repo), **refs}
+                result_file = _reviewer_result_path(run, repo_root)
+                try:
+                    result_file.unlink()
+                except OSError:
+                    pass
+                spawn_kwargs["extra_env"] = {
+                    **reviewer_env(run.repo), **refs,
+                    "REVIEW_RESULT_FILE": str(result_file)}
             _CURRENT.last_usage = None
             _CURRENT.stop_reason = None
             _spawn_started = _now()
@@ -2657,16 +2821,8 @@ def _execute_run_inner(
             run.outcomes.append(StepOutcome(issue=0, step=step, ok=ok, detail=detail))
             _emit(run, "step_finished", step=step, ok=ok)
             if ok and step == "reviewer":
-                run.reviewer_findings = parse_reviewer_line(detail)
-                run.reviewer_follow_ups = parse_follow_up_tickets(detail)
-                if run.reviewer_findings is None:
-                    if _review_soft_fail():
-                        run.reviewer_warning = NO_FINDINGS_DETAIL
-                        run.outcomes[-1].detail = f"warning: {NO_FINDINGS_DETAIL}"
-                    else:
-                        ok = False
-                        run.outcomes[-1].ok = False
-                        run.outcomes[-1].detail = NO_FINDINGS_DETAIL
+                ok = _settle_reviewer(run, detail, spawn, step_cwd, config,
+                                      baseline_note, spawn_kwargs, repo_root)
 
             if not ok and stop_requested(run.run_id, repo_root):
                 return _stopped(run, repo_root, None, step)

@@ -142,6 +142,14 @@ class DispatchRun:
     # Reviewer wrap-up outputs (#2959): follow-up ticket numbers and a soft-fail warning.
     reviewer_follow_ups: list[int] = field(default_factory=list)
     reviewer_warning: Optional[str] = None
+    # Restart auto-resume (#3089): where the run executes, which interrupted run
+    # this continues, when, and which run later continued this one.
+    cwd: Optional[str] = None
+    resumed_from: Optional[str] = None
+    resumed_at: Optional[str] = None
+    resumed_by: Optional[str] = None
+    # Set by the startup sweep; cleared once resume was attempted or declined.
+    restart_pending_resume: bool = False
     # Wrap-up failure owned by the sprint, never a ticket (#2994):
     # {"step": "full_suite", "message": "Full suite: N new failures", "log_path": str|None}.
     sprint_failure: Optional[dict] = None
@@ -193,6 +201,11 @@ class DispatchRun:
             "summary_issue_error": self.summary_issue_error,
             "reviewer_follow_ups": list(self.reviewer_follow_ups),
             "reviewer_warning": self.reviewer_warning,
+            "cwd": self.cwd,
+            "resumed_from": self.resumed_from,
+            "resumed_at": self.resumed_at,
+            "resumed_by": self.resumed_by,
+            "restart_pending_resume": self.restart_pending_resume,
         }
 
     def remaining(self) -> list[int]:
@@ -2227,6 +2240,7 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
             data["status"] = "interrupted"
             data["stop_reason"] = "server_restart"
             data["finished_at"] = _now()
+            data["restart_pending_resume"] = True
             # An agent the dead server spawned may still be running: terminate
             # it when it verifiably is ours, otherwise just record the pid.
             pid = None
@@ -2282,6 +2296,101 @@ def mark_stale_runs_interrupted(repo_root: Path) -> int:
                 except OSError:
                     pass
     return n
+
+
+RESUME_WINDOW_S = 30 * 60
+
+
+def resume_on_restart_enabled() -> bool:
+    """Setting COMMANDER_RESUME_ON_RESTART; on unless set to 0/false/no/off (#3089).
+
+    Default is on (PRD). Set it to 0 in the environment of a clone that must not resume.
+    """
+    return os.environ.get("COMMANDER_RESUME_ON_RESTART", "1").strip().lower() not in (
+        "0", "false", "no", "off")
+
+
+def _age_s(iso: Optional[str]) -> float:
+    try:
+        t = datetime.fromisoformat(str(iso))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - t).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def resume_interrupted_runs(repo_root: Path, **start_kwargs) -> list[str]:
+    """Continue runs the startup sweep just interrupted (#3089). Returns new run ids.
+
+    Each interrupted run resumes at most once (``resumed_by``). A run that is
+    itself a resume interrupted again within 30 minutes is not resumed: the
+    ``run_interrupted`` event already notifies. A sprint with an active run, or
+    one already resumed in this pass, is never dispatched a second time.
+    """
+    d = runtime_dir(repo_root)
+    if not d.exists():
+        return []
+    enabled = resume_on_restart_enabled()
+    pending = []
+    for f in d.glob("dispatch-*.json"):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if data.get("status") == "interrupted" and data.get("restart_pending_resume"):
+            pending.append((str(data.get("finished_at") or ""), f, data))
+    started: list[str] = []
+    seen: set = set()
+    for _fin, f, data in sorted(pending, key=lambda x: x[0], reverse=True):
+        key = (data.get("repo"), data.get("sprint_label"))
+        data["restart_pending_resume"] = False  # one attempt per interruption
+        reason = None
+        if not enabled:
+            reason = "disabled"
+        elif data.get("resumed_by"):
+            reason = "already_resumed"
+        elif data.get("resumed_from") and _age_s(data.get("resumed_at")) < RESUME_WINDOW_S:
+            reason = "second_restart_within_30m"
+        elif key in seen or list_dispatch_runs(
+                repo_root, sprint_label=key[1], repo=key[0]):
+            reason = "sprint_already_active"
+        run_obj = None
+        if reason is None:
+            seen.add(key)
+            try:
+                run_obj = DispatchRun(
+                    run_id="", sprint_label=data["sprint_label"],
+                    tickets=list(data.get("tickets") or []),
+                    outcomes=[StepOutcome(o["issue"], o["step"], bool(o["ok"]))
+                              for o in data.get("outcomes") or []],
+                    skipped=list(data.get("skipped") or []))
+                todo = run_obj.remaining()
+                cwd = Path(data.get("cwd") or repo_root)
+                if not todo:
+                    reason = "nothing_remaining"
+                else:
+                    cfg = load_project_config(cwd)
+                    rid0 = f.name[len("dispatch-"):-len(".json")]
+                    new = start_run(
+                        data["sprint_label"], todo, repo=data.get("repo"),
+                        repo_root=repo_root, cwd=cwd, config=cfg,
+                        sprint_branch=data.get("sprint_branch"),
+                        started_by=data.get("started_by"),
+                        pipeline=bool(data.get("pipeline")),
+                        stop_on_failure=bool(data.get("stop_on_failure")),
+                        resumed_from=rid0, **start_kwargs)
+                    data["resumed_by"] = new.run_id
+                    started.append(new.run_id)
+                    _emit(new, "run_resumed", resumed_from=rid0)
+            except Exception as exc:  # noqa: BLE001
+                reason = f"resume_failed: {type(exc).__name__}: {exc}"
+        if reason:
+            data["resume_skipped"] = reason
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, f)
+    return started
 
 
 def _emit(run: "DispatchRun", type: str, *, ticket: Optional[int] = None,
@@ -2948,6 +3057,7 @@ def start_run(
     stop_on_failure: bool = False,
     summary_issues: Optional[bool] = None,
     on_created: Optional[Callable[[str], None]] = None,
+    resumed_from: Optional[str] = None,
 ) -> DispatchRun:
     """Create a run and start it. Returns the handle immediately when backgrounded.
 
@@ -2967,6 +3077,9 @@ def start_run(
         sprint_branch=sprint_branch,
         started_by=started_by,
         stop_on_failure=stop_on_failure,
+        cwd=str(cwd),
+        resumed_from=resumed_from,
+        resumed_at=_now() if resumed_from else None,
         # Request override wins; else sprint.yaml ``dispatch.pipeline``; default sequential.
         pipeline=bool(pipeline) if pipeline is not None else bool(config and config.pipeline),
     )

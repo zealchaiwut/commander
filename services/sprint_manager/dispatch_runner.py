@@ -2328,6 +2328,25 @@ def _age_s(iso: Optional[str]) -> float:
 
 
 def resume_interrupted_runs(repo_root: Path, **start_kwargs) -> list[str]:
+    """Resume under an exclusive lock on the runtime folder (#3094).
+
+    Dashboards sharing one runtime folder serialise here; the pass re-reads the
+    run files once it holds the lock, so a run the other dashboard already
+    resumed (``resumed_by`` / cleared ``restart_pending_resume``) is skipped.
+    """
+    d = runtime_dir(repo_root)
+    if not d.exists():
+        return []
+    import fcntl  # noqa: PLC0415
+    with open(d / ".resume.lock", "a+") as lockf:
+        fcntl.flock(lockf, fcntl.LOCK_EX)
+        try:
+            return _resume_interrupted_runs_locked(repo_root, **start_kwargs)
+        finally:
+            fcntl.flock(lockf, fcntl.LOCK_UN)
+
+
+def _resume_interrupted_runs_locked(repo_root: Path, **start_kwargs) -> list[str]:
     """Continue runs the startup sweep just interrupted (#3089). Returns new run ids.
 
     Each interrupted run resumes at most once (``resumed_by``). A run that is

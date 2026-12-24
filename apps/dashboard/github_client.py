@@ -1213,6 +1213,7 @@ def list_open_sprint_labelled_issues(sprint_label: str, repo_name: str | None = 
         out.append({
             "number": iss["number"], "title": iss.get("title", ""), "url": iss.get("url", ""),
             "labels": sorted(n for n in names if n), "sprint_labels": matched,
+            "createdAt": iss.get("createdAt") or iss.get("created_at") or "",
         })
     return out
 

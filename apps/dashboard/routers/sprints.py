@@ -725,6 +725,25 @@ def _finish_summary_error(finish_result) -> str | None:
         return None
 
 
+def _rerecord_baseline_after_merge(repo: str, project_root) -> None:
+    """Refresh the project's test baseline after a merge into develop (#3083).
+
+    Skipped while any sprint in the project runs; never raises into the endpoint.
+    """
+    import logging as _logging
+
+    try:
+        from services.sprint_manager.baseline_recorder import schedule_post_merge_baseline
+        from services.sprint_manager.commander_paths import discover_commander_dir
+
+        schedule_post_merge_baseline(
+            repo=repo, project_root=project_root,
+            commander_dir=discover_commander_dir(project_root),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _logging.getLogger(__name__).warning("baseline re-record not scheduled for %s: %s", repo, exc)
+
+
 def _update_summary_after_merge(repo: str, sprint_label: str, pr_url: str) -> str | None:
     """AC3 (#2958): record the merged state on the existing summary issue.
 
@@ -834,6 +853,7 @@ async def complete_after_dispatch_endpoint(
         }
     if body.uat_signoff:
         finish_result = await _run_finish(pr_url, merge_pr=not gate["already_merged"])
+        _rerecord_baseline_after_merge(body.project, project_root)
         return {
             "preview": False,
             "ok": True,
@@ -851,6 +871,7 @@ async def complete_after_dispatch_endpoint(
     summary_error = None
     if ok:
         summary_error = _update_summary_after_merge(body.project, sprint_label, pr_url)
+        _rerecord_baseline_after_merge(body.project, project_root)
     return {
         "preview": False,
         "ok": ok,

@@ -144,6 +144,8 @@ class DispatchRun:
     # Wrap-up failure owned by the sprint, never a ticket (#2994):
     # {"step": "full_suite", "message": "Full suite: N new failures", "log_path": str|None}.
     sprint_failure: Optional[dict] = None
+    # Test ids behind a full_suite failure, for the Run page (#3083).
+    sprint_failure_tests: Optional[list] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -167,6 +169,7 @@ class DispatchRun:
             "failed_issue": self.failed_issue,
             "failed_step": self.failed_step,
             "sprint_failure": self.sprint_failure,
+            "sprint_failure_tests": self.sprint_failure_tests,
             "reviewer_findings": self.reviewer_findings,
             "outcomes": [o.to_dict() for o in self.outcomes],
             "started_at": self.started_at,
@@ -434,6 +437,7 @@ def dispatch_live_fields(run: dict) -> dict:
         "step_status": run.get("step_status"),
         "failed_issue": run.get("failed_issue"),
         "sprint_failure": run.get("sprint_failure"),
+        "sprint_failure_tests": run.get("sprint_failure_tests"),
         "tickets": list(run.get("tickets") or []),
         "remaining": list(run.get("remaining") or []),
         "outcomes": list(run.get("outcomes") or [])[-10:],
@@ -1554,6 +1558,7 @@ def _gate_sprint_pr(
     """
     from services.sprint_manager.commander_paths import discover_commander_dir
     from services.sprint_manager.merge_baseline import (
+        MergeCheck,
         check_against_baseline,
         collection_failed,
         load_baseline,
@@ -1572,15 +1577,21 @@ def _gate_sprint_pr(
 
     baseline = load_baseline(repo or "", commander_dir)
     if baseline is None:
-        # AC4 of #2329: "Neither merge may bypass it." Skipping here would be a
-        # bypass — and not a hypothetical one: per-ticket merges can be waved
-        # through with --override-baseline, so "the per-ticket gate already
-        # checked" does not hold. #2316's rule is that an unmeasured project is
-        # not a safe one, and a missing baseline refuses.
-        return False, (
-            f"no baseline recorded for {repo} — record one with "
-            f"scripts/record_test_baseline.py before the sprint PR can open"
+        # #3083: an unmeasured project is still not a safe one (#2316), but
+        # failing the sprint on it blamed every run for old failures. Measure
+        # develop first and compare against that. If it cannot be measured the
+        # gate still refuses — a branch never sets its own baseline.
+        from services.sprint_manager.baseline_recorder import record_baseline_from_ref
+
+        baseline, rec_msg = record_baseline_from_ref(
+            repo=repo or "", cwd=cwd, commander_dir=commander_dir,
+            ref=target, python=python,
         )
+        if baseline is None:
+            return False, (
+                f"no baseline recorded for {repo} and recording one from "
+                f"{target} failed: {rec_msg}"
+            )
 
     # shlex, not str.split: since #2339 a recorded baseline carries
     # `tests/ -q -m "not live_http"`, and str.split would hand pytest the
@@ -1623,7 +1634,7 @@ def _gate_sprint_pr(
         except Exception:  # noqa: BLE001
             pass
 
-    def _measure(attempt: int):
+    def _measure(attempt: int, extra_args: Optional[list] = None):
         """One pytest run in a fresh worktree -> (rc, output, error_msg)."""
         tmpdir = tempfile.mkdtemp(prefix="commander-sprintpr-")
         wt = str(Path(tmpdir) / "wt")
@@ -1643,7 +1654,7 @@ def _gate_sprint_pr(
                 )
             try:
                 py_kw = {"python": python} if python else {}
-                result = run_pytest(pytest_args, cwd=wt, timeout=timeout, **py_kw)
+                result = run_pytest(extra_args or pytest_args, cwd=wt, timeout=timeout, **py_kw)
                 out = (result.stdout or "") + (result.stderr or "")
                 rc = result.returncode
                 _write_log(f"# pytest rc={rc}\n{out}", attempt)
@@ -1711,8 +1722,56 @@ def _gate_sprint_pr(
         errored_now=errored_now,
         erroring_test_ids_now=error_ids,
     )
+    # #3083: fail only for tests that pass on the baseline commit and fail on
+    # the sprint branch, after one re-run of those tests. A baseline that holds
+    # ids decides on ids alone; the raw count is not a verdict (it rises when a
+    # flaky baseline test happens to fail).
+    if not check.allowed and passed_now + failed_now > 0 and (
+        baseline.failed_test_ids or not baseline.failed
+    ):
+        from services.sprint_manager.merge_baseline import (
+            MAX_RETRY_IDS,
+            flaky_ids_after_rerun,
+            new_failure_candidates,
+        )
+
+        base_fail = set(baseline.failed_test_ids or [])
+        cands = sorted(set(failed_ids) - base_fail)
+        if baseline.errored_test_ids is not None:
+            new_err = sorted(set(error_ids) - set(baseline.errored_test_ids))
+        else:
+            new_err = []
+        if cands and len(cands) <= MAX_RETRY_IDS:
+            _rc2, out2, err2 = _measure(3, ["-q", "-p", "no:cacheprovider", *cands])
+            if not err2:
+                flaky = set(flaky_ids_after_rerun(cands, out2))
+                cands = [c for c in cands if c not in flaky]
+        if not cands and not new_err:
+            return True, (
+                f"no new failures against baseline {baseline.recorded_from_sha[:8] or baseline.recorded_from_ref}: "
+                f"{failed_now} failing, all already failing or flaky"
+            )
+        check = MergeCheck(
+            allowed=False,
+            reason=f"{len(cands) + len(new_err)} test(s) pass on the baseline and fail on {sprint_branch}",
+            new_failing_tests=cands, new_erroring_tests=new_err,
+            failed_now=failed_now, failed_baseline=baseline.failed,
+            errored_now=errored_now, errored_baseline=baseline.errored or 0,
+        )
+
     summary = check.summary()
     return check.allowed, f"{summary} (gate log: {log_path})" if not check.allowed else summary
+
+
+def _full_suite_failed_tests(gate_error: str) -> list[str]:
+    """Test ids the gate named as new failures/errors (#3083)."""
+    text = gate_error or ""
+    out: list[str] = []
+    for marker in ("not failing in the baseline:", "not erroring in the baseline:"):
+        if marker in text:
+            chunk = text.split(marker, 1)[1].split("\n\n", 1)[0]
+            out += re.findall(r"^\s+- (\S+)", chunk, re.M)
+    return out
 
 
 def _full_suite_failure(gate_error: str) -> dict:
@@ -2657,6 +2716,7 @@ def _execute_run_inner(
             run.failed_step = "full_suite"
             run.error = run.sprint_pr_error
             run.sprint_failure = _full_suite_failure(run.sprint_pr_error)
+            run.sprint_failure_tests = _full_suite_failed_tests(run.sprint_pr_error) or None
 
     if run.failed_tickets and run.status == "done":
         run.stop_reason = "completed_with_failures"

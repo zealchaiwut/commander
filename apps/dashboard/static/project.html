@@ -457,7 +457,6 @@
       flex-shrink: 0; font-size: var(--font-size-md); color: #fff;
     }
     .proj-header-name {
-      display: none;
       font-size: 22px; font-weight: var(--font-weight-bold); line-height: var(--line-height-tight);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       min-width: 0;
@@ -8567,6 +8566,10 @@
     .sub-tabs-actions { margin-left: auto; display: flex; align-items: center; padding-bottom: 6px; }
     .proj-ar-current { padding: 4px 12px; font-size: 12px; color: var(--text-muted); }
     .proj-header-name { margin: 0; }
+    /* #3072: author display rules (e.g. .proj-skel) must not defeat the hidden attribute. */
+    [hidden] { display: none !important; }
+    /* #3072: desktop has the sidebar env chip; mobile keeps its own (mobile-shell.js reads this node's attrs). */
+    @media (min-width: 768px) { #env-chip { display: none !important; } }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
     .shell-stale-hint { font-size: 12px; color: var(--text-muted); margin-right: 6px; }
     .shell-stale-hint[hidden] { display: none; }

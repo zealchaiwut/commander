@@ -118,12 +118,14 @@
   function warnEl(doc) {
     var w = doc.createElement("a");
     w.setAttribute("data-ref", "m.notif-warning"); w.setAttribute("role", "alert");
-    w.hidden = true;
     w.href = "/project/commander/settings";
-    w.style.cssText = "display:block;box-sizing:border-box;min-height:44px;margin:8px 16px;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font:600 13px Inter,system-ui,sans-serif;text-decoration:none";
+    w.style.cssText = "box-sizing:border-box;min-height:44px;margin:8px 16px;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font:600 13px Inter,system-ui,sans-serif;text-decoration:none";
+    // An inline display beats the hidden attribute, so set both together.
+    var show = function (on) { w.hidden = !on; w.style.display = on ? "block" : "none"; };
+    show(false);
     w.textContent = "No notification channel set. A failed sprint will go unnoticed. Set up ntfy in Settings.";
     fetch("/api/notifications/channel").then(function (r) { return r.json(); })
-      .then(function (c) { w.hidden = !c || c.active !== "none"; }).catch(function () {});
+      .then(function (c) { show(!!c && c.active === "none"); }).catch(function () {});
     return w;
   }
 

@@ -12674,9 +12674,9 @@ ${log || ""}`;
     rowHref: () => rowHref,
     rowHtml: () => rowHtml3,
     rowType: () => rowType,
+    slotsChipHtml: () => slotsChipHtml,
     snapshotRows: () => snapshotRows,
-    summaryText: () => summaryText2,
-    usageChipsHtml: () => usageChipsHtml
+    summaryText: () => summaryText2
   });
 
   // apps/dashboard/static/src/shared/loading.js
@@ -12963,48 +12963,19 @@ ${log || ""}`;
     }
     return '<ul class="ov-list">' + ordered.map((r) => rowHtml3(r, now)).join("") + "</ul>";
   }
-  function fmtTokens(n) {
-    if (n >= 1e6)
-      return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-    if (n >= 1e3)
-      return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
-    return String(n);
-  }
-  function usageChipsHtml(summary) {
-    const prov = summary && summary.providers || {};
-    const names = Object.keys(prov);
-    if (!names.length)
-      return '<span class="ov-chip-empty" data-ref="overview.usage-empty">No usage data</span>';
-    return names.map((n) => {
-      const d = prov[n] || {};
-      const total = Number(d.total || 0);
-      const pct = d.pct != null ? Math.round(d.pct) : null;
-      const win = d.window || "";
-      const isIca = n === "ica";
-      const label = isIca ? "ICA" : n === "subscription" ? "Subscription" : n;
-      let text = label;
-      if (isIca) {
-        text += " " + fmtTokens(total);
-        if (pct != null)
-          text += " \xB7 " + pct + "%";
-        if (win)
-          text += " " + win;
-      } else {
-        if (pct != null)
-          text += " " + pct + "%";
-        if (win)
-          text += " \xB7 " + win;
-      }
-      let style = "";
-      if (pct != null && pct >= 90)
-        style = ' style="background:var(--red-bg);color:var(--red);border-color:var(--red)"';
-      else if (pct != null && pct >= 80)
-        style = ' style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber)"';
-      const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
-      const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
-      const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
-      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc4(n) + '" data-level="' + level + '" title="' + esc4(tip) + '"' + style + ">" + esc4(text) + "</span>";
-    }).join("");
+  function slotsChipHtml(snap) {
+    if (!snap || snap.provider !== "ica" || !snap.cap)
+      return "";
+    const used = snap.in_use || [];
+    const lines = used.map((h) => [
+      h.project || "unknown project",
+      h.issue != null ? "#" + h.issue : "no ticket",
+      h.role || "unknown role"
+    ].join(" \xB7 "));
+    const waiting = Number(snap.waiting || 0);
+    lines.push(waiting + " waiting");
+    const level = used.length >= snap.cap ? "amber" : "ok";
+    return '<span class="ov-chip" data-ref="ov.ica-slots" data-provider="ica" data-level="' + level + '" title="' + esc4(lines.join("\n")) + '">ICA ' + used.length + " of " + snap.cap + " slots busy</span>";
   }
   async function _json2(url, init) {
     const r = await fetch(url, init);
@@ -13093,26 +13064,10 @@ ${log || ""}`;
     const host = root2.querySelector('[data-ref="overview.usage"]');
     if (!host)
       return;
-    const get = fetcher || _json2;
     try {
-      let budgets = {};
-      try {
-        budgets = (await get("/api/settings")).usage_budgets || {};
-      } catch (_) {
-      }
-      const winOf = (k, dflt) => budgets[k] && budgets[k].window || dflt;
-      const sw = winOf("subscription", "5h");
-      const iw = winOf("ica", "today");
-      const [sub, ica] = await Promise.all([
-        get("/api/usage/summary?window=" + sw),
-        get("/api/usage/summary?window=" + iw)
-      ]);
-      host.innerHTML = usageChipsHtml({ providers: {
-        subscription: sub.providers.subscription,
-        ica: ica.providers.ica
-      } });
+      host.innerHTML = slotsChipHtml(await (fetcher || _json2)("/api/llm/slots"));
     } catch (_) {
-      host.innerHTML = usageChipsHtml(null);
+      host.innerHTML = "";
     }
   }
   function mount(root2) {

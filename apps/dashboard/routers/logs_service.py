@@ -231,6 +231,11 @@ def receive_token_usage(event: TokenUsageEvent) -> dict:
         Path(event.working_dir).name if event.working_dir != "unknown" else "unknown"
     )
     session_id = event.session_id or "unknown"
+    try:
+        from services.sprint_manager import llm_slots  # noqa: PLC0415
+        provider = "ica" if llm_slots.effective_provider() == "ica" else "subscription"
+    except Exception:
+        provider = None  # unknown rather than guessed
     db.record_token_usage(
         session_id,
         project,
@@ -241,6 +246,7 @@ def receive_token_usage(event: TokenUsageEvent) -> dict:
         cache_read_tokens=event.cache_read_tokens,
         cache_write_tokens=event.cache_write_tokens,
         run_id=event.run_id,
+        provider=provider,
     )
     return {"type": "update", "event": event.model_dump()}
 

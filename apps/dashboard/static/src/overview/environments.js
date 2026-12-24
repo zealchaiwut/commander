@@ -60,24 +60,47 @@ export function isProblem(card, state) {
   return k === "stopped" || driftInfo(card.commits_behind).behind;
 }
 
-/** One table, shared column widths; each project is a sub-heading row (name bold, repo mono). */
-export function tableHtml(cards, states) {
+const NOT_SET_UP = "Not set up yet · Set up in More › Deploy";
+
+/** Group heading: color square, name 17px bold, repo 13px; thicker top line + space above. */
+function headingRow(info, first) {
+  const color = info.color || "var(--text-muted)";
+  return '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(info.project) + '">' +
+    '<th colspan="' + COLUMNS.length + '" scope="colgroup" style="text-align:left;background:var(--surface-2);' +
+    "border-top:" + (first ? "0" : "3px solid var(--border)") + ";padding:" + (first ? "10px" : "22px") + ' 10px 10px">' +
+    '<span data-ref="overview.environments.swatch" style="display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:middle;background:' + esc(color) + '"></span>' +
+    '<strong data-ref="overview.environments.name" style="font-size:17px;font-weight:700;color:var(--text)">' + esc(info.name) + "</strong>" +
+    (info.repo ? ' <span data-ref="overview.environments.repo" class="ovt-mono" style="font-size:13px;font-weight:400;margin-left:6px">' + esc(info.repo) + "</span>" : "") +
+    "</th></tr>";
+}
+
+/** Groups: one per registered project (sidebar order) when `projects` is given, else per card project. */
+export function groupsFor(cards, projects) {
   const rows = sortCards(Array.isArray(cards) ? cards : []);
+  const by = {};
+  rows.forEach((c) => { (by[c.project] = by[c.project] || []).push(c); });
+  if (Array.isArray(projects) && projects.length) {
+    return projects.map((p) => ({ info: { project: p.project, name: p.name || p.project, repo: p.repo, color: p.color }, cards: by[p.project] || [] }));
+  }
+  return Object.keys(by).sort().map((k) => ({ info: { project: k, name: k, repo: by[k][0].repo }, cards: by[k] }));
+}
+
+/** One table, shared column widths; each project is a heading row. */
+export function tableHtml(cards, states, projects) {
+  const groups = groupsFor(cards, projects);
   const st = states || {};
-  if (!rows.length) return '<p class="ov-empty">No projects.</p>';
+  if (!groups.length) return '<p class="ov-empty">No projects.</p>';
   let body = "";
-  let last = null;
-  rows.forEach((c) => {
-    if (c.project !== last) {
-      last = c.project;
-      body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(c.project) + '"><th colspan="' + COLUMNS.length +
-        '" scope="colgroup" style="text-align:left"><strong>' + esc(c.project) + "</strong>" +
-        (c.repo ? ' <span class="ovt-mono">' + esc(c.repo) + "</span>" : "") + "</th></tr>";
+  groups.forEach((g, i) => {
+    body += headingRow(g.info, i === 0);
+    if (!g.cards.length) {
+      body += '<tr data-ref="overview.environments.not-set-up" data-project="' + esc(g.info.project) + '"><td colspan="' + COLUMNS.length +
+        '" style="color:var(--text-sub)">' + esc(NOT_SET_UP) + "</td></tr>";
     }
-    body += rowHtml(c, st[c.project + "/" + c.env]);
+    g.cards.forEach((c) => { body += rowHtml(c, st[c.project + "/" + c.env]); });
   });
   return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc(c) + "</th>").join("") +
-    "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
+    "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(groups[0].info.project);
 }
 
 function manageLink(project) {
@@ -118,8 +141,9 @@ export async function loadEnvironments(root, fetcher, opts) {
   return sec.load(({ signal }) => f("/api/deploy/overview", signal ? { signal } : undefined), async (data) => {
     const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
     const cards = (data && data.environments || []).filter((c) => c && c.project && c.env && (!reg || reg.has(c.project)));
-    host.innerHTML = tableHtml(cards, {});
+    const projects = data && Array.isArray(data.projects) ? data.projects.filter((p) => !reg || reg.has(p.project)) : null;
+    host.innerHTML = tableHtml(cards, {}, projects);
     const states = await loadStates(cards, f);
-    host.innerHTML = tableHtml(cards, states);
+    host.innerHTML = tableHtml(cards, states, projects);
   }, opts);
 }

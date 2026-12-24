@@ -27,6 +27,11 @@ async def retention_loop(db, slog) -> None:
 def run_startup_checks(slog) -> None:
     """Warn on open writes; mark dispatch runs left running by a dead process."""
     try:
+        import projects as _projects  # noqa: PLC0415
+        _projects.migrate_3109_display_projects()
+    except Exception:
+        pass
+    try:
         from routers.auth import warn_if_open  # noqa: PLC0415
         warn_if_open()
     except Exception:

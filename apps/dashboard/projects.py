@@ -77,6 +77,41 @@ def load_projects() -> list[dict]:
     return projects
 
 
+_ENV_SEED_3109 = {
+    "lookout": ("Lookout", "/Users/zeal-server/dev/lookout/uat"),
+    "viral-radar": ("Viral Radar", "/Users/zeal-server/dev/viral-radar/uat"),
+}
+
+
+def migrate_3109_display_projects() -> bool:
+    """One-time startup update (#3109): make sure Lookout and Viral Radar are
+    registered with their uat folder so Overview > Environments can show them.
+
+    projects.json is not in git, so this runs in code. It only adds what is
+    missing and never overwrites an existing name/environments value.
+    Returns True when the file was changed.
+    """
+    if not PROJECTS_FILE.exists():
+        return False
+    projects = json.loads(PROJECTS_FILE.read_text())
+    changed = False
+    for slug, (name, uat_dir) in _ENV_SEED_3109.items():
+        proj = next((p for p in projects if p.get("repo", "").endswith("/" + slug)), None)
+        if proj is None:
+            projects.append({"repo": f"zealchaiwut/{slug}", "name": name, "icon": "ti-folder",
+                             "color": "gray", "active_sprints": {}, "tracked": True,
+                             "environments": {"uat": uat_dir}})
+            changed = True
+            continue
+        envs = proj.setdefault("environments", {})
+        if "uat" not in envs:
+            envs["uat"] = uat_dir
+            changed = True
+    if changed:
+        PROJECTS_FILE.write_text(json.dumps(projects, indent=2))
+    return changed
+
+
 def _color_hex(proj: dict) -> str:
     color = proj.get("color", "gray")
     return COLOR_HEX.get(color, color)  # fall back to raw value (e.g. "#abc123")

@@ -9,9 +9,9 @@ JS = ROOT / "apps/dashboard/static/mobile-now.js"
 HARNESS = r"""
 const fs=require('fs');
 const src=fs.readFileSync(process.argv[1],'utf8');
-function el(tag){const e={tag,children:[],attrs:{},hidden:false,_h:'',writes:0,listeners:{},
+function el(tag){const e={tag,children:[],attrs:{},style:{},hidden:false,_h:'',writes:0,listeners:{},
   set innerHTML(v){this._h=v;this.writes++;this._secs=null;},get innerHTML(){return this._h;},
-  setAttribute(k,v){this.attrs[k]=v;},appendChild(c){this.children.push(c);return c;},
+  setAttribute(k,v){this.attrs[k]=v;},appendChild(c){this.children.push(c);return c;},insertBefore(c){this.children.unshift(c);return c;},
   addEventListener(t,f){this.listeners[t]=f;},
   querySelector(sel){const k=/"([^"]+)"/.exec(sel)[1];this._secs=this._secs||{};return this._secs[k]=this._secs[k]||el('section');},
   parentNode:{insertBefore(n){global.__host=n;}}};return e;}

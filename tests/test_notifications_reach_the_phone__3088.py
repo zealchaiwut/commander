@@ -248,3 +248,15 @@ def test_ac5_settings_warning_visibility(browser, active, visible):
     shown = info["display"] != "none" and info["w"] > 0 and info["h"] > 0
     assert shown == visible, info
     page.close()
+
+
+def test_ac3_tailscale_is_started_by_its_real_path(env, monkeypatch, tmp_path):
+    """The macOS app binary crashes when it is started through a symlink."""
+    _, notifier, _ = (*env, None)
+    real = tmp_path / "Tailscale"
+    real.write_text("#!/bin/sh\ncase \"$0\" in */Tailscale) echo '{\"Self\": {\"DNSName\": \"" + TS_HOST + ".\"}}';; *) exit 132;; esac\n".replace('" + TS_HOST + "', TS_HOST))
+    real.chmod(0o755)
+    link = tmp_path / "tailscale-link"
+    link.symlink_to(real)
+    monkeypatch.setattr("shutil.which", lambda n: str(link))
+    assert notifier._base_url() == f"http://{TS_HOST}:8000"

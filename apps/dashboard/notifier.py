@@ -240,6 +240,8 @@ def _tailscale_host() -> str:
         import subprocess as _sp  # noqa: PLC0415
         exe = _shutil.which("tailscale") or ("/usr/local/bin/tailscale" if os.path.exists("/usr/local/bin/tailscale") else "")
         if exe:
+            # The macOS app binary crashes when started through its /usr/local/bin symlink.
+            exe = os.path.realpath(exe)
             out = _sp.run([exe, "status", "--json"], capture_output=True, text=True, timeout=5).stdout
             me = (_json.loads(out) or {}).get("Self") or {}
             host = str(me.get("DNSName") or "").rstrip(".") or next(iter(me.get("TailscaleIPs") or []), "")

@@ -46,6 +46,7 @@ def _stub(monkeypatch, delay=0.0):
     monkeypatch.setattr(board_cache, "get_board_cache", lambda r: None)
     monkeypatch.setattr(board_cache, "store_board_cache", lambda r, s: None)
     monkeypatch.setattr(sprint_dispatch, "_resolve_repo", lambda p: p, raising=False)
+    monkeypatch.setattr("project_resolver.resolve_project_repo", lambda p: p)  # own/a is not a registered project
     return calls
 
 

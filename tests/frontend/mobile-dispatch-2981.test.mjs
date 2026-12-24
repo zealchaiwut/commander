@@ -31,12 +31,14 @@ function mk({ mobile = true, respond, mode = "overnight", signoff = true } = {})
 }
 const post = (c) => c.calls.find((x) => /dispatch$/.test(x.url));
 
-test("AC default mode Overnight and sign-off defaults on in markup", () => {
-  const html = api.sheetHtml({ sprint: "sprint-9" }, { mode: "overnight", signoff: true, pf: null, status: {}, running: null, ctx: { sprint: "sprint-9" } });
+test("AC default mode Overnight, merge and sign-off are separate choices in markup (#3087)", () => {
+  const html = api.sheetHtml({ sprint: "sprint-9" }, { mode: "overnight", merge: true, signoff: false, pf: null, status: {}, running: null, ctx: { sprint: "sprint-9" } });
   assert.match(html, /value="overnight" checked/);
   assert.doesNotMatch(html, /value="once" checked/);
-  assert.match(html, /name="mds-signoff" checked/);
-  assert.match(html, /Merge \+ sign off when green/);
+  assert.match(html, /name="mds-merge" checked/);
+  assert.match(html, /Merge into develop when green/);
+  assert.match(html, /Also sign off UAT without me/);
+  assert.doesNotMatch(html, /name="mds-signoff" checked/);
   for (const r of ["m.dispatch-sheet", "m.dispatch-preflight", "m.dispatch-mode", "m.dispatch-signoff", "m.dispatch-confirm"]) assert.ok(html.includes(r));
 });
 

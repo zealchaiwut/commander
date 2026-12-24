@@ -163,10 +163,10 @@ def test_ac7_message_content_and_links(env):
     _, notifier, _ = env
     ev = {"project": "o/a", "ticket": 7, "run_id": "r1", "step": "coder", "payload": {}}
     t, b, link = notifier.build_message("ticket_failed", ev)
-    assert "7" in t and link == "https://github.com/o/a/issues/7"
+    assert "7" in t and link.endswith("/project/a/sprint-mgmt?view=run")  # the phone Run page (#3088)
     for kind in ("run_finished", "run_stalled", "sprint_awaiting_signoff"):
         t, b, link = notifier.build_message(kind, ev)
-        assert t and "r1" in b and link.endswith("/r1")
+        assert t and b == "a" and link.endswith("/project/a/sprint-mgmt?view=run")
 
 
 def test_ac8_delivery_failure_is_logged_not_raised_and_expired_removed(env, monkeypatch):

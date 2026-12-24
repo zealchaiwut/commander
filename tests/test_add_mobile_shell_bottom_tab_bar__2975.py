@@ -14,7 +14,7 @@ def _node(expr):
 
 
 def test_ac1_3_tab_routes_and_active_tab():
-    assert _node("[m.tabHref('now','x'),m.tabHref('plan','x'),m.tabHref('create','x')]") == ["/", "/project/x?view=plan", "/project/x/bulk-create"]
+    assert _node("[m.tabHref('now','x'),m.tabHref('plan','x'),m.tabHref('create','x')]") == ["/", "/project/x/sprint-mgmt?view=plan", "/project/x/bulk-create"]
     assert _node("[m.activeTab('/project/x','?view=plan'),m.activeTab('/project/x/bulk-create',''),m.activeTab('/','')]") == ["plan", "create", "now"]
 
 

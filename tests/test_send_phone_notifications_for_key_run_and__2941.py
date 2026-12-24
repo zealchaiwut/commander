@@ -65,7 +65,7 @@ def test_one_post_per_enabled_event_with_title_body_link(env):
         assert c.args[0] == "http://ntfy.invalid/topic"
         assert c.kwargs["content"] and c.kwargs["headers"]["Click"].startswith("http")
     failed = [c for c in post.call_args_list if c.kwargs["headers"]["Title"] == "Ticket #7 failed"][0]
-    assert failed.kwargs["headers"]["Click"].endswith("/issues/7")
+    assert failed.kwargs["headers"]["Click"].endswith("/project/a/sprint-mgmt?view=run")
 
 
 def test_reads_existing_feed_no_new_loop(env):

@@ -170,6 +170,8 @@ class SprintDispatchBody(BaseModel):
     # (desktop, Claude Code) keeps the historical behaviour incl. the 409.
     mode: str | None = None
     signoff: bool = False
+    # "Merge into develop when green" (#3087); False leaves the sprint PR for the operator.
+    merge: bool = True
 
 
 def _commander_repo_root():
@@ -300,6 +302,16 @@ def _started_by(request: Request, body_value: str | None) -> str:
     return (body_value or "").strip() or "api"
 
 
+def _ops_for(repo, body):
+    """Queue ops; with ``merge`` off the complete step does nothing (#3087)."""
+    import dataclasses  # noqa: PLC0415
+    from . import overnight_queue as oqr  # noqa: PLC0415
+    ops = oqr._build_ops(repo, body.signoff and body.merge)
+    if body.merge:
+        return ops
+    return dataclasses.replace(ops, complete=lambda sprint, uat_signoff: {"ok": True, "merged": 0})
+
+
 def _dispatch_or_queue(sprint_label, body, repo, repo_root):
     """Mobile dispatch (#2938): start now when the project is idle, else queue.
 
@@ -329,11 +341,12 @@ def _dispatch_or_queue(sprint_label, body, repo, repo_root):
     rec = svc.create_queue(
         project=repo, sprints=[sprint_label], signoff=body.signoff, stop_after=None,
         max_child_retries=svc.DEFAULT_MAX_CHILD_RETRIES if mode == "overnight" else 0,
-        repo_root=repo_root, ops=oqr._build_ops(repo, body.signoff),
+        repo_root=repo_root, ops=_ops_for(repo, body),
         wait_fn=_clear if running else None,
     )
     out = {"queue_id": rec["queue_id"], "sprint_label": sprint_label, "mode": mode,
-           "signoff": body.signoff, "status": "queued" if running else "started"}
+           "signoff": body.signoff and body.merge, "merge": body.merge,
+           "status": "queued" if running else "started"}
     if running:
         out["queued_after"] = running
     return out
@@ -725,6 +738,25 @@ def _finish_summary_error(finish_result) -> str | None:
         return None
 
 
+def _rerecord_baseline_after_merge(repo: str, project_root) -> None:
+    """Refresh the project's test baseline after a merge into develop (#3083).
+
+    Skipped while any sprint in the project runs; never raises into the endpoint.
+    """
+    import logging as _logging
+
+    try:
+        from services.sprint_manager.baseline_recorder import schedule_post_merge_baseline
+        from services.sprint_manager.commander_paths import discover_commander_dir
+
+        schedule_post_merge_baseline(
+            repo=repo, project_root=project_root,
+            commander_dir=discover_commander_dir(project_root),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _logging.getLogger(__name__).warning("baseline re-record not scheduled for %s: %s", repo, exc)
+
+
 def _update_summary_after_merge(repo: str, sprint_label: str, pr_url: str) -> str | None:
     """AC3 (#2958): record the merged state on the existing summary issue.
 
@@ -834,6 +866,7 @@ async def complete_after_dispatch_endpoint(
         }
     if body.uat_signoff:
         finish_result = await _run_finish(pr_url, merge_pr=not gate["already_merged"])
+        _rerecord_baseline_after_merge(body.project, project_root)
         return {
             "preview": False,
             "ok": True,
@@ -851,6 +884,7 @@ async def complete_after_dispatch_endpoint(
     summary_error = None
     if ok:
         summary_error = _update_summary_after_merge(body.project, sprint_label, pr_url)
+        _rerecord_baseline_after_merge(body.project, project_root)
     return {
         "preview": False,
         "ok": ok,

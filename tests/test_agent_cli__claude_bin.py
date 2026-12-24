@@ -7,6 +7,7 @@ would have executed.
 """
 from __future__ import annotations
 
+import io
 import json
 import sys
 from pathlib import Path
@@ -25,6 +26,9 @@ class _FakeProc:
 
     pid = 424242
     returncode = 0
+
+    def __init__(self):
+        self.stdin = io.StringIO()  # the prompt goes here, not on the command line (#3079)
 
     def communicate(self, timeout=None):
         return OK, ""

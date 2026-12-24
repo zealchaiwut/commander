@@ -144,10 +144,10 @@ def _spawn_preflight_agent(issues_json: str, repo: str, sprint_label: str) -> di
     )
 
     try:
-        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin, kill_guard_args
     except ImportError:  # standalone invocation without repo root on sys.path
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+        from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin, kill_guard_args
     env = agent_env()
     _model = agent_model("claude-haiku-4-5")
 
@@ -159,8 +159,9 @@ def _spawn_preflight_agent(issues_json: str, repo: str, sprint_label: str) -> di
                     claude_bin(),
                     "--model", _model,
                     "--dangerously-skip-permissions",
-                    "-p", prompt,
+                    "-p", *kill_guard_args(),
                 ],
+                input=prompt,
                 capture_output=True,
                 text=True,
                 timeout=PREFLIGHT_TIMEOUT_SEC,

@@ -13,7 +13,8 @@ const rows = [
   { id: "1", type: "failed", ticket: 5, title: "T", project: "alpha", actions: [{ type: "open_log", href: "/l" }, act("retry")] },
   { id: "2", type: "merge", sprint: "sprint-7", project: "alpha", actions: [{ type: "finish", href: "/f" }] },
   { id: "3", type: "not_ready", sprint: "sprint-8", project: "beta", actions: [{ type: "fix_readiness", href: "/r" }] },
-  { id: "4", type: "uat", sprint: "s", actions: [] }];
+  { id: "4", type: "uat", sprint: "sprint-9", project: "beta", actions: [act("sign_off")] },
+  { id: "5", type: "something_else", sprint: "s", actions: [] }];
 
 function fakeHost() {
   const secs = {};
@@ -27,12 +28,13 @@ test("AC2/7 grouping splits running vs idle projects", () => {
   assert.deepEqual(api.groupStatus(null), { running: [], idle: [] });
 });
 
-test("AC3/9 action mapping Failed->Retry, Merge->Finish, Not ready->Fix; others dropped", () => {
+test("AC3/9 action mapping Failed->Retry, Merge->Finish, Not ready->Fix, UAT->Sign off (#3087); others dropped", () => {
   const n = api.needsYou(rows);
-  assert.deepEqual(n.map(x => [x.type, x.label]), [["failed", "Retry"], ["merge", "Finish"], ["not_ready", "Fix"]]);
+  assert.deepEqual(n.map(x => [x.type, x.label]), [["failed", "Retry"], ["merge", "Finish"], ["not_ready", "Fix"], ["uat", "Sign off"]]);
   assert.equal(n[0].action.type, "retry");
   assert.equal(n[1].action.type, "finish");
   assert.equal(n[2].action.type, "fix_readiness");
+  assert.equal(n[3].action.type, "sign_off");
 });
 
 test("AC2/3/4 render: one card per running sprint, exactly one button per needs-you row, idle list", () => {
@@ -42,11 +44,12 @@ test("AC2/3/4 render: one card per running sprint, exactly one button per needs-
   assert.equal((s["m.running"].innerHTML.match(/mn-run"/g) || []).length, 1);
   assert.match(s["m.running"].innerHTML, /2\/5/);
   const needs = s["m.needs-you"].innerHTML.split('class="mn-need"').slice(1);
-  assert.equal(needs.length, 3);
+  assert.equal(needs.length, 4);
   needs.forEach(x => assert.equal((x.match(/<button/g) || []).length, 1));
   assert.match(s["m.needs-you"].innerHTML, />Retry</);
   assert.match(s["m.needs-you"].innerHTML, />Finish</);
   assert.match(s["m.needs-you"].innerHTML, />Fix</);
+  assert.match(s["m.needs-you"].innerHTML, />Sign off</);
   assert.match(s["m.idle-projects"].innerHTML, /Beta/);
   assert.match(s["m.idle-projects"].innerHTML, /Gamma/);
   assert.doesNotMatch(s["m.idle-projects"].innerHTML, /Alpha/);

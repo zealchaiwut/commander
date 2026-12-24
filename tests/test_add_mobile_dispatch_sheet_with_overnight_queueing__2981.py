@@ -9,7 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 NODE_TEST = ROOT / "tests/frontend/mobile-dispatch-2981.test.mjs"
 AC_TESTS = [
-    "AC default mode Overnight and sign-off defaults on in markup",
+    "AC default mode Overnight, merge and sign-off are separate choices in markup (#3087)",
     "AC toggle and mode go into the dispatch payload",
     "AC idle dispatch starts run, closes sheet",
     "AC running project queues: 'Queued after Sprint N'",

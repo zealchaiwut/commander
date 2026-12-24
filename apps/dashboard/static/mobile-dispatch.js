@@ -17,8 +17,8 @@
     });
   }
   function sprintNum(label) { var m = /(\d+(?:\.\d+)?)$/.exec(label || ""); return m ? m[1] : String(label || ""); }
-  function buildBody(repo, mode, signoff) {
-    return { all: true, repo: repo, mode: mode === "once" ? "once" : "overnight", signoff: !!signoff, started_by: "ui" };
+  function buildBody(repo, mode, signoff, merge) {
+    return { all: true, repo: repo, mode: mode === "once" ? "once" : "overnight", merge: merge !== false, signoff: merge !== false && !!signoff, started_by: "ui" };
   }
   /* Never surface HTTP codes / raw status text: keep only server detail that reads like a sentence. */
   function humanError(detail) {
@@ -104,8 +104,10 @@
       '<fieldset data-ref="m.dispatch-mode" class="mds-mode"><legend class="mds-lbl">HOW TO RUN</legend>' +
       '<label class="mds-opt' + (st.mode === "overnight" ? " on" : "") + '"><input type="radio" name="mds-mode" value="overnight"' + (st.mode === "overnight" ? " checked" : "") + '><span><b>Overnight</b><br><span class="mds-dim2">Retry failures as child sprints (max 2)</span></span></label>' +
       '<label class="mds-opt' + (st.mode === "once" ? " on" : "") + '"><input type="radio" name="mds-mode" value="once"' + (st.mode === "once" ? " checked" : "") + '><span><b>Run once</b><br><span class="mds-dim2">Stop and wait for me if a ticket fails</span></span></label></fieldset>' +
-      '<label data-ref="m.dispatch-signoff" class="mds-sign"><span class="mds-grow"><b>Merge + sign off when green</b><br><span class="mds-dim2">Never merges to master</span></span>' +
-      '<input type="checkbox" role="switch" name="mds-signoff"' + (st.signoff ? " checked" : "") + '></label>' +
+      '<label data-ref="m.dispatch-merge" class="mds-sign"><span class="mds-grow"><b>Merge into develop when green</b><br><span class="mds-dim2">Never merges to master</span></span>' +
+      '<input type="checkbox" role="switch" name="mds-merge"' + (st.merge ? " checked" : "") + '></label>' +
+      '<label data-ref="m.dispatch-signoff" class="mds-sign"><span class="mds-grow"><b>Also sign off UAT without me</b><br><span class="mds-dim2">Closes UAT tickets nobody looked at</span></span>' +
+      '<input type="checkbox" role="switch" name="mds-signoff"' + (st.signoff ? " checked" : "") + (st.merge ? "" : " disabled") + '></label>' +
       '<label data-ref="ap.m-checkbox" class="mds-apc"><input type="checkbox" name="mds-autopilot"' + (st.autopilot ? " checked" : "") + '><span class="mds-grow"><b>Autopilot (overnight)</b><br><span class="mds-dim2">Keep going after this sprint: repair small failures, merge green sprints into develop. Sign-off stays with you.</span></span></label>' +
       '<div data-slot="ap">' + (st.autopilot && st.ap ? apQueueHtml(ctx, st) : "") + '</div>' +
       '<div class="mds-slots" data-ref="m.dispatch-slots">' + line.map(esc).join(" <span>·</span> ") + '</div>' +
@@ -147,7 +149,8 @@
     function setErr(msg) { var e = q(".mds-err"); if (e) { e.textContent = msg || ""; e.hidden = !msg; } }
     function readForm() {
       var c = q('input[name="mds-mode"]:checked'); if (c) st.mode = c.value;
-      var s = q('input[name="mds-signoff"]'); if (s) st.signoff = !!s.checked;
+      var m = q('input[name="mds-merge"]'); if (m) st.merge = !!m.checked;
+      var s = q('input[name="mds-signoff"]'); if (s) { if (!st.merge) s.checked = false; s.disabled = !st.merge; st.signoff = !!s.checked; }
       var a = q('input[name="mds-autopilot"]'); if (a) st.autopilot = !!a.checked;
     }
     function jget(url) { return win.fetch(url).then(function (r) { if (!r.ok) throw new Error("x"); return r.json(); }); }
@@ -228,7 +231,7 @@
       var ap = st.autopilot, apN = ap ? apSprints(c, st.ap && st.ap.preview).length : 0;
       return w(ap ? "/api/autopilot" : "/api/sprints/" + encodeURIComponent(c.sprint) + "/dispatch", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(ap ? apBody(c, st.ap && st.ap.preview, st) : buildBody(c.repo, st.mode, st.signoff))
+        body: JSON.stringify(ap ? apBody(c, st.ap && st.ap.preview, st) : buildBody(c.repo, st.mode, st.signoff, st.merge))
       }).then(function (r) {
         return r.json().then(function (j) { return j; }, function () { return null; }).then(function (j) {
           if (!r.ok) throw new Error(humanError(j && j.detail));
@@ -250,9 +253,9 @@
       if (root) close();
       if (!styled) { var s = doc.createElement("style"); s.id = "mds-style"; s.textContent = CSS; doc.head.appendChild(s); styled = true; }
       var status = cs() && cs().getLatest ? cs().getLatest() : null;
-      st = { ctx: ctx, mode: "overnight", signoff: true, autopilot: false, ap: null, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
+      st = { ctx: ctx, mode: "overnight", merge: true, signoff: false, autopilot: false, ap: null, pending: false, pf: null, status: status, running: runningFrom(status, ctx.repo) };
       opener = doc.activeElement;
-      root = doc.createElement("div"); root.className = "mds-root"; root.setAttribute("data-ref", "m.dispatch");
+      root = doc.createElement("div"); root.className = "mds-root ms-keep"; root.setAttribute("data-ref", "m.dispatch");
       root.innerHTML = sheetHtml(ctx, st);
       doc.body.appendChild(root);
       prevOverflow = doc.body.style.overflow; doc.body.style.overflow = "hidden"; doc.body.classList.add("mds-lock");

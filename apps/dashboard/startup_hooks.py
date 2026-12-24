@@ -38,5 +38,10 @@ def run_startup_checks(slog) -> None:
         if n:
             slog.event("dispatch.stale_runs_interrupted", project="dashboard",
                        request_id=str(uuid.uuid4()), count=n)
+        from services.sprint_manager.dispatch_runner import resume_interrupted_runs  # noqa: PLC0415
+        resumed = resume_interrupted_runs(_commander_repo_root())
+        if resumed:
+            slog.event("dispatch.resumed_after_restart", project="dashboard",
+                       request_id=str(uuid.uuid4()), run_ids=resumed)
     except Exception:
         pass

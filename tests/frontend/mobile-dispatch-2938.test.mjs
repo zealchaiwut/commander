@@ -23,6 +23,8 @@ test('raw HTTP/409 text never reaches the user', () => {
 });
 test('sheet defaults: Overnight selected, sign-off toggle present', () => {
   const html = api.sheetHtml ? String(api.sheetHtml({ sprint: 'sprint-1048' }, { mode: 'overnight', signoff: false, pf: null, status: {}, running: null, ctx: { sprint: 'sprint-1048' } })) : '';
-  assert.match(html, /Merge \+ sign off when green/);
+  assert.match(html, /Merge into develop when green/);
+  assert.match(html, /Also sign off UAT without me/);
+  assert.doesNotMatch(html, /name="mds-signoff" checked/);
   assert.match(html, /Overnight/); assert.match(html, /Run once/);
 });

@@ -145,7 +145,6 @@ Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative
 
 ## UAT fixes 23 Dec
 
-
 | | |
 |---|---|
 | Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc — page "UAT fixes 23 Dec" |
@@ -154,10 +153,10 @@ Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative
 
 ## Decisions
 - **One light theme everywhere** (desktop and mobile). The OS dark setting must not switch any page to dark. A full dark theme, if ever, comes for all pages at once.
-- **Project header**: folder icon + project name + Issues ↗ + env chip, then Live, then **Resync from GitHub** and **Bulk create** (both primary black, same style as the old "+ New sprint"). Removed: empty dropdown, blank grey pill, + New ticket, ··· menu, + New sprint in the tab row. New sprints are created through Bulk create (target "New sprint").
+- **Project header**: folder icon + project name + Issues ↗ (no env chip here on desktop: the one under "Commander" in the sidebar is the only one; mobile keeps its chip because it has no sidebar), then Live, then **Resync from GitHub** and **Bulk create** (both primary black, same style as the old "+ New sprint"). Removed: empty dropdown, blank grey pill, + New ticket, ··· menu, + New sprint in the tab row. New sprints are created through Bulk create (target "New sprint").
 - **Tab counts** (e.g. History) show a number or nothing — never an empty pill.
 - **Plan**: "What to do, in order" only when it has items. **Run overnight** (40 px, indigo outline) sits on the Draft header row, right above the draft list. Empty draft list = one dashed line pointing to Bulk create.
-- **Sprint card**: "not estimated" instead of "0h of 3h" when tickets lack estimates; show draft age ("draft for 22 days") after 7 days. ··· menu: Edit sprint · Move ticket(s) to backlog · Delete empty sprint.
+- **Sprint card**: "not estimated" instead of "0h of 3h" when tickets lack estimates; show draft age ("draft for 22 days") after 7 days. ··· menu: Edit sprint · Move ticket(s) to backlog · Delete sprint (works with tickets in it: they go to the backlog first, after a confirm).
 - **One sprint state**: a sprint waiting for UAT sign-off appears in Plan only as a sign-off item, never also as a "Ready" draft with Run.
 - **Backlog panel** is read-only: count, search, one row of filters (All · Ready · No AC · No estimate · Size ▾), list rows with chips. No drag, no checkboxes, no ···.
 - **Run, nothing running**: baseline line + one idle card (last run, Go to Plan, ▶ Run next ready sprint). No skeleton boxes. 16 px between blocks, 20 px page padding.

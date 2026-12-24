@@ -175,6 +175,7 @@ export function usageChipsHtml(summary) {
   }).join("");
 }
 
+import { renderButton as _signoffButton, openDialog as _signoffDialog } from "./signoff-all.js";
 import { createSection, setCountPending, setCount, shimmerListHtml } from "../shared/loading.js";
 
 async function _json(url, init) {
@@ -207,6 +208,14 @@ export function renderAttention(snapshot, sinks, now) {
 }
 
 function applyAttention(root, data) {
+  const soa = root.querySelector('[data-ref="overview.signoff-all"]');
+  if (soa) {
+    _signoffButton(soa, data, () => _signoffDialog(data, {
+      fetch: (u, i) => fetch(u, i), doc: root.ownerDocument || document, win: globalThis,
+      snapshot: () => _json("/api/overview/attention"),
+      refresh: () => loadAttention(root).catch(() => {}),
+    }));
+  }
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
   const sum = root.querySelector('[data-ref="overview.summary"]');
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');

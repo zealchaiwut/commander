@@ -7438,9 +7438,9 @@ ${log || ""}`;
       _planExpanded.add(label);
     const open = _planExpanded.has(label);
     const q = (sel) => root2 && root2.querySelector ? [...root2.querySelectorAll(sel)] : [];
-    const esc5 = (v) => String(v).replace(/"/g, '\\"');
-    q(`[data-expand-toggle="${esc5(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
-    q(`[data-ref="plan.running-tickets"][data-label="${esc5(label)}"]`).forEach((m) => {
+    const esc6 = (v) => String(v).replace(/"/g, '\\"');
+    q(`[data-expand-toggle="${esc6(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+    q(`[data-ref="plan.running-tickets"][data-label="${esc6(label)}"]`).forEach((m) => {
       m.hidden = !open;
     });
     if (open)
@@ -7915,25 +7915,25 @@ ${log || ""}`;
     const tickets = pf && pf.dag && pf.dag.tickets || [];
     const total = tickets.reduce((a, t) => a + (t.size ? sizeMin(t.size) : 0), 0);
     const over = total > cap;
-    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+    const plural2 = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
     return [
       {
         key: "missing-ac",
         ok: missingAc === 0,
         count: missingAc,
-        text: missingAc ? `${plural(missingAc, "ticket")} missing AC` : "All tickets have AC"
+        text: missingAc ? `${plural2(missingAc, "ticket")} missing AC` : "All tickets have AC"
       },
       {
         key: "unestimated",
         ok: unest === 0,
         count: unest,
-        text: unest ? `${plural(unest, "ticket")} not estimated` : "All tickets estimated"
+        text: unest ? `${plural2(unest, "ticket")} not estimated` : "All tickets estimated"
       },
       {
         key: "collisions",
         ok: collisions === 0,
         count: collisions,
-        text: collisions ? `${plural(collisions, "branch collision")}` : "No branch collisions"
+        text: collisions ? `${plural2(collisions, "branch collision")}` : "No branch collisions"
       },
       {
         key: "budget",
@@ -12660,7 +12660,7 @@ ${log || ""}`;
     attentionSection: () => attentionSection,
     autopilotChipText: () => autopilotChipText,
     draftText: () => draftText,
-    esc: () => esc4,
+    esc: () => esc5,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
     listHtml: () => listHtml,
@@ -12679,10 +12679,230 @@ ${log || ""}`;
     usageChipsHtml: () => usageChipsHtml
   });
 
+  // apps/dashboard/static/src/overview/signoff-all.js
+  var TOKEN_KEY4 = "commander_api_token";
+  var PROJECT_COLORS = { commander: "#3B82F6", "perf-coach": "#8B5CF6", lookout: "#0D9488", "viral-radar": "#F97316" };
+  function esc3(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  var plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+  var sprintName = (label) => {
+    const m = /^sprint-(\d+)/.exec(label || "");
+    return m ? "Sprint " + m[1] : label || "";
+  };
+  function finishedRows(snapshot) {
+    const rows = snapshot && snapshot.rows || [];
+    const running = new Set((snapshot && snapshot.running_sprints || []).map((r) => r.repo + "|" + r.sprint));
+    return rows.filter((r) => r.kind === "uat_waiting" && !running.has(r.repo + "|" + r.sprint));
+  }
+  function buttonLabel(n) {
+    return "Sign off all \xB7 " + plural(n, "sprint", "sprints");
+  }
+  function runningLine(snapshot, nameOf) {
+    const list = snapshot && snapshot.running_sprints || [];
+    if (!list.length)
+      return "";
+    const names = list.map((r) => (nameOf && nameOf(r.repo) || String(r.repo || "").split("/").pop()) + " " + String(r.sprint || "").replace(/^sprint-/, ""));
+    return "Not included, still running: " + names.join(", ");
+  }
+  function totals(items, ticked) {
+    let close = 0, left = 0, n = 0;
+    items.forEach((it, i) => {
+      if (!ticked[i])
+        return;
+      n += 1;
+      close += it.close || 0;
+      left += (it.leftover || []).length;
+    });
+    return { sprints: n, close, leftover: left };
+  }
+  function headline(t) {
+    return "Sign off " + plural(t.sprints, "sprint", "sprints") + "?";
+  }
+  function submitLabel(t) {
+    return t.sprints ? "Sign off " + plural(t.sprints, "sprint", "sprints") : "Sign off";
+  }
+  function projectChip(it) {
+    const slug2 = String(it.repo || "").split("/").pop();
+    const color = PROJECT_COLORS[slug2] || "#64748B";
+    return '<span class="soa-chip" data-ref="ov.signoff-dialog.project" style="color:' + color + '"><i style="background:' + color + '"></i>' + esc3(it.project || slug2) + "</span>";
+  }
+  function itemDetail(it) {
+    if (it.error)
+      return '<span class="soa-err">' + esc3(it.error) + "</span>";
+    if (it.loading)
+      return '<span class="soa-dim">Loading\u2026</span>';
+    const left = (it.leftover || []).map((n) => "#" + n).join(", ");
+    return esc3(plural(it.close || 0, "ticket closes", "tickets close")) + (left ? ' <span class="soa-left">' + esc3(left) + " goes to the backlog</span>" : "");
+  }
+  function dialogHtml(items, ticked, runLine, phase) {
+    const t = totals(items, ticked);
+    const running = phase === "running";
+    const rows = items.map((it, i) => {
+      const st = it.status || "";
+      let right;
+      if (st === "progress")
+        right = '<span class="soa-dim" data-ref="ov.signoff-dialog.status" data-state="progress">Signing off\u2026</span>';
+      else if (st === "done")
+        right = '<span class="soa-ok" data-ref="ov.signoff-dialog.status" data-state="done">Signed off</span>';
+      else if (st === "failed" || st === "skipped") {
+        right = '<span class="soa-err" data-ref="ov.signoff-dialog.status" data-state="' + st + '">' + esc3(it.reason || "Failed") + "</span>" + (st === "failed" && !running ? ' <button type="button" class="soa-btn" data-act="retry" data-i="' + i + '">Retry</button>' : "");
+      } else
+        right = itemDetail(it);
+      const box = '<input type="checkbox" data-i="' + i + '" aria-label="Include ' + esc3(sprintName(it.sprint)) + '"' + (ticked[i] ? " checked" : "") + (phase ? " disabled" : "") + ">";
+      return '<li class="soa-row" data-ref="ov.signoff-dialog.row" data-i="' + i + '">' + box + projectChip(it) + '<b class="soa-name">' + esc3(sprintName(it.sprint)) + '</b><span class="soa-right">' + right + "</span></li>";
+    }).join("");
+    const sub = phase ? "" : esc3(plural(t.close, "ticket", "tickets")) + " will be closed as approved. Untick any sprint you haven't tested on UAT.";
+    const finished = phase === "done";
+    return '<div class="soa-scrim" data-act="cancel"></div><section class="soa-dlg" role="dialog" aria-modal="true" aria-label="Sign off sprints" data-ref="ov.signoff-dialog"><h2 class="soa-h">' + (phase ? "Signing off sprints" : esc3(headline(t))) + '</h2><p class="soa-sub">' + sub + '</p><ul class="soa-list">' + rows + "</ul>" + (runLine ? '<p class="soa-run" data-ref="ov.signoff-dialog.running">' + esc3(runLine) + "</p>" : "") + '<div class="soa-foot"><button type="button" class="soa-btn" data-act="cancel">' + (finished ? "Close" : "Cancel") + "</button>" + (finished ? "" : '<button type="button" class="soa-btn soa-pri" data-act="go" data-ref="ov.signoff-dialog.submit"' + (t.sprints && !running ? "" : " disabled") + ">" + esc3(submitLabel(t)) + "</button>") + "</div></section>";
+  }
+  var CSS4 = ".soa-root{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;font:14px/1.4 Inter,system-ui,sans-serif}.soa-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}.soa-dlg{position:relative;width:min(664px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;background:var(--surface,#fff);color:var(--text,#18181b);border-radius:16px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3);box-sizing:border-box}.soa-h{margin:0;font-size:18px}.soa-sub{margin:4px 0 12px;font-size:13px;color:var(--text-sub,#52525b)}.soa-list{list-style:none;margin:0;padding:0;border:1px solid var(--border,#e4e4e7);border-radius:10px}.soa-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--border,#e4e4e7)}.soa-row:first-child{border-top:0}.soa-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--surface-2,#f4f4f5);white-space:nowrap}.soa-chip i{width:10px;height:10px;border-radius:3px;display:inline-block}.soa-name{white-space:nowrap}.soa-right{margin-left:auto;text-align:right;font-size:13px}.soa-left{color:#92400E;margin-left:8px}.soa-dim{color:var(--text-sub,#52525b)}.soa-ok{color:var(--green,#15803d);font-weight:600}.soa-err{color:var(--red,#b91c1c)}.soa-run{margin:12px 0 0;padding:8px 12px;border-radius:8px;background:var(--surface-2,#f4f4f5);font-size:13px}.soa-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.soa-btn{font:inherit;font-size:13px;padding:6px 14px;border:1px solid var(--border,#d4d4d8);border-radius:8px;background:var(--surface,#fff);color:var(--text,#18181b);cursor:pointer}.soa-pri{background:var(--text,#18181b);color:var(--bg,#fff);border-color:var(--text,#18181b)}.soa-btn:disabled{opacity:.45;cursor:not-allowed}.soa-all{font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:8px;border:1px solid var(--text,#18181b);background:var(--text,#18181b);color:var(--bg,#fff);cursor:pointer}";
+  function authHeaders(win) {
+    const h = { "Content-Type": "application/json" };
+    try {
+      const t = win.commanderMobileToken && win.commanderMobileToken.getToken && win.commanderMobileToken.getToken() || win.localStorage && win.localStorage.getItem(TOKEN_KEY4) || "";
+      if (t)
+        h.Authorization = "Bearer " + t;
+    } catch (_) {
+    }
+    return h;
+  }
+  var enc = encodeURIComponent;
+  async function signOffOne(it, deps) {
+    const fresh = await deps.snapshot().catch(() => null);
+    if (fresh && (fresh.running_sprints || []).some((r2) => r2.repo === it.repo && r2.sprint === it.sprint)) {
+      return { ok: false, skipped: true, reason: "Started running after this dialog opened, skipped" };
+    }
+    let r;
+    try {
+      r = await deps.fetch("/api/sprints/" + enc(it.sprint) + "/uat-signoff", {
+        method: "POST",
+        headers: authHeaders(deps.win || globalThis),
+        body: JSON.stringify({ project: it.repo })
+      });
+    } catch (e) {
+      return { ok: false, reason: e && e.message || "Request failed" };
+    }
+    let body = null;
+    try {
+      body = await r.json();
+    } catch (_) {
+    }
+    if (!r.ok) {
+      const d = body && (body.detail || body.error);
+      return { ok: false, reason: typeof d === "string" ? d : "HTTP " + r.status };
+    }
+    if (body && body.errors && body.errors.length) {
+      return { ok: false, reason: body.errors.map((e) => (e.number ? "#" + e.number + ": " : "") + e.error).join("; ") };
+    }
+    return { ok: true };
+  }
+  async function runBatch(items, indexes, deps, onUpdate) {
+    let tokenStop = "";
+    for (const i of indexes) {
+      const it = items[i];
+      if (tokenStop) {
+        it.status = "failed";
+        it.reason = tokenStop;
+        onUpdate(i);
+        continue;
+      }
+      it.status = "progress";
+      it.reason = "";
+      onUpdate(i);
+      const res = await signOffOne(it, deps);
+      if (!res.ok && /API token required/i.test(res.reason || ""))
+        tokenStop = res.reason;
+      it.status = res.ok ? "done" : res.skipped ? "skipped" : "failed";
+      it.reason = res.reason || "";
+      onUpdate(i);
+    }
+  }
+  function openDialog(snapshot, deps) {
+    const doc = deps.doc || document;
+    const rows = finishedRows(snapshot);
+    const items = rows.map((r) => ({ repo: r.repo, project: r.project, sprint: r.sprint, close: 0, leftover: [], loading: true }));
+    const ticked = items.map(() => true);
+    const runLine = runningLine(snapshot, (repo) => (rows.find((r) => r.repo === repo) || {}).project);
+    if (!doc.getElementById("soa-style")) {
+      const s = doc.createElement("style");
+      s.id = "soa-style";
+      s.textContent = CSS4;
+      doc.head.appendChild(s);
+    }
+    const root2 = doc.createElement("div");
+    root2.className = "soa-root";
+    doc.body.appendChild(root2);
+    let phase = "";
+    const render = () => {
+      root2.innerHTML = dialogHtml(items, ticked, runLine, phase);
+    };
+    const close = () => {
+      root2.remove();
+      if (phase)
+        deps.refresh && deps.refresh();
+    };
+    const ready = Promise.all(items.map(async (it) => {
+      try {
+        const r = await deps.fetch("/api/sprints/" + enc(it.sprint) + "/uat-preview?project=" + enc(it.repo));
+        if (!r.ok)
+          throw new Error("HTTP " + r.status);
+        const p = await r.json();
+        it.close = p.count || 0;
+        it.leftover = (p.move_to_backlog || []).map((m) => m.number);
+      } catch (e) {
+        it.error = "Could not load preview: " + (e && e.message || e);
+      }
+      it.loading = false;
+    })).then(render);
+    render();
+    async function go(indexes) {
+      phase = "running";
+      render();
+      await runBatch(items, indexes, { fetch: deps.fetch, win: deps.win, snapshot: deps.snapshot }, render);
+      phase = "done";
+      render();
+    }
+    root2.addEventListener("change", (ev) => {
+      const i = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-i");
+      if (i == null || ev.target.type !== "checkbox")
+        return;
+      ticked[+i] = ev.target.checked;
+      render();
+    });
+    root2.addEventListener("click", (ev) => {
+      const el = ev.target.closest && ev.target.closest("[data-act]");
+      if (!el || el.disabled)
+        return;
+      const act = el.getAttribute("data-act");
+      if (act === "cancel") {
+        if (phase !== "running")
+          close();
+      } else if (act === "go") {
+        go(items.map((_, i) => i).filter((i) => ticked[i] && !items[i].error && !items[i].loading));
+      } else if (act === "retry")
+        go([+el.getAttribute("data-i")]);
+    });
+    return { close, items, ticked, ready, root: root2 };
+  }
+  function renderButton(host, snapshot, onClick) {
+    if (!host)
+      return;
+    const n = finishedRows(snapshot).length;
+    if (n < 2) {
+      host.innerHTML = "";
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    host.innerHTML = '<button type="button" class="soa-all" data-ref="ov.signoff-all">' + esc3(buttonLabel(n)) + "</button>";
+    host.querySelector("button").onclick = onClick;
+  }
+
   // apps/dashboard/static/src/shared/loading.js
   var STILL_AFTER_MS = 1e4;
   var TIMEOUT_MS = 45e3;
-  function esc3(s) {
+  function esc4(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
   function loadingText(label, elapsedMs, stillAfterMs) {
@@ -12695,10 +12915,10 @@ ${log || ""}`;
     return '<span class="ld-spin' + (extraClass ? " " + extraClass : "") + '" data-ref="loading.spinner" role="presentation"></span>';
   }
   function statusHtml(text) {
-    return spinnerHtml() + '<span class="ld-text" data-ref="loading.text">' + esc3(text) + "</span>";
+    return spinnerHtml() + '<span class="ld-text" data-ref="loading.text">' + esc4(text) + "</span>";
   }
   function shimmerBlock(width, extra) {
-    return '<span class="ld-shimmer" data-ref="loading.shimmer" style="width:' + esc3(width) + ";" + (extra || "") + '"></span>';
+    return '<span class="ld-shimmer" data-ref="loading.shimmer" style="width:' + esc4(width) + ";" + (extra || "") + '"></span>';
   }
   function shimmerListHtml(n) {
     const widths = ["300px", "260px", "320px", "240px"];
@@ -12709,14 +12929,14 @@ ${log || ""}`;
     return h + "</ul>";
   }
   function shimmerTableHtml(columns, widths, rows) {
-    let h = '<table class="ovt ld-skel-table" aria-hidden="true"><thead><tr>' + columns.map((c) => "<th>" + esc3(c) + "</th>").join("") + "</tr></thead><tbody>";
+    let h = '<table class="ovt ld-skel-table" aria-hidden="true"><thead><tr>' + columns.map((c) => "<th>" + esc4(c) + "</th>").join("") + "</tr></thead><tbody>";
     for (let i = 0; i < rows; i++) {
       h += "<tr>" + columns.map((_, j) => "<td>" + shimmerBlock(widths[j % widths.length] || "70%", "height:10px") + "</td>").join("") + "</tr>";
     }
     return h + "</tbody></table>";
   }
   function errorHtml(label, reason) {
-    return '<div class="ld-error" role="alert" data-ref="loading.error"><span>Could not load ' + esc3(label) + ": " + esc3(reason) + '</span> <button type="button" class="ld-retry" data-ref="loading.retry">Retry</button></div>';
+    return '<div class="ld-error" role="alert" data-ref="loading.error"><span>Could not load ' + esc4(label) + ": " + esc4(reason) + '</span> <button type="button" class="ld-retry" data-ref="loading.retry">Retry</button></div>';
   }
   var _bars = /* @__PURE__ */ new WeakMap();
   function loadingBar(doc) {
@@ -12870,7 +13090,7 @@ ${log || ""}`;
     uat_waiting: "UAT waiting",
     not_ready: "Not ready"
   };
-  function esc4(s) {
+  function esc5(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
   function orderRows(rows) {
@@ -12932,9 +13152,9 @@ ${log || ""}`;
   function actionHtml(a, rowId, primary) {
     const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
     if (a.href) {
-      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc4(a.type) + '" href="' + esc4(a.href) + '">' + esc4(a.label) + "</a>";
+      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc5(a.type) + '" href="' + esc5(a.href) + '">' + esc5(a.label) + "</a>";
     }
-    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc4(a.type) + '" data-row="' + esc4(rowId) + '">' + esc4(a.label) + "</button>";
+    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc5(a.type) + '" data-row="' + esc5(rowId) + '">' + esc5(a.label) + "</button>";
   }
   function rowHtml3(row, now) {
     const type = rowType(row);
@@ -12943,7 +13163,7 @@ ${log || ""}`;
     const reason = String(row.reason || "").replace(/^Not ready: /, "");
     const title = reason ? what + (row.ticket != null ? " \u2014 " : " \xB7 ") + reason : what;
     const acts = row.actions || [];
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc4(row.kind) + '" data-type="' + esc4(type) + '" data-id="' + esc4(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc4(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc4(rowHref(row)) + '"><span class="ov-what">' + esc4(title) + '</span><span class="ov-meta">' + esc4(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc5(row.kind) + '" data-type="' + esc5(type) + '" data-id="' + esc5(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc5(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc5(rowHref(row)) + '"><span class="ov-what">' + esc5(title) + '</span><span class="ov-meta">' + esc5(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
   function lastRunLine(r) {
     const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
@@ -12959,7 +13179,7 @@ ${log || ""}`;
     const ordered = orderRows(rows);
     if (!ordered.length) {
       const last = (lastResults || []).filter((r) => r && r.project).map(lastRunLine);
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc4(last.join("; ")) : "") + "</p>";
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc5(last.join("; ")) : "") + "</p>";
     }
     return '<ul class="ov-list">' + ordered.map((r) => rowHtml3(r, now)).join("") + "</ul>";
   }
@@ -13003,7 +13223,7 @@ ${log || ""}`;
       const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
       const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
       const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
-      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc4(n) + '" data-level="' + level + '" title="' + esc4(tip) + '"' + style + ">" + esc4(text) + "</span>";
+      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc5(n) + '" data-level="' + level + '" title="' + esc5(tip) + '"' + style + ">" + esc5(text) + "</span>";
     }).join("");
   }
   async function _json2(url, init) {
@@ -13029,6 +13249,17 @@ ${log || ""}`;
     return rows;
   }
   function applyAttention(root2, data) {
+    const soa = root2.querySelector('[data-ref="overview.signoff-all"]');
+    if (soa) {
+      renderButton(soa, data, () => openDialog(data, {
+        fetch: (u, i) => fetch(u, i),
+        doc: root2.ownerDocument || document,
+        win: globalThis,
+        snapshot: () => _json2("/api/overview/attention"),
+        refresh: () => loadAttention(root2).catch(() => {
+        })
+      }));
+    }
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
     const sum = root2.querySelector('[data-ref="overview.summary"]');
     const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
@@ -13261,25 +13492,25 @@ ${log || ""}`;
     const m = /^sprint-(\d+)/.exec(label || "");
     return m ? "/project/" + encodeURIComponent(p.slug || String(p.repo || "").split("/").pop()) + "/sprint-mgmt?sprint=" + m[1] : null;
   }
-  function sprintName(label) {
+  function sprintName2(label) {
     return String(label || "").replace(/^sprint-/, "Sprint ");
   }
   function sprintCellHtml(p) {
     if (p.status === "uat-pending" && (p.uat_sprint || p.sprint)) {
       const label = p.uat_sprint || p.sprint;
       const href = sprintHref(p, label);
-      const t = esc4(sprintName(label)) + " \xB7 awaiting sign-off";
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc4(href) + '">' + t + "</a>" : t;
+      const t = esc5(sprintName2(label)) + " \xB7 awaiting sign-off";
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc5(href) + '">' + t + "</a>" : t;
     }
     if (p.status === "idle" && p.last_sprint) {
-      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc4(p.last_sprint.status) + '">Last sprint ' + esc4(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc4(sprintName(p.last_sprint.label)) + "</div>";
+      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc5(p.last_sprint.status) + '">Last sprint ' + esc5(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc5(sprintName2(p.last_sprint.label)) + "</div>";
     }
     if (p.status === "running" && p.sprint) {
       const href = sprintHref(p, p.sprint);
-      const t = esc4(val(p.sprint));
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc4(href + "&view=run") + '">' + t + "</a>" : t;
+      const t = esc5(val(p.sprint));
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc5(href + "&view=run") + '">' + t + "</a>" : t;
     }
-    return esc4(val(p.sprint));
+    return esc5(val(p.sprint));
   }
   function progressHtml(counts, opts) {
     const o = opts || {};
@@ -13287,8 +13518,8 @@ ${log || ""}`;
     const s = progressSegments(counts);
     if (!s.total)
       return '<span data-ref="overview.projects-table.progress-empty">' + EMPTY + "</span>";
-    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc4(label) + '" aria-label="' + esc4(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc4(legend) + "</div>" : "");
+    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc5(label) + '" aria-label="' + esc5(label) + '"></div>' : "";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc5(legend) + "</div>" : "");
   }
   function shownCounts(p) {
     const c = p.counts || {};
@@ -13309,11 +13540,11 @@ ${log || ""}`;
   function rowHtml4(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc4(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc4(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc4(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc4(p.status) + '">' + esc4(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc4(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc4(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc4(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc4(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc4(fmtPct(p.first_pass_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc5(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc5(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc5(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc5(p.status) + '">' + esc5(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc5(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc5(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc5(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc5(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc5(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
-    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc4(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml4).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
+    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc5(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml4).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
   }
   async function loadProjects(root2, fetcher, opts) {
     const host = root2.querySelector('[data-ref="overview.projects-table"]');
@@ -13379,9 +13610,9 @@ ${log || ""}`;
     const d = driftInfo(card.commits_behind);
     const stale = card.drift_stale === true && typeof card.commits_behind === "number";
     const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
-    const tip = stale ? ' title="Drift is older than 5 minutes' + esc4(age) + '"' : "";
-    const driftCell = d.text === EMPTY2 ? esc4(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc4(d.text) + "</span>";
-    return '<tr data-ref="overview.environments.row" data-project="' + esc4(card.project) + '" data-env="' + esc4(card.env) + '"><td style="font-weight:600">' + esc4(card.env) + '</td><td class="ovt-mono">' + esc4(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc4(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc4(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc4(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    const tip = stale ? ' title="Drift is older than 5 minutes' + esc5(age) + '"' : "";
+    const driftCell = d.text === EMPTY2 ? esc5(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc5(d.text) + "</span>";
+    return '<tr data-ref="overview.environments.row" data-project="' + esc5(card.project) + '" data-env="' + esc5(card.env) + '"><td style="font-weight:600">' + esc5(card.env) + '</td><td class="ovt-mono">' + esc5(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc5(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc5(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc5(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
@@ -13400,11 +13631,11 @@ ${log || ""}`;
     rows.forEach((c) => {
       if (c.project !== last) {
         last = c.project;
-        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc4(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc4(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc4(c.repo) + "</span>" : "") + "</th></tr>";
+        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc5(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc5(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc5(c.repo) + "</span>" : "") + "</th></tr>";
       }
       body += rowHtml5(c, st[c.project + "/" + c.env]);
     });
-    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc4(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
+    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc5(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
   }
   function manageLink(project) {
     return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + `/deploy" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Manage in More \u203A Deploy</a></div>`;

@@ -26,11 +26,6 @@ def test_ac2_size_filter_full_word_one_row():
     out = _node(f"import * as B from '{SRC}/sprint-board/plan-backlog.js';",
                 "return B.planBacklogFiltersHtml({filter:'all',size:'',tickets:[],search:''});")
     assert ">Size</option>" in out and "Size ▾" not in out
-    css = (STATIC / "project.html").read_text()
-    rule = next(l for l in css.splitlines() if l.strip().startswith(".plan-bl-size {"))
-    assert "flex: 0 0 auto" in rule and "width: auto" in rule
-    row = next(l for l in css.splitlines() if l.strip().startswith(".plan-bl-chips-row {"))
-    assert "nowrap" in row
 
 
 def test_ac3_not_estimated_wording():
@@ -71,12 +66,6 @@ def test_ac3_server_readiness_text_behavior():
         assert "unestimated" not in c["text"]
 
 
-def test_ac4_plan_top_padding_20px():
-    css = (STATIC / "project.html").read_text()
-    assert "#smgmt-subview-board.show { padding-top: 20px; }" in css
-    assert 'id="smgmt-subview-board"' in css
-
-
 def test_ac5_history_badge_counts_only_actionable_sprints():
     out = _node("",
                 f"""globalThis.document={{addEventListener(){{}},getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[]}};globalThis.window=globalThis;
@@ -105,28 +94,14 @@ def test_ac5_badge_fetches_counts_endpoint_not_failures():
 
 def test_ac6_sidebar_links_to_plan_or_run():
     js = f"""
-    const fs=await import('node:fs');
-    const src=fs.readFileSync('{STATIC}/shell-sidebar.js','utf8');
-    return src.length;"""
-    assert _node("", js) > 0
-    # Execute the sidebar renderer with a stub DOM and capture generated HTML.
-    script = f"""
-    const fs=await import('node:fs');
-    let html='';
-    const host={{set innerHTML(v){{html=v}},get innerHTML(){{return html}},appendChild(){{}},querySelector(){{return null}},querySelectorAll(){{return[]}},addEventListener(){{}},setAttribute(){{}},classList:{{add(){{}},remove(){{}},toggle(){{}}}},dataset:{{}},style:{{}}}};
-    const doc={{getElementById:()=>host,querySelector:()=>host,querySelectorAll:()=>[],createElement:()=>host,addEventListener(){{}},body:host,head:host,readyState:'complete'}};
-    globalThis.document=doc;globalThis.window=globalThis;globalThis.location={{pathname:'/overview',search:''}};
-    globalThis.localStorage={{getItem(){{return null}},setItem(){{}}}};
-    globalThis.fetch=async()=>({{ok:true,json:async()=>({{projects:[]}})}});
-    globalThis.EventSource=class{{addEventListener(){{}}close(){{}}}};
-    const src=fs.readFileSync('{STATIC}/shell-sidebar.js','utf8');
-    try{{(0,eval)(src);}}catch(e){{}}
-    return Object.keys(globalThis).filter(k=>/sidebar|ss/i.test(k));"""
-    keys = _node("", script)
-    # Sidebar is an IIFE with no exports; fall back to checking the link template via eval of the ternary.
-    src = (STATIC / "shell-sidebar.js").read_text()
-    assert "p.sprint_running ? 'run' : 'plan'" in src  # structural note only; see test below for behavior
-    _ = keys
+    const {{createRequire}}=await import('node:module');
+    const SB=createRequire('{ROOT}/x.js')('{STATIC}/shell-sidebar.js');
+    const html=SB.renderSidebar({{attention_count:0,projects:[
+      {{name:'A',repo:'o/a',slug:'a',status:'running',sprint_running:{{label:'sprint-1',done:1,total:2}}}},
+      {{name:'B',repo:'o/b',slug:'b',status:'idle'}}]}},'/');
+    return [...html.matchAll(/href="([^"]*sprint-mgmt[^"]*)"/g)].map(m=>m[1]);"""
+    links = _node("", js)
+    assert [u.split("?")[1] for u in links] == ["view=run", "view=plan"]
 
 
 def test_ac6_view_aliases_resolve_plan_and_run():

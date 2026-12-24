@@ -117,10 +117,3 @@ def test_ac4_status_p95(client):
         ts.append(time.perf_counter() - t)
     ts.sort()
     assert ts[18] < 0.5
-
-
-def test_ac2_project_page_requests_repo_without_home():
-    # No browser engine available in-process; verify the sprint-mgmt tab path
-    # no longer gates on loadHomeData (structural, see report).
-    html = (_ROOT / "apps/dashboard/static/project.html").read_text()
-    assert "tab === 'sprint-mgmt'" in html

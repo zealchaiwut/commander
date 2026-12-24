@@ -76,6 +76,10 @@
     var meta = [];
     if (run.kind === "overnight") meta.push("Overnight" + (run.overnight_retries != null ? " · retry " + run.overnight_retries + "/2" : ""));
     if (run.started_by) meta.push(run.started_by);
+    if (run.resumed_from) {
+      var rt = new Date(run.resumed_at || run.started_at || "");
+      meta.push("resumed after restart" + (isNaN(rt) ? "" : " " + rt.toLocaleTimeString("en-GB", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })));
+    }
     var t0 = Date.parse(run.started_at || ""), t1 = Date.parse(run.finished_at || "");
     if (isFinite(t0)) meta.push(dur(((isFinite(t1) ? t1 : Date.now()) - t0) / 1000));
     var active = !!ACTIVE[run.status];

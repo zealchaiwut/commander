@@ -19,3 +19,7 @@ show the status. Never spawn agents, dispatch, retry or edit code yourself.
 
 If `cmdr` exits 6 or is missing a command, say so and stop; do not fall back
 to raw HTTP.
+
+## Follow-up tickets
+
+A follow-up ticket gets the `follow-up` and `backlog` labels, never a `sprint-N` label, and uses the ticket template (`.github/ISSUE_TEMPLATE/feature.md`) with acceptance criteria. Sign-off moves leftover sprint-labelled tickets to the backlog (#3070).

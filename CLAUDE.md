@@ -113,6 +113,8 @@ accepted.  Normalisation happens **centrally** in
 - Swallow a `404` from `resolve_project_path` / `resolve_clone_root` with a
   bare `except` that falls back to another project's data.
 
+**Follow-up tickets (issue #3070):** a follow-up ticket gets the `follow-up` and `backlog` labels, never a `sprint-N` label, and uses the ticket template with acceptance criteria. Sign-off moves any leftover `sprint-N` tickets to the backlog the same way.
+
 ## Code Conventions
 
 - Test files in `tests/` named `test_<feature>__<criterion>.py`

@@ -642,6 +642,13 @@ async def run_issues_sync_loop(
                 # Broadcast board_invalidated when mirror actually changed (issue #1785).
                 # 304 → no change → no broadcast; 200 → rows updated → invalidate.
                 if result.get("status") == 200:
+                    # #3070: a ticket given the label of an already signed-off
+                    # sprint goes straight to the backlog.
+                    try:
+                        from routers import signoff_service as _so  # noqa: PLC0415
+                        _so.reconcile_signed_off_labels(repo)
+                    except Exception as _exc:
+                        logger.debug("signed-off label reconcile skipped for %s: %s", repo, _exc)
                     try:
                         # Prefer the already-loaded standalone module (test path); fall
                         # back to the routers package (production — fully initialised by

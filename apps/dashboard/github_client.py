@@ -1175,6 +1175,45 @@ def list_open_uat_issues_by_sprint_label(sprint_label: str, repo_name: str | Non
     return out
 
 
+def list_open_sprint_labelled_issues(sprint_label: str, repo_name: str | None = None) -> list[dict]:
+    """All open issues labelled ``sprint-N`` or ``sprint-N.x`` (any status), with label names.
+
+    Sprint Executive Summary issues are excluded: they are closed by the
+    sign-off/finish flow, never moved to the backlog (#3070).
+    """
+    import re
+
+    summary_re = re.compile(r"^Sprint \d+(?:\.\d+)* Executive Summary$")
+    r = _r(repo_name)
+    rows = _mirror_issues(r)
+    if rows is None:
+        rows = _json(
+            "issue", "list", "--repo", r, "--state", "open",
+            "--json", "number,title,url,labels,state", "--limit", "500",
+        )
+    out = []
+    for iss in rows:
+        if iss.get("state", "open") != "open":
+            continue
+        names = {l.get("name") for l in iss.get("labels") or [] if isinstance(l, dict)}
+        matched = sorted(n for n in names if n == sprint_label or (n or "").startswith(sprint_label + "."))
+        if not matched or summary_re.match(iss.get("title", "") or ""):
+            continue
+        out.append({
+            "number": iss["number"], "title": iss.get("title", ""), "url": iss.get("url", ""),
+            "labels": sorted(n for n in names if n), "sprint_labels": matched,
+        })
+    return out
+
+
+def move_to_backlog(issue_id: int, remove: list[str], needs_rework: bool = False,
+                    repo_name: str | None = None):
+    """Strip sprint/status labels and label the ticket backlog + follow-up. Never closes (#3070)."""
+    add = ["backlog", "follow-up"] + (["needs-rework"] if needs_rework else [])
+    drop = [l for l in remove if l not in add]
+    update_labels(issue_id, add=add, remove=drop, repo_name=repo_name)
+
+
 # ── write operations ──────────────────────────────────────────────────────────
 
 def _state_machine():

@@ -913,10 +913,29 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
     if is_base:
         try:
             _labels, sprint_issues = srv._bulk_complete_collect_issues(repo, project_root, label)
+            # #3070: only UAT tickets are closed; every other open ticket with the
+            # sprint label goes to the backlog (never closed) so the sprint is not
+            # resurrected as a draft.
+            from routers import signoff_service as _so  # noqa: PLC0415
+            _leftover = []
             for iss in sprint_issues:
+                _names = {l.get("name") for l in iss.get("labels") or [] if isinstance(l, dict)}
+                if not (_names & {"UAT", "UAT-approved", "sprint-summary", "docs"}) and \
+                        not str(iss.get("title", "")).endswith("Executive Summary"):
+                    _leftover.append({
+                        "number": iss["number"], "title": iss.get("title", ""), "url": iss.get("url", ""),
+                        "sprint_labels": sorted(n for n in _names if n and n.startswith(label)),
+                        "needs_rework": False,
+                    })
+                    continue
                 try:
                     srv.github_client.close_issue(iss["number"], repo_name=repo, reason="completed")
                     closed_tickets.append(iss["number"])
+                except Exception:
+                    pass
+            if _leftover:
+                try:
+                    _so.apply_backlog_moves(repo, _leftover)
                 except Exception:
                     pass
         except Exception:

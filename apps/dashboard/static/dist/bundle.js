@@ -6527,12 +6527,38 @@ ${listing}`
   var _esc2 = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   var HIDDEN_TYPES = /* @__PURE__ */ new Set(["system", "tool_progress", "thinking"]);
+  var HIDDEN_NAMES = /* @__PURE__ */ new Set(["thinking_tokens", "tool_progress", "task_started", "task_updated", "background_tasks_changed"]);
+  var HIDDEN_LINE_RE = /^(?:\S+\s+)?\[(?:system|thinking|tool_progress|[a-z_]+)\]\s*([a-z_]*)/i;
   var MAX = 140;
+  function _hiddenEvent(ev) {
+    return HIDDEN_TYPES.has(ev.type) || HIDDEN_NAMES.has(ev.type) || HIDDEN_NAMES.has(ev.subtype);
+  }
+  function fmtTime(ts) {
+    if (ts == null || ts === "")
+      return "";
+    const d = new Date(typeof ts === "number" && ts < 1e12 ? ts * 1e3 : ts);
+    if (isNaN(d.getTime()))
+      return "";
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
   var _clip = (s, n = MAX) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
   function firstSentence(text) {
     const line = (String(text || "").split(/\r?\n/).find((l) => l.trim()) || "").trim();
     const m = /^(.*?[.!?])(\s|$)/.exec(line);
     return _clip(m ? m[1] : line);
+  }
+  function _envTs(line) {
+    const s = String(line == null ? "" : line).trim();
+    if (s[0] !== "{")
+      return "";
+    try {
+      const o = JSON.parse(s);
+      if (o && typeof o.raw === "string")
+        return o.ts || o.timestamp || "";
+    } catch (_) {
+    }
+    return "";
   }
   function _unwrap2(line) {
     const s = String(line == null ? "" : line).trim();
@@ -6546,12 +6572,21 @@ ${listing}`
     }
     return s;
   }
+  function testCounts(passed, failed) {
+    const parts = [];
+    if (failed)
+      parts.push(`${failed[1]} failed`);
+    if (passed)
+      parts.push(`${passed[1]} passed`);
+    return parts.join(", ");
+  }
+  var _isTestCmd = (cmd) => /\b(pytest|py\.test|npm (run )?test|node --test|jest|vitest)\b/.test(String(cmd || ""));
   function summarizeResult(content, isError) {
     const text = Array.isArray(content) ? content.map((c) => c && c.text || "").join("\n") : String(content == null ? "" : content);
     const passed = /(\d+)\s+passed/.exec(text);
     const failed = /(\d+)\s+failed/.exec(text);
     if (passed || failed)
-      return `${passed ? passed[1] : 0} passed / ${failed ? failed[1] : 0} failed`;
+      return testCounts(passed, failed);
     const last = text.trim().split(/\r?\n/).filter((l) => l.trim()).pop() || "";
     if (last)
       return _clip(last.trim(), 80);
@@ -6566,8 +6601,15 @@ ${listing}`
     const rows = [];
     const pending = /* @__PURE__ */ new Map();
     let editRow = null, editFiles = null;
+    let curTs = "";
     const push = (row) => {
       editRow = null;
+      const t = fmtTime(curTs);
+      if (t)
+        row.time = t;
+      const prev = rows[rows.length - 1];
+      if (prev && prev.kind === row.kind && prev.text === row.text)
+        return prev;
       rows.push(row);
       return row;
     };
@@ -6575,6 +6617,7 @@ ${listing}`
       const s = _unwrap2(line);
       if (!s)
         continue;
+      curTs = _envTs(line);
       let ev;
       try {
         ev = JSON.parse(s);
@@ -6582,13 +6625,15 @@ ${listing}`
         ev = null;
       }
       if (!ev || typeof ev !== "object") {
-        if (/^\[(system|thinking|tool_progress)\]/i.test(s))
+        const hm = HIDDEN_LINE_RE.exec(s);
+        if (hm && (/^\S*\[(system|thinking|tool_progress)\]/i.test(s) || HIDDEN_NAMES.has(hm[1])))
           continue;
         push({ kind: "text", text: _clip(s) });
         continue;
       }
-      if (HIDDEN_TYPES.has(ev.type))
+      if (_hiddenEvent(ev))
         continue;
+      curTs = ev.timestamp || ev.ts || curTs;
       if (ev.type === "assistant" && ev.message && Array.isArray(ev.message.content)) {
         for (const b of ev.message.content) {
           if (!b || HIDDEN_TYPES.has(b.type))
@@ -6611,7 +6656,7 @@ ${listing}`
             } else if (b.name === "Bash") {
               const row = push({ kind: "ran", text: `Ran ${_cmdName(input2.command)}` });
               if (b.id)
-                pending.set(b.id, { row, base: row.text });
+                pending.set(b.id, { row, base: row.text, test: _isTestCmd(input2.command) });
             } else {
               push({ kind: "ran", text: `Used ${b.name || "tool"}` });
             }
@@ -6623,7 +6668,8 @@ ${listing}`
             continue;
           const p = pending.get(b.tool_use_id);
           if (p) {
-            p.row.text = `${p.base} \u2192 ${summarizeResult(b.content, b.is_error)}`;
+            const sum = summarizeResult(b.content, b.is_error);
+            p.row.text = p.test && /passed|failed/.test(sum) ? `Ran tests: ${sum}` : `${p.base} \u2192 ${sum}`;
             if (b.is_error)
               p.row.error = true;
             pending.delete(b.tool_use_id);
@@ -6656,7 +6702,7 @@ ${listing}`
   function feedRowsHtml(rows) {
     if (!rows.length)
       return `<div class="af-empty">No activity yet</div>`;
-    return rows.map((r) => `<div class="af-row af-${_esc2(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${_esc2(r.text)}</div>`).join("");
+    return rows.map((r) => `<div class="af-row af-${_esc2(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${r.time ? `<span class="af-time" style="color:var(--text-sub);margin-right:8px">${_esc2(r.time)}</span>` : ""}${_esc2(r.text)}</div>`).join("");
   }
   function feedBodyHtml(text, raw) {
     return raw ? _esc2(text) : feedRowsHtml(parseFeed(text));
@@ -11841,13 +11887,28 @@ ${log || ""}`;
   function fmtLastRun(iso, now = Date.now()) {
     return fmtDate(iso, now);
   }
+  var _CHIP = {
+    failed: "background:#FEE2E2;color:#991B1B",
+    done: "background:#DCFCE7;color:#166534",
+    complete: "background:#DCFCE7;color:#166534",
+    completed: "background:#DCFCE7;color:#166534",
+    running: "background:#DBEAFE;color:#1E40AF",
+    paused: "background:#FEF3C7;color:#92400E"
+  };
+  function prettySprint(label) {
+    const m = /^sprint[-\s]*(\d+(?:\.\d+)*)$/i.exec(String(label || "").trim());
+    return m ? `Sprint ${m[1]}` : String(label || "");
+  }
+  function dedupeRole(reason) {
+    return String(reason || "").replace(/^\s*(\w+)(?:\s*:)?\s+\1\b/i, "$1");
+  }
   function idleHtml(idle, now = Date.now()) {
     const last = idle && idle.last_run;
     const next = idle && idle.next_sprint;
     let lastHtml = "";
     if (last) {
       const when = fmtLastRun(last.finished_at, now);
-      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc10(last.status)}">${_esc10(last.status)}</span> <span class="mono">${_esc10(last.sprint_label || "")}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc10(last.reason)}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc10(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc10(last.sprint_label || "")}">View in History</a></div>`;
+      lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc10(last.status)}" style="${_CHIP[String(last.status).toLowerCase()] || ""}">${_esc10(last.status)}</span> <span class="mono">${_esc10(prettySprint(last.sprint_label))}</span> ` + (last.reason ? `<span data-ref="run.idle.reason">: ${_esc10(dedupeRole(last.reason))}</span> ` : "") + `<span style="color:var(--text-sub)">${when ? `finished ${_esc10(when)}` : "not finished"}</span> <a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc10(last.sprint_label || "")}">View in History</a></div>`;
     }
     const num2 = next ? String(next.label || "").match(/(\d+)\s*$/) : null;
     const runText = next ? `\u25B6 Run Sprint ${num2 ? num2[1] : _esc10(next.label)}` : "";

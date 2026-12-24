@@ -3011,7 +3011,7 @@ function _histLoadMoreHtml() {
     ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
     : "";
   return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Show older (" + remaining + " more)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
   </div>`;
 }
 

@@ -30,7 +30,7 @@ def test_ac1_noise_hidden_and_repeats_collapsed():
 
 def test_ac2_tool_call_sentence_with_time_and_raw_unchanged():
     out = _node("""
-    const l=[JSON.stringify({type:'assistant',timestamp:'2026-12-24T10:05:00',message:{content:[{type:'tool_use',id:'a',name:'Bash',input:{command:'pytest tests/ -q'}}]}}),
+    const l=[JSON.stringify({type:'assistant',timestamp:'2026-12-24T10:05:00+07:00',message:{content:[{type:'tool_use',id:'a',name:'Bash',input:{command:'pytest tests/ -q'}}]}}),
      JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'a',content:'1 failed, 1 passed in 1s'}]}})];
     const rows=F.parseFeed(l.join('\\n'));
     return {rows, html:F.feedRowsHtml(rows)};""")

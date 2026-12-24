@@ -10255,6 +10255,16 @@
             </div>
           </div>
 
+          <div class="settings-section ds-card" id="settings-api-token-card">
+            <div class="ds-card__head"><h3>API token</h3></div>
+            <div class="settings-row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <span class="settings-label" style="margin:0">API token:</span>
+              <span id="settings-api-token-state">not set</span>
+              <button type="button" class="ds-btn" id="settings-api-token-set">Set</button>
+              <button type="button" class="ds-btn" id="settings-api-token-clear">Clear</button>
+            </div>
+          </div>
+
           <div class="gss-page-body" id="gss-page-body">
             <div class="gss-loading"><i class="ti ti-loader-2" style="font-size:22px;"></i><br>Loading settings…</div>
           </div>
@@ -28671,6 +28681,23 @@ async function scaffoldApplyConfirm() {
 <script src="/static/shell-sidebar.js" defer></script>
 <script src="/static/mobile-shell.js" defer></script>
 <script src="/static/mobile-token.js" defer></script>
+<script>
+(function () {
+  function g() { return window.commanderMobileToken; }
+  function refresh() {
+    var el = document.getElementById('settings-api-token-state');
+    if (el && g()) el.textContent = g().hasToken() ? 'saved on this device' : 'not set';
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('#settings-api-token-set, #settings-api-token-clear');
+    if (!t || !g()) return;
+    if (t.id === 'settings-api-token-clear') { g().clearToken(); refresh(); return; }
+    g().prompt().then(function (v) { if (v) g().setToken(v); refresh(); });
+  });
+  window.addEventListener('load', refresh);
+  document.addEventListener('visibilitychange', refresh);
+})();
+</script>
 <script>
 (function () {
   var LABELS = [

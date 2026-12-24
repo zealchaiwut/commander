@@ -672,6 +672,7 @@
     resolveLegacyRoute: () => resolveLegacyRoute,
     setDeepLink: () => setDeepLink,
     setLiveState: () => setLiveState,
+    sprintsNeedingActionCount: () => sprintsNeedingActionCount,
     syncTopTabs: () => syncTopTabs,
     topTabFor: () => topTabFor
   });
@@ -709,6 +710,10 @@
         unnumbered += 1;
     });
     return ids.size + unnumbered;
+  }
+  function sprintsNeedingActionCount(counts) {
+    const c = counts || {};
+    return ["failed", "partial", "ready", "signoff"].reduce((n, k) => n + (Number(c[k]) > 0 ? Number(c[k]) : 0), 0);
   }
   function failedBadgeState(count) {
     const n = Number(count) > 0 ? Number(count) : 0;
@@ -845,10 +850,10 @@
     if (!repo)
       return;
     try {
-      const resp = await fetch("/api/failures?project=" + encodeURIComponent(repo));
+      const resp = await fetch("/api/sprints/history/counts?project=" + encodeURIComponent(repo));
       if (!resp.ok)
         return;
-      applyFailedBadge(failedTicketCount(await resp.json()));
+      applyFailedBadge(sprintsNeedingActionCount(await resp.json()));
     } catch (_) {
     }
   }
@@ -2538,7 +2543,7 @@
         slot.dataset.loaded = "1";
         const data = await preflightFor(label, repo);
         const w = data.warnings || {};
-        const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "unestimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
+        const html = _smgmtStaleEstimateHtml(w.stale_estimates || []) + _smgmtReadinessWarningHtml(w.unestimated, "unestimated", "not estimated") + _smgmtReadinessWarningHtml(w.missing_ac, "missing-ac", "missing acceptance criteria");
         if (!html)
           return;
         slot.innerHTML = html;
@@ -5894,7 +5899,7 @@ ${listing}`
     const staleEstimates = pfWarnings.stale_estimates || [];
     const missingAc = pfWarnings.missing_ac || [];
     if (unestimated.length) {
-      chips.push(`<span class="pf-warning-chip">${unestimated.length} unestimated: ${escHtml(unestimated.join(", "))}</span>`);
+      chips.push(`<span class="pf-warning-chip">${unestimated.length} not estimated: ${escHtml(unestimated.join(", "))}</span>`);
     }
     if (staleEstimates.length) {
       chips.push(`<span class="pf-warning-chip">${staleEstimates.length} stale estimate${staleEstimates.length > 1 ? "s" : ""}: ${escHtml(staleEstimates.join(", "))}</span>`);
@@ -7530,7 +7535,7 @@ ${log || ""}`;
       return "not estimated";
     if (missing > 0)
       return `~${_fmtH(rd.estimate_hours)}h + ${missing} not estimated`;
-    return `about ${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h estimate`;
+    return `~${_fmtH(rd.estimate_hours)}h of ${_fmtH(rd.budget_hours)}h`;
   }
   var _created = /* @__PURE__ */ new Map();
   function planSetCreatedAt(label, ts) {
@@ -7872,7 +7877,7 @@ ${log || ""}`;
         key: "unestimated",
         ok: unest === 0,
         count: unest,
-        text: unest ? `${plural(unest, "ticket")} unestimated` : "All tickets estimated"
+        text: unest ? `${plural(unest, "ticket")} not estimated` : "All tickets estimated"
       },
       {
         key: "collisions",
@@ -8122,7 +8127,7 @@ ${log || ""}`;
   var _esc7 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "unestimated"];
   var PLAN_BACKLOG_SIZES = ["S", "M", "L", "XL"];
-  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "No estimate" };
+  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "Not estimated" };
   var _labelNames = (t) => (t.labels || []).map((l) => typeof l === "string" ? l : l && l.name || "");
   function planTicketHasAc(t) {
     const body = (t && t.body || "").trim();
@@ -8165,7 +8170,7 @@ ${log || ""}`;
   function planBacklogRowHtml(t, repo = "") {
     const size = planTicketSize(t);
     const ac = planTicketHasAc(t) ? '<span class="plan-chip plan-chip--ok" data-chip="ac" data-ac="present">AC \u2713</span>' : '<span class="plan-chip plan-chip--warn" data-chip="ac" data-ac="missing">no AC</span>';
-    const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">unsized</span>';
+    const sz = size ? `<span class="plan-chip plan-chip--size" data-chip="size" data-size="${size}">${size}</span>` : '<span class="plan-chip plan-chip--none" data-chip="size" data-size="">not estimated</span>';
     const url = `https://github.com/${repo}/issues/${t.number}`;
     return `<div class="plan-bl-row" data-issue="${_esc7(t.number)}"><div class="plan-bl-main"><a class="plan-bl-link" href="${_esc7(url)}" target="_blank" rel="noopener"><span class="mono plan-ticket-num">#${_esc7(t.number)}</span> <span class="plan-bl-title">${_esc7(t.title)}</span></a><div class="plan-bl-chips">${ac}${sz}</div></div></div>`;
   }
@@ -8184,14 +8189,11 @@ ${log || ""}`;
   function planBacklogFiltersHtml(state) {
     const counts = planBacklogCounts(state.tickets, state.search);
     const chips = PLAN_BACKLOG_FILTERS.map((f) => `<button type="button" class="plan-bl-chip${state.filter === f ? " is-active" : ""}" data-filter="${f}" aria-pressed="${state.filter === f}">${FILTER_TEXT[f]} ${counts[f]}</button>`).join("");
-    const opts = ["", ...PLAN_BACKLOG_SIZES].map((z) => `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size \u25BE"}</option>`).join("");
+    const opts = ["", ...PLAN_BACKLOG_SIZES].map((z) => `<option value="${z}"${state.size === z ? " selected" : ""}>${z ? "Size: " + z : "Size"}</option>`).join("");
     return chips + `<select class="plan-bl-size" aria-label="Filter by size">${opts}</select>`;
   }
   function planBacklogPanelHtml(state) {
     return `<aside class="plan-bl-panel" data-ref="plan.backlog-panel"><div class="plan-bl-head"><b>Backlog</b><span class="plan-chip plan-chip--none" data-role="count">${state.tickets.length}</span><span class="plan-bl-sub">tickets not in a sprint</span></div><div class="plan-bl-controls"><input type="search" class="plan-bl-search" placeholder="Search number or title\u2026" aria-label="Search backlog" value="${_esc7(state.search)}"><div class="plan-bl-chips-row" role="group" aria-label="Backlog filter" data-role="filters">${planBacklogFiltersHtml(state)}</div></div><div class="plan-bl-list" data-role="list">${planBacklogListHtml(state.tickets, state.search, state.filter, state.size, state.repo)}</div><div class="plan-bl-foot" data-role="foot">${planBacklogFootHtml(state)}</div></aside>`;
-  }
-  function planNewSprintTargetHtml() {
-    return `<div class="smgmt-sprint-unit plan-new-sprint" data-ref="plan.new-sprint" role="button" tabindex="0">+ New sprint</div>`;
   }
   var _state = { tickets: [], search: "", filter: "all", size: "", repo: "" };
   function _mount2() {
@@ -8759,7 +8761,6 @@ ${log || ""}`;
       } else {
         cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
         cards += draftLabels.map(_buildCard).join("");
-        cards += planNewSprintTargetHtml();
         cards += `</div>`;
       }
     }
@@ -9451,7 +9452,7 @@ ${log || ""}`;
     const dagHasLevels = cachedDagData && (cachedDagData.levels || []).length > 0;
     const dagHasCycles = cachedDagData && (cachedDagData.cycles || []).length > 0;
     const dagOrderBtnDisabled = !dagHasLevels || dagHasCycles ? "disabled" : "";
-    const dagOrderBtnTitle = dagHasCycles ? "Apply DAG Order (disabled: circular dependencies detected)" : !dagHasLevels ? "Apply DAG Order (loading DAG preview\u2026)" : cachedDagData && cachedDagData.partial ? "Apply DAG Order (partial preview: some tickets unestimated)" : "Apply DAG Order";
+    const dagOrderBtnTitle = dagHasCycles ? "Apply DAG Order (disabled: circular dependencies detected)" : !dagHasLevels ? "Apply DAG Order (loading DAG preview\u2026)" : cachedDagData && cachedDagData.partial ? "Apply DAG Order (partial preview: some tickets not estimated)" : "Apply DAG Order";
     const dagOrderBtn = showDagOrderBtn ? `<button class="smgmt-dag-order-btn" id="dag-order-btn-${escHtml(label)}"
                ${dagOrderBtnDisabled}
                title="${escHtml(dagOrderBtnTitle)}"
@@ -12670,8 +12671,10 @@ ${log || ""}`;
   }
   function rowHtml3(row, now) {
     const type = rowType(row);
-    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : row.sprint || "";
-    const title = row.reason ? what + " \u2014 " + row.reason : what;
+    const sm = row.ticket == null ? /^sprint-(\d+)/.exec(row.sprint || "") : null;
+    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sm ? "Sprint " + sm[1] : row.sprint || "";
+    const reason = String(row.reason || "").replace(/^Not ready: /, "");
+    const title = reason ? what + (row.ticket != null ? " \u2014 " : " \xB7 ") + reason : what;
     const acts = row.actions || [];
     return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc3(row.kind) + '" data-type="' + esc3(type) + '" data-id="' + esc3(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc3(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc3(rowHref(row)) + '"><span class="ov-what">' + esc3(title) + '</span><span class="ov-meta">' + esc3(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
@@ -12984,6 +12987,11 @@ ${log || ""}`;
     }
     if (p.status === "idle" && p.last_sprint) {
       return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc3(p.last_sprint.status) + '">Last sprint ' + esc3(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc3(sprintName(p.last_sprint.label)) + "</div>";
+    }
+    if (p.status === "running" && p.sprint) {
+      const href = sprintHref(p, p.sprint);
+      const t = esc3(val(p.sprint));
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc3(href + "&view=run") + '">' + t + "</a>" : t;
     }
     return esc3(val(p.sprint));
   }

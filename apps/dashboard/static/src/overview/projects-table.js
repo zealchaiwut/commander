@@ -87,6 +87,11 @@ export function sprintCellHtml(p) {
     return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc(p.last_sprint.status) + '">Last sprint ' +
       esc(p.last_sprint.status) + "</span><div class=\"ovt-sub\">" + esc(sprintName(p.last_sprint.label)) + "</div>";
   }
+  if (p.status === "running" && p.sprint) {
+    const href = sprintHref(p, p.sprint);
+    const t = esc(val(p.sprint));
+    return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc(href + "&view=run") + '">' + t + "</a>" : t;
+  }
   return esc(val(p.sprint));
 }
 

@@ -49,7 +49,7 @@
     var issues = [];
     if (!tickets.length) issues.push("no tickets");
     if (!String((card && card.goal) || "").trim()) issues.push("no goal");
-    if (unest.length) issues.push(unest.length + " unestimated");
+    if (unest.length) issues.push(unest.length + " not estimated");
     return { ready: issues.length === 0, issues: issues };
   }
 

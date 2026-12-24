@@ -24,7 +24,7 @@ import { planSprintRowHtml, planCanDeleteDraft, planRowsInit } from "./plan-rows
 import { preflightPrime } from "./preflight-cache.js";
 import { planHydrateNotReady, planNotReadyInit } from "./plan-not-ready.js";
 import { planGetReadiness, planReadinessSentence, planSetCreatedAt } from "./plan-readiness.js";
-import { planBacklogRender, planBacklogInit, planNewSprintTargetHtml } from "./plan-backlog.js";
+import { planBacklogRender, planBacklogInit } from "./plan-backlog.js";
 import { planPatchHtml } from "./plan-refresh.js";
 
 /** Tracks which labels are resolved ancestors on the current board render. */
@@ -810,7 +810,6 @@ export function _smgmtRender(data) {
     } else {
       cards += `<div class="smgmt-board-section smgmt-board-section--draft">`;
       cards += draftLabels.map(_buildCard).join("");
-      cards += planNewSprintTargetHtml();
       cards += `</div>`;
     }
   }
@@ -1766,7 +1765,7 @@ export function _smgmtCardHtml(
     : !dagHasLevels
       ? "Apply DAG Order (loading DAG preview…)"
       : cachedDagData && cachedDagData.partial
-        ? "Apply DAG Order (partial preview: some tickets unestimated)"
+        ? "Apply DAG Order (partial preview: some tickets not estimated)"
         : "Apply DAG Order";
   const dagOrderBtn = showDagOrderBtn
     ? `<button class="smgmt-dag-order-btn" id="dag-order-btn-${escHtml(label)}"

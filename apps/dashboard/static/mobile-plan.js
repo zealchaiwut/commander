@@ -80,7 +80,7 @@
     var total = run.total || ((run.done || 0) + (run.failed || 0) + (run.running || 0) + (run.queued || 0)) || 0;
     var pct = function (n) { return total ? Math.round((n || 0) * 100 / total) : 0; };
     return '<section class="mp-sec"><div class="mp-h">RUNNING</div>' +
-      '<a data-ref="m.plan-running" class="mp-card mp-row mp-link" href="/project/' + encodeURIComponent(slug) + '?view=run">' +
+      '<a data-ref="m.plan-running" class="mp-card mp-row mp-link" href="/project/' + encodeURIComponent(slug) + '/sprint-mgmt?view=run">' +
       '<span class="mp-dot"></span><b>' + esc(sprintTitle(run.label)) + "</b>" +
       '<div class="mp-bar"><i style="width:' + pct(run.done) + '%;background:#16A34A"></i><i style="width:' + pct(run.failed) + '%;background:#DC2626"></i></div>' +
       '<span class="mp-mono">' + (run.done || 0) + "/" + total + '</span><span class="mp-dim">›</span></a></section>';
@@ -320,7 +320,10 @@
     var loc = win.location;
     var m = /^\/project\/([^/]+)/.exec(loc.pathname);
     var view = (new URLSearchParams(loc.search).get("view") || "").toLowerCase();
-    if (!m || (view !== "plan" && view !== "board")) return null;
+    var phone = false;
+    try { phone = !!(win.matchMedia && win.matchMedia("(max-width:767px)").matches); } catch (_) { phone = false; }
+    var bareMgmt = !view && phone && /^\/project\/[^/]+\/sprint-mgmt\/?$/.test(loc.pathname);
+    if (!m || (view !== "plan" && view !== "board" && !bareMgmt)) return null;
     var cs = win.commanderStatus;
     var st = { slug: decodeURIComponent(m[1]), status: null, board: null, runKey: null, seq: 0 };
 
@@ -389,10 +392,10 @@
     function switchTo(slug) {
       if (!slug || slug === st.slug) return;
       st.slug = slug; st.board = null; st.runKey = null;
-      try { win.history.pushState({ slug: slug }, "", "/project/" + encodeURIComponent(slug) + "?view=plan"); } catch (_) { /* no history */ }
+      try { win.history.pushState({ slug: slug }, "", "/project/" + encodeURIComponent(slug) + "/sprint-mgmt?view=plan"); } catch (_) { /* no history */ }
       ["plan", "create"].forEach(function (t) {
         var a = doc.querySelector('.ms-bar [data-tab="' + t + '"]');
-        if (a) a.setAttribute("href", "/project/" + encodeURIComponent(slug) + (t === "plan" ? "?view=plan" : "/bulk-create"));
+        if (a) a.setAttribute("href", "/project/" + encodeURIComponent(slug) + (t === "plan" ? "/sprint-mgmt?view=plan" : "/bulk-create"));
       });
       paint();
       loadBoard();

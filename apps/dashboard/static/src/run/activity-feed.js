@@ -6,6 +6,8 @@
  * Row shape: { kind: "message"|"read"|"edit"|"ran"|"error"|"text", text, error? }
  */
 
+import { fmtClock } from "./run-dates.js";
+
 const _esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -21,13 +23,11 @@ function _hiddenEvent(ev) {
   return HIDDEN_TYPES.has(ev.type) || HIDDEN_NAMES.has(ev.type) || HIDDEN_NAMES.has(ev.subtype);
 }
 
-/** "HH:MM" from an ISO/epoch timestamp, or "". */
+/** "HH:MM" (Asia/Bangkok) from an ISO/epoch timestamp, or "". */
 export function fmtTime(ts) {
   if (ts == null || ts === "") return "";
-  const d = new Date(typeof ts === "number" && ts < 1e12 ? ts * 1000 : ts);
-  if (isNaN(d.getTime())) return "";
-  const p = (n) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  // Same zone (Asia/Bangkok) as the rest of the Run tab.
+  return fmtClock(typeof ts === "number" && ts < 1e12 ? ts * 1000 : ts);
 }
 
 const _clip = (s, n = MAX) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -92,12 +92,12 @@ export function parseFeed(input) {
   let editRow = null, editFiles = null;
 
   let curTs = "";
-  const push = (row) => {
+  const push = (row, noCollapse) => {
     editRow = null;
     const t = fmtTime(curTs);
     if (t) row.time = t;
     const prev = rows[rows.length - 1];
-    if (prev && prev.kind === row.kind && prev.text === row.text) return prev; // collapse repeats
+    if (!noCollapse && prev && prev.kind === row.kind && prev.text === row.text) return prev; // collapse repeats
     rows.push(row);
     return row;
   };
@@ -135,7 +135,7 @@ export function parseFeed(input) {
             }
             editRow.text = `Edited ${editFiles.size} file${editFiles.size === 1 ? "" : "s"}`;
           } else if (b.name === "Bash") {
-            const row = push({ kind: "ran", text: `Ran ${_cmdName(input.command)}` });
+            const row = push({ kind: "ran", text: `Ran ${_cmdName(input.command)}` }, true); // each call keeps its own row so results never overwrite
             if (b.id) pending.set(b.id, { row, base: row.text, test: _isTestCmd(input.command) });
           } else {
             push({ kind: "ran", text: `Used ${b.name || "tool"}` });

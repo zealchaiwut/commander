@@ -218,6 +218,8 @@ def _build_home():
         running_lbls = running_labels_by_repo.get(repo, set())
         label_ticket_counts: dict[str, int] = {}
         for issue in issues:
+            if github_client.is_sprint_summary(issue):
+                continue
             for lbl in issue.get("labels", []):
                 lname = lbl["name"]
                 if SPRINT_BASE_LABEL_RE.match(lname) and lname not in running_lbls:
@@ -231,7 +233,7 @@ def _build_home():
     for proj in projs:
         repo = proj["repo"]
         issues = all_open_by_repo.get(repo, [])
-        bc = sum(1 for i in issues if github_client.classify_issue(i) == "backlog")
+        bc = sum(1 for i in issues if github_client.is_backlog_ticket(i))
         total_backlog += bc
         if bc > 0:
             backlog_per_proj.append({"name": proj.get("name", repo.split("/")[-1]), "count": bc})

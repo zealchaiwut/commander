@@ -150,7 +150,7 @@ def home_project_data(
     uat_issues = [
         i for i in all_open if any(lbl["name"] == "UAT" for lbl in i.get("labels", []))
     ]
-    backlog_issues = [i for i in all_open if github_client.classify_issue(i) == "backlog"]
+    backlog_issues = [i for i in all_open if github_client.is_backlog_ticket(i)]
 
     if proj_running:
         status = "running"

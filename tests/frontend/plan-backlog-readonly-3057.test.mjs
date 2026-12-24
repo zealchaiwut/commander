@@ -29,7 +29,7 @@ test("AC2 search by number or title", () => {
 
 test("AC3 one filter row: All/Ready/No AC/No estimate + Size select; counts follow search", () => {
   const f = planBacklogFiltersHtml(st());
-  assert.match(f, /All 4/); assert.match(f, /Ready 2/); assert.match(f, /No AC 2/); assert.match(f, /Not estimated 1/);
+  assert.match(f, /All 4/); assert.match(f, /Ready 2/); assert.match(f, /No AC 2/); assert.match(f, /No estimate 1/);
   for (const z of ["S", "M", "L", "XL"]) assert.match(f, new RegExp(`value="${z}"`));
   assert.match(f, />Size</);
   const panel = planBacklogPanelHtml(st());

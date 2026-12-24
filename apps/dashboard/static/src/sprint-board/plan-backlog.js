@@ -13,7 +13,7 @@ const _esc = (s) =>
 
 export const PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "unestimated"];
 export const PLAN_BACKLOG_SIZES = ["S", "M", "L", "XL"];
-const FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "Not estimated" };
+const FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "No estimate" };
 
 export const PLAN_BACKLOG_ROWS = 15;
 

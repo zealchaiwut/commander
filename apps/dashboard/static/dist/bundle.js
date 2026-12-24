@@ -4667,8 +4667,16 @@ Replace the existing draft (${data.existing_label})?`
     opts = opts || {};
     const background = opts.background === true;
     if (!repo) {
-      if (!background)
+      if (!background) {
         _histShowLedgerSkeleton();
+        const t = setTimeout(() => {
+          const el2 = document.getElementById("hist-ledger");
+          if (el2 && el2.innerHTML.includes("hist-ledger-skeleton") && !_cachedFullRepo[_slug])
+            el2.innerHTML = _histErrorHtml();
+        }, 2e4);
+        if (t && t.unref)
+          t.unref();
+      }
       return;
     }
     const el = document.getElementById("hist-ledger");
@@ -4826,7 +4834,7 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     const err = _histLoadMoreFailed ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>` : "";
     return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Show older (" + remaining + " left)"}</button>${err}
   </div>`;
   }
   function _histSyncShowClosedBtn() {
@@ -8173,7 +8181,7 @@ ${log || ""}`;
   var _esc7 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var PLAN_BACKLOG_FILTERS = ["all", "ready", "needs-ac", "unestimated"];
   var PLAN_BACKLOG_SIZES = ["S", "M", "L", "XL"];
-  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "Not estimated" };
+  var FILTER_TEXT = { all: "All", ready: "Ready", "needs-ac": "No AC", unestimated: "No estimate" };
   var _labelNames = (t) => (t.labels || []).map((l) => typeof l === "string" ? l : l && l.name || "");
   function planTicketHasAc(t) {
     const body = (t && t.body || "").trim();

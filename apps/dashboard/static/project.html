@@ -12640,7 +12640,9 @@ async function init() {
   } catch (_) { /* cache is best-effort */ }
   // Resolve slug -> owner/repo from the light /api/projects feed right away so a
   // direct History URL requests the ledger without waiting on /api/home (#3074).
-  if (_deepLinkView === 'history' || _deepLinkView === 'summary') _prefetchFullRepo();
+  // Same for the sprint-mgmt tab: board/run requests must not queue behind /api/home (#3075).
+  const repoReady = (_deepLinkView === 'history' || _deepLinkView === 'summary' || tab === 'sprint-mgmt')
+    ? _prefetchFullRepo() : null;
   const homePromise = loadHomeData(false);
   // Populate _cachedFullRepo from /api/home (already has repo field) so we
   // avoid the duplicate /api/projects prefetch (issue #1778 AC6). Fall back to
@@ -12672,7 +12674,7 @@ async function init() {
   _projCondensedHeaderInit();
   const sprintMgmtPromise =
     _activeTab === 'sprint-mgmt'
-      ? prefetchPromise.then(async () => {
+      ? (repoReady || prefetchPromise).then(() => _cachedFullRepo[_slug] ? true : prefetchPromise).then(async () => {
           if (!_cachedFullRepo[_slug] || _sprintMgmtLoaded) return;
           _sprintMgmtLoaded = true;
           if (typeof loadSprintMgmt !== 'function') return;

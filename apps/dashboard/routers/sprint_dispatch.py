@@ -598,13 +598,17 @@ def get_board(project: str):
     except Exception as exc:
         raise HTTPException(400, detail=str(exc))
 
+    import snapshot_cache  # noqa: PLC0415
     from . import board_cache, board_service  # noqa: PLC0415
 
-    cached = board_cache.get_board_cache(repo)
-    if cached is not None:
-        snapshot, remaining = cached
-        return {**snapshot, "cache": {"hit": True, "ttl_s": round(remaining, 2)}}
+    def _load():
+        cached = board_cache.get_board_cache(repo)
+        if cached is not None:
+            snapshot, remaining = cached
+            return {**snapshot, "cache": {"hit": True, "ttl_s": round(remaining, 2)}}
+        snapshot = board_service.assemble_board(repo)
+        board_cache.store_board_cache(repo, snapshot)
+        return {**snapshot, "cache": {"hit": False, "ttl_s": board_cache.current_ttl()}}
 
-    snapshot = board_service.assemble_board(repo)
-    board_cache.store_board_cache(repo, snapshot)
-    return {**snapshot, "cache": {"hit": False, "ttl_s": board_cache.current_ttl()}}
+    # Answer from the background snapshot, never assemble inside the request (#3075).
+    return snapshot_cache.serve(("board", repo), _load)

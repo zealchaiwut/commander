@@ -133,6 +133,12 @@ def get_sprint_summary():
 
 @router.get("/api/home")
 def get_home():
+    """Served from the background-refreshed snapshot (#3075); see _build_home."""
+    import snapshot_cache  # noqa: PLC0415
+    return snapshot_cache.serve(("home",), _build_home)
+
+
+def _build_home():
     """Aggregated Home page payload: stats, per-project summaries, and activity feed.
 
     Per-project data is cached 30 s (key home:<slug>).

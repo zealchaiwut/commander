@@ -9478,9 +9478,9 @@
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
-          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button"
+          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button" disabled
                   title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
-          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
+          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button" disabled
                   onclick="openBulkCreate()" title="Draft many issues at once">Bulk create</button>
         </div>
       </div>
@@ -9642,14 +9642,18 @@
           <script>
             (function () {
               var tries = 0;
+              // #3073: only this project's data; a late response for another project is dropped.
+              function cur() {
+                return (typeof _projectData !== 'undefined' && _projectData && _slug && _projectData.slug === _slug && _projectData.repo) || '';
+              }
               function load() {
-                var repo = (typeof _projectData !== 'undefined' && _projectData && _projectData.repo) || '';
+                var repo = cur();
                 if (!repo) { if (++tries < 40) setTimeout(load, 500); return; }
                 fetch('/api/baseline/status?project=' + encodeURIComponent(repo))
                   .then(function (r) { return r.ok ? r.json() : null; })
                   .then(function (d) {
                     var el = document.getElementById('baseline-status-line');
-                    if (!d || !el) return;
+                    if (!d || !el || cur() !== repo) return;
                     if (d.exists === false && typeof baselineChipHtml === 'function') {
                       el.innerHTML = baselineChipHtml(d);
                     } else {
@@ -11608,7 +11612,7 @@ function _initResyncButton() {
     button,
     line: null,
     inline: true,
-    getProject: () => (_projectData && _projectData.repo) || _slug,
+    getProject: () => (_projectData && _projectData.slug === _slug && _projectData.repo) || '',
     fetchFn: (u, o) => fetch(u, o),
     toast: (m, k) => showToast(m, k),
     reload: async () => {
@@ -11619,6 +11623,14 @@ function _initResyncButton() {
     },
   });
   if (_projectData && _projectData.last_synced_at) _resyncCtl.setSynced(_projectData.last_synced_at);
+}
+// #3073: write actions stay disabled until this project's data is known.
+function _syncWriteActionsEnabled() {
+  const known = !!(_projectData && _projectData.slug === _slug && _projectData.repo);
+  const b = document.getElementById('shell-resync-btn');
+  if (b && !b.hasAttribute('aria-busy')) b.disabled = !known;
+  const bc = document.getElementById('proj-bulk-create-btn');
+  if (bc) bc.disabled = !known;
 }
 
 async function loadHomeData(silent) {
@@ -11649,6 +11661,7 @@ async function loadHomeData(silent) {
     onHealth: (healthy) => _reportHealth(healthy),
   });
   _initResyncButton();
+  _syncWriteActionsEnabled();
   if (ok) {
     _hideDashboardUnreachable();
   } else if (!silent && !sc.cacheRead(sc.CACHE_KEYS.sidebar)) {
@@ -12622,7 +12635,7 @@ async function init() {
       sidebar: (projects) => { buildSidebar(projects); },
       header: (proj) => { _projectData = proj; updateProjectHeader(proj); },
       tabs: () => { if (typeof syncTopTabs === 'function') syncTopTabs(); },
-    });
+    }, undefined, _slug);
   } catch (_) { /* cache is best-effort */ }
   const homePromise = loadHomeData(false);
   // Populate _cachedFullRepo from /api/home (already has repo field) so we

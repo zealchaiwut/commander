@@ -121,7 +121,7 @@ def test_api_zero_attention(api):
 def test_projects_links_and_active():
     html = render({"projects": PROJECTS, "attention_count": 0}, "/project/perf-coach/sprint-mgmt")
     assert html.count('data-ref="shell.sidebar.project"') == 2
-    assert 'href="/project/commander/sprint-mgmt"' in html
+    assert re.search(r'href="/project/commander/sprint-mgmt\?view=(plan|run)"', html)
     act = re.findall(r'class="ss-item ss-on"[^>]*data-slug="([^"]+)"', html)
     assert act == ["perf-coach"]
 

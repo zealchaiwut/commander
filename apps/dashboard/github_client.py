@@ -317,6 +317,17 @@ def _run(*args) -> str:
 
 # ── classification ────────────────────────────────────────────────────────────
 
+def is_sprint_summary(issue: dict) -> bool:
+    """True for a "Sprint N Executive Summary" issue: a report, never a ticket to count."""
+    return any((lbl.get("name") if isinstance(lbl, dict) else lbl) == "sprint-summary"
+               for lbl in issue.get("labels") or [])
+
+
+def is_backlog_ticket(issue: dict) -> bool:
+    """Work still to do: in the backlog column and not a sprint summary."""
+    return classify_issue(issue) == "backlog" and not is_sprint_summary(issue)
+
+
 def classify_issue(issue: dict) -> str:
     labels = {lbl["name"] for lbl in issue.get("labels", [])}
     if issue.get("state") == "closed" or "UAT-approved" in labels:

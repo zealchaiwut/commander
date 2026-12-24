@@ -28,7 +28,7 @@ test("AC1 parser produces feed events", () => {
   assert.ok(t.includes("I will fix the bug."));
   assert.ok(t.includes("Read /a/b.py"));
   assert.ok(t.includes("Edited 2 files"));
-  assert.ok(t.includes("Ran pytest -q → 41 passed / 3 failed"));
+  assert.ok(t.includes("Ran tests: 3 failed, 41 passed"));
   assert.ok(rows.find((r) => r.text.startsWith("Ran false")).error);
   assert.ok(rows.find((r) => r.text === "agent crashed").error);
 });
@@ -62,6 +62,6 @@ test("AC4 Run Now panel and failure drawer share the component", () => {
   setRaw(false);
   const d = drawerHtml({ issue: 1, log: LOG, sprint: "s", open: true });
   assert.match(d, /af-toggle/);
-  assert.match(d, /Ran pytest -q → 41 passed \/ 3 failed/);
+  assert.match(d, /Ran tests: 3 failed, 41 passed/);
   assert.doesNotMatch(d, /tool_progress/);
 });

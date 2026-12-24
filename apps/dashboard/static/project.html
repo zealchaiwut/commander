@@ -2313,7 +2313,8 @@
     /* Loose-end amber band: one per failing recon check + stale branches (#1041, #1154) */
     .hist-status-chips { display:inline-flex; flex-wrap:wrap; gap:6px; }
     .hist-status-chip.on { background:#18181B; color:#fff; border-color:#18181B; }
-    .hist-search { height:28px; width:200px; border:1px solid #D4D4D8; border-radius:6px; padding:0 10px; font:12px Inter,sans-serif; }
+    #smgmt-subview-history.show { padding: 20px; }
+    .hist-search { height:28px; width:260px; max-width:100%; border:1px solid #D4D4D8; border-radius:6px; padding:0 10px; font:12px Inter,sans-serif; }
     .hist-tidy-chip { background:#FEF3C7; color:#92400E; border:0; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
     .hist-tidy-list { margin:6px 0 10px; padding-left:18px; font-size:12px; }
     .hist-loose-end-band {
@@ -12637,6 +12638,9 @@ async function init() {
       tabs: () => { if (typeof syncTopTabs === 'function') syncTopTabs(); },
     }, undefined, _slug);
   } catch (_) { /* cache is best-effort */ }
+  // Resolve slug -> owner/repo from the light /api/projects feed right away so a
+  // direct History URL requests the ledger without waiting on /api/home (#3074).
+  if (_deepLinkView === 'history' || _deepLinkView === 'summary') _prefetchFullRepo();
   const homePromise = loadHomeData(false);
   // Populate _cachedFullRepo from /api/home (already has repo field) so we
   // avoid the duplicate /api/projects prefetch (issue #1778 AC6). Fall back to

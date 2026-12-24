@@ -2801,6 +2801,16 @@ export function _histRenderLedger(sprints) {
     _histLoadMoreHtml();
 }
 
+// fetch with a deadline so a hung request becomes an error + Retry, never
+// endless loading rows (#3074). Optional fetches pass a short deadline.
+function _histFetchT(url, ms) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const t = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+  return fetch(url, ctl ? { signal: ctl.signal } : undefined).finally(() =>
+    clearTimeout(t),
+  );
+}
+
 export function _histPrefetchLedger(repo) {
   if (!repo) return;
   const hasData = (_histLedgerData || []).length > 0;
@@ -2816,7 +2826,9 @@ export async function _histLoadLedger(repo, opts) {
   opts = opts || {};
   const background = opts.background === true;
   if (!repo) {
-    if (!background) _histRenderLedger([]);
+    // Repo not resolved yet (direct URL): show loading; the repo prefetch
+    // re-invokes this once the project is known (#3074).
+    if (!background) _histShowLedgerSkeleton();
     return;
   }
   const el = document.getElementById("hist-ledger");
@@ -2869,9 +2881,9 @@ export async function _histLoadLedger(repo, opts) {
       const countsUrl =
         "/api/sprints/history/counts?project=" + encodeURIComponent(repo || "");
       const [sresp, resp, cresp] = await Promise.all([
-        fetch(settingsUrl).catch(() => null),
-        fetch(historyUrl),
-        fetch(countsUrl).catch(() => null),
+        _histFetchT(settingsUrl, 5000).catch(() => null),
+        _histFetchT(historyUrl, 20000),
+        _histFetchT(countsUrl, 5000).catch(() => null),
       ]);
       if (gen !== _histGen) return;
       if (cresp && cresp.ok) {
@@ -2999,7 +3011,7 @@ function _histLoadMoreHtml() {
     ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
     : "";
   return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Show older (" + remaining + " more)"}</button>${err}
   </div>`;
 }
 

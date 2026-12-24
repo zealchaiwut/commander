@@ -4642,6 +4642,13 @@ Replace the existing draft (${data.existing_label})?`
     const bodyHtml = _histNeedsYouHtml(groups) + (_histShowClosed ? _histDoneHtml(groups) : "");
     el.innerHTML = _histToolbarHtml(_histLegendHtml(), _histTidyMenuHtml(sprints)) + bodyHtml + _histLoadMoreHtml();
   }
+  function _histFetchT(url, ms) {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+    return fetch(url, ctl ? { signal: ctl.signal } : void 0).finally(
+      () => clearTimeout(t)
+    );
+  }
   function _histPrefetchLedger(repo) {
     if (!repo)
       return;
@@ -4656,7 +4663,7 @@ Replace the existing draft (${data.existing_label})?`
     const background = opts.background === true;
     if (!repo) {
       if (!background)
-        _histRenderLedger([]);
+        _histShowLedgerSkeleton();
       return;
     }
     const el = document.getElementById("hist-ledger");
@@ -4695,9 +4702,9 @@ Replace the existing draft (${data.existing_label})?`
         const historyUrl = "/api/sprints/history?limit=" + _HIST_PAGE_SIZE + "&offset=0" + activeParam + "&project=" + encodeURIComponent(repo || "");
         const countsUrl = "/api/sprints/history/counts?project=" + encodeURIComponent(repo || "");
         const [sresp, resp, cresp] = await Promise.all([
-          fetch(settingsUrl).catch(() => null),
-          fetch(historyUrl),
-          fetch(countsUrl).catch(() => null)
+          _histFetchT(settingsUrl, 5e3).catch(() => null),
+          _histFetchT(historyUrl, 2e4),
+          _histFetchT(countsUrl, 5e3).catch(() => null)
         ]);
         if (gen !== _histGen)
           return;
@@ -4814,7 +4821,7 @@ Replace the existing draft (${data.existing_label})?`
       return "";
     const err = _histLoadMoreFailed ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>` : "";
     return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading\u2026" : "Show older (" + remaining + " more)"}</button>${err}
   </div>`;
   }
   function _histSyncShowClosedBtn() {

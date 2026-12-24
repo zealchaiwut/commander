@@ -173,3 +173,30 @@ Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative
 | UF-M-History | Mobile History | 1 project name · 2 no New sprint · 3 sprint search + chips · 4 button sizes |
 
 Placeholder data (sprint numbers, tickets, counts) is illustrative.
+
+## Overview 24 Dec
+
+| | |
+|---|---|
+| Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc, page "Overview 24 Dec" |
+| Status | approved for ticketing, 2026-12-24 |
+| Files | `OV-*.html/.png` = build from these. `OV-*-changes.html/.png` = same screens with numbered orange boxes, for reviewers |
+
+### Decisions
+- **Loading**: moving bar at the top of the content, spinner + words beside each heading, shimmering rows in the shape of the content. Each section fills in on its own. After 10 s: "Still loading… N s". On failure: the reason + Retry.
+- **Usage chips**: "ICA 0 today" and "Subscription · 5h" are removed. One chip: "ICA n of N slots busy".
+- **Sign off all** covers finished sprints only, through a confirm where each sprint can be unticked.
+- **Skip** on Not ready rows. Skipped sprints collapse into one line with Show. A skipped sprint comes back when its tickets change.
+- **Provider pill** (`claude-ica` violet, `claude` orange) beside Running.
+- **One color per project** everywhere: Commander blue #3B82F6, Perf Coach violet #8B5CF6, Lookout teal #0D9488, Viral Radar orange #F97316. Status is shown by the pill, never by the square.
+- **Projects table**: "Started by" column removed; current sprint is a link.
+- **Environments**: every registered project, 17 px project heading with its color square, repo at 13 px, a thicker line between projects.
+
+### Boards
+| File | Screen | data-ref (change number) |
+|---|---|---|
+| OV-Loading | Overview while loading | ov.loading-bar (1) |
+| OV-Main | Overview | ov.ica-slots (2) · ov.signoff-all (3) · ov.attention, ov.skipped (4) · ov.projects (5) · ov.sidebar-colors (6) · ov.environments (7) |
+| OV-SignoffAll | Sign off all, confirm | ov.signoff-dialog (3) |
+
+Numbers and sprint names are sample data. Viral Radar shows `claude` only to show both pill styles.

@@ -6544,11 +6544,7 @@ ${listing}`
   function fmtTime(ts) {
     if (ts == null || ts === "")
       return "";
-    const d = new Date(typeof ts === "number" && ts < 1e12 ? ts * 1e3 : ts);
-    if (isNaN(d.getTime()))
-      return "";
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+    return fmtClock(typeof ts === "number" && ts < 1e12 ? ts * 1e3 : ts);
   }
   var _clip = (s, n = MAX) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
   function firstSentence(text) {
@@ -6610,13 +6606,13 @@ ${listing}`
     const pending = /* @__PURE__ */ new Map();
     let editRow = null, editFiles = null;
     let curTs = "";
-    const push = (row) => {
+    const push = (row, noCollapse) => {
       editRow = null;
       const t = fmtTime(curTs);
       if (t)
         row.time = t;
       const prev = rows[rows.length - 1];
-      if (prev && prev.kind === row.kind && prev.text === row.text)
+      if (!noCollapse && prev && prev.kind === row.kind && prev.text === row.text)
         return prev;
       rows.push(row);
       return row;
@@ -6662,7 +6658,7 @@ ${listing}`
               }
               editRow.text = `Edited ${editFiles.size} file${editFiles.size === 1 ? "" : "s"}`;
             } else if (b.name === "Bash") {
-              const row = push({ kind: "ran", text: `Ran ${_cmdName(input2.command)}` });
+              const row = push({ kind: "ran", text: `Ran ${_cmdName(input2.command)}` }, true);
               if (b.id)
                 pending.set(b.id, { row, base: row.text, test: _isTestCmd(input2.command) });
             } else {

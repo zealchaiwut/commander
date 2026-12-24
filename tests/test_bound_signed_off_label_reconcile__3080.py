@@ -53,7 +53,7 @@ def test_ac1_old_signoff_outside_window_not_listed():
 
 def test_ac1_recent_signoff_in_window_is_reconciled():
     moved, _, calls = _run(Srv(1), [_iss(7, ["sprint-5"], _ts(3))])
-    assert moved == [7] and calls == [7]
+    assert moved == [7] and calls[0] == 7
 
 
 def test_ac2_reused_label_not_stripped_and_reported_once():

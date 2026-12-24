@@ -45,10 +45,9 @@ test("AC4 arrow keys move between items and wrap", () => {
   key("ArrowDown"); assert.equal(focused, items[0]);
   key("ArrowUp"); assert.equal(focused, items[1]);
 });
-test("AC1 new-sprint drop zone copy", async () => {
-  const { planNewSprintTargetHtml } = await import("../../apps/dashboard/static/src/sprint-board/plan-backlog.js");
-  const text = planNewSprintTargetHtml().replace(/<[^>]+>/g, "");
-  assert.equal(text, "+ New sprint");
+test("AC1 new-sprint drop zone is gone (#3077)", async () => {
+  const m = await import("../../apps/dashboard/static/src/sprint-board/plan-backlog.js");
+  assert.equal(m.planNewSprintTargetHtml, undefined);
 });
 test("AC5 overview manage link is quiet text link to deploy", async () => {
   const { tableHtml } = await import("../../apps/dashboard/static/src/overview/environments.js");

@@ -3968,7 +3968,7 @@
     .plan-bl-panel { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin: 0; position: relative; }
     .plan-split { display: flex; gap: 16px; align-items: flex-start; }
     .plan-split > .smgmt-sprint-list { flex: 1 1 auto; min-width: 0; }
-    .plan-split-side { flex: 0 0 340px; max-width: 340px; margin-top: 16px; }
+    .plan-split-side { flex: 0 0 400px; max-width: 400px; margin-top: 16px; }
     @media (max-width: 900px) { .plan-split { flex-direction: column; } .plan-split-side { flex-basis: auto; max-width: none; width: 100%; } }
     .plan-bl-suggest { font-size: 12px; color: #2563EB; }
     .plan-bl-menu { top: 44px; right: 8px; }
@@ -3984,7 +3984,7 @@
     .plan-bl-controls { padding: 0 16px 10px; }
     .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
     .plan-bl-chips-row { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 8px; align-items: center; }
-    .plan-bl-size { height: 26px; font: inherit; font-size: 12px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; min-width: 0; }
+    .plan-bl-size { flex: 0 0 auto; margin-left: auto; width: auto; field-sizing: content; padding: 0 4px; height: 26px; font: inherit; font-size: 12px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; min-width: 0; }
     .plan-bl-sub { font-size: 12px; color: #71717A; }
     .plan-bl-link { color: inherit; text-decoration: none; }
     .plan-bl-link:hover { text-decoration: underline; }
@@ -8604,6 +8604,7 @@
     .proj-live[data-state="live"] .proj-live-dot { background: #16a34a; }
     .smgmt-subview { display: none; }
     .smgmt-subview.show { display: block; animation: smgmt-fade-in .18s ease; }
+    #smgmt-subview-board.show { padding-top: 20px; } /* 20px between the tab bar and the first Plan card */
     @keyframes smgmt-fade-in { from { opacity: 0; } to { opacity: 1; } }
     /* Tactile press feedback on the board's buttons (user-triggered; safe from
        the 15s auto-refresh re-render that would flicker any entrance motion). */
@@ -12049,7 +12050,7 @@ function _ticketsRollupText(items) {
   const timeStr = h < 1
     ? `~${totalMins}m`
     : `~${parseFloat((Math.round(h * 10) / 10).toFixed(1))}h`;
-  return `${timeStr}, ${countStr}${unestimated > 0 ? ` (${unestimated} unestimated)` : ''}`;
+  return `${timeStr}, ${countStr}${unestimated > 0 ? ` (${unestimated} not estimated)` : ''}`;
 }
 
 function _ticketsUpdateGroupHeaders() {
@@ -13739,8 +13740,8 @@ function _smgmtMiniRailHtml(label, data, pfHints) {
   // ── Status indicator in mr-head ───────────────────────────────────────────
   const hintParts = [];
   if (pfHints && pfHints.missingAC > 0) hintParts.push(`${pfHints.missingAC} missing AC`);
-  if (pfHints && pfHints.unsized > 0) hintParts.push(`${pfHints.unsized} unsized`);
-  if (unestimatedCount > 0) hintParts.push(`${unestimatedCount} unestimated`);
+  if (pfHints && pfHints.unsized > 0) hintParts.push(`${pfHints.unsized} not estimated`);
+  if (unestimatedCount > 0) hintParts.push(`${unestimatedCount} not estimated`);
 
   let warn;
   if (hintParts.length > 0) {
@@ -13847,7 +13848,7 @@ function _smgmtUpdateDagOrderBtn(label, dagData) {
     btn.title = 'Apply DAG Order: disabled: no DAG preview available';
   } else {
     btn.title = dagData.partial
-      ? 'Apply DAG Order (preview is partial: some tickets unestimated)'
+      ? 'Apply DAG Order (preview is partial: some tickets not estimated)'
       : 'Apply DAG Order';
   }
 }
@@ -14278,7 +14279,7 @@ function _smgmtDagOrderRenderDialog(data) {
   if (partial) {
     title.textContent = 'Apply DAG Order: Partial Preview';
     const warn = `<div class="gc-note" style="color:var(--amber);margin-bottom:8px">
-      <strong>Warning:</strong> The DAG preview is incomplete: some tickets are unestimated,
+      <strong>Warning:</strong> The DAG preview is incomplete: some tickets are not estimated,
       so their file dependencies are unknown. The order below is based on available data only.
     </div>`;
     body.innerHTML = warn + _smgmtDagOrderDiffHtml(diff, isNoop);
@@ -14567,7 +14568,7 @@ function _preflightBannerHtml(label, missingACItems, missingSizeItems, conflictI
     ? `<span class="pf-chip pf-chip--amber"><i class="ti ti-alert-triangle"></i>${missingACItems.length} missing AC</span>`
     : '';
   const sizeChip = missingSizeItems.length > 0
-    ? `<span class="pf-chip pf-chip--amber"><i class="ti ti-ruler"></i>${missingSizeItems.length} unsized</span>`
+    ? `<span class="pf-chip pf-chip--amber"><i class="ti ti-ruler"></i>${missingSizeItems.length} not estimated</span>`
     : '';
   const conflictChip = conflictItems.length > 0
     ? `<span class="pf-chip pf-chip--green"><i class="ti ti-git-branch"></i>${conflictItems.length} conflicts · order planned</span>`
@@ -14605,7 +14606,7 @@ function _preflightBannerHtml(label, missingACItems, missingSizeItems, conflictI
     ${fixable ? `<div class="pf-fix-row">
       <button type="button" class="pf-fix-pill" id="pf-fix-${safeLabel}"
               onclick="_smgmtPreflightFix('${safeLabel}', this)"
-              title="Generate missing acceptance criteria and estimate unsized tickets">
+              title="Generate missing acceptance criteria and estimate tickets not yet estimated">
         <i class="ti ti-wand"></i> Fix pre-flight issues</button>
     </div>` : ''}
   </div>`;
@@ -18649,7 +18650,7 @@ function _smgmtBulkEstBtnSet(btn, active) {
   btn.classList.toggle('is-active', !!active);
   if (active) {
     btn.innerHTML = '<span class="smgmt-estimating-dot" aria-hidden="true"></span>';
-    btn.setAttribute('aria-label', 'Estimating unsized tickets');
+    btn.setAttribute('aria-label', 'Estimating tickets not yet estimated');
   } else {
     btn.innerHTML = btn.dataset.idleHtml;
     btn.removeAttribute('aria-label');

@@ -2828,7 +2828,16 @@ export async function _histLoadLedger(repo, opts) {
   if (!repo) {
     // Repo not resolved yet (direct URL): show loading; the repo prefetch
     // re-invokes this once the project is known (#3074).
-    if (!background) _histShowLedgerSkeleton();
+    if (!background) {
+      _histShowLedgerSkeleton();
+      // The project lookup itself can hang or miss: never leave loading rows up.
+      const t = setTimeout(() => {
+        const el = document.getElementById("hist-ledger");
+        if (el && el.innerHTML.includes("hist-ledger-skeleton") && !_cachedFullRepo[_slug])
+          el.innerHTML = _histErrorHtml();
+      }, 20000);
+      if (t && t.unref) t.unref();
+    }
     return;
   }
   const el = document.getElementById("hist-ledger");
@@ -3011,7 +3020,7 @@ function _histLoadMoreHtml() {
     ? `<span class="hist-ledger-error" role="alert">Could not load more sprints. <a href="#" class="hist-ledger-retry" onclick="_histLoadMore();return false;">Retry</a></span>`
     : "";
   return `<div class="hist-load-more" data-ref="history.load-more">
-    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Load more (" + remaining + " left)"}</button>${err}
+    <button type="button" class="btn-ghost" ${_histLoadingMore ? "disabled" : ""} onclick="_histLoadMore()">${_histLoadingMore ? "Loading…" : "Show older (" + remaining + " left)"}</button>${err}
   </div>`;
 }
 

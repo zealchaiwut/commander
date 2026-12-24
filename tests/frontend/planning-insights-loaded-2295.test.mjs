@@ -25,5 +25,5 @@ test('AC: successful load still renders and is not refetched', async () => {
   await mod._smgmtLoadPlanningInsights(['sprint-1']);
   await mod._smgmtLoadPlanningInsights(['sprint-1']);
   assert.equal(calls, 1);
-  assert.match(slot.innerHTML, /1 unestimated:/);
+  assert.match(slot.innerHTML, /1 not estimated:/);
 });

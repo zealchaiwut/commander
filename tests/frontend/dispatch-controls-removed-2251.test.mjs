@@ -194,7 +194,7 @@ test('AC2 — _pfBuildWarningsHtml renders unestimated chips', () => {
     stale_estimates: [],
     missing_ac: [],
   });
-  assert.ok(html.includes('unestimated'), 'must include unestimated label');
+  assert.ok(html.includes('not estimated'), 'must include not estimated label');
   assert.ok(html.includes('#100'), 'must list the unestimated issue number');
   assert.ok(html.includes('pf-warning-chip'), 'must use the pf-warning-chip class');
 });

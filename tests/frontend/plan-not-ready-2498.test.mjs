@@ -42,7 +42,7 @@ test('checklist: exactly four items in fixed order, values from payload', () => 
   const h = html(NOT_READY);
   assert.equal(count(h, /class="plan-check /g), 4);
   assert.match(h, /1 ticket missing AC/);
-  assert.match(h, /2 tickets unestimated/);
+  assert.match(h, /2 tickets not estimated/);
   const cyc = planReadinessItems({ ...READY, cycle: ['#1', '#2'] });
   assert.equal(cyc[2].ok, false); assert.equal(cyc[2].count, 2);
 });
@@ -84,7 +84,7 @@ test('one ticket row per ticket with real number/title, AC chip, size chip or un
   const h = html(NOT_READY);
   assert.equal(count(h, /class="plan-ticket-row"/g), 3);
   assert.match(h, /#11/); assert.match(h, /Alpha thing/);
-  assert.match(h, /no AC/); assert.match(h, /unestimated<\/span>/);
+  assert.match(h, /no AC/); assert.match(h, /not estimated<\/span>/);
   assert.match(h, /size-M/);
   assert.doesNotMatch(h, /<b>thing<\/b>/); // escaped
 });

@@ -13,7 +13,7 @@ DEFAULT_BUDGET_MINUTES = 180
 # Inline action offered for each failing check (key -> (type, label)).
 CHECK_ACTIONS = {
     "missing-ac": ("draft_ac", "Draft AC with BA"),
-    "unestimated": ("estimate", "Estimate unsized"),
+    "unestimated": ("estimate", "Estimate tickets"),
     "collisions": ("move_tickets", "Move tickets"),
     "budget": ("move_tickets", "Move tickets"),
 }
@@ -57,7 +57,7 @@ def compute_readiness(
         {"key": "missing-ac", "ok": not missing, "count": len(missing), "tickets": missing,
          "text": f"{_plural(len(missing), 'ticket')} missing AC" if missing else "All tickets have AC"},
         {"key": "unestimated", "ok": not unsized, "count": len(unsized), "tickets": unsized,
-         "text": f"{_plural(len(unsized), 'ticket')} unestimated" if unsized else "All tickets estimated"},
+         "text": f"{_plural(len(unsized), 'ticket')} not estimated" if unsized else "All tickets estimated"},
         {"key": "collisions", "ok": collisions == 0, "count": collisions, "tickets": [],
          "text": _plural(collisions, "branch collision") if collisions else "No branch collisions"},
         {"key": "budget", "ok": not over, "count": total, "tickets": [],

@@ -53,7 +53,7 @@ export function planReadinessItems(pf, opts = {}) {
     { key: "missing-ac", ok: missingAc === 0, count: missingAc,
       text: missingAc ? `${plural(missingAc, "ticket")} missing AC` : "All tickets have AC" },
     { key: "unestimated", ok: unest === 0, count: unest,
-      text: unest ? `${plural(unest, "ticket")} unestimated` : "All tickets estimated" },
+      text: unest ? `${plural(unest, "ticket")} not estimated` : "All tickets estimated" },
     { key: "collisions", ok: collisions === 0, count: collisions,
       text: collisions ? `${plural(collisions, "branch collision")}` : "No branch collisions" },
     { key: "budget", ok: !over, count: total,

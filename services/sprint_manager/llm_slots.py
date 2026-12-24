@@ -120,6 +120,7 @@ def acquire(
     *,
     on_wait: Optional[Callable[[], None]] = None,
     on_acquired: Optional[Callable[[], None]] = None,
+    project: Optional[str] = None,
 ) -> Iterator[None]:
     """Hold one slot for the duration of the block.
 
@@ -133,7 +134,8 @@ def acquire(
 
     d = slots_dir()
     cap = get_cap()
-    meta = {"role": role, "issue": issue, "since": _now_iso(), "pid": os.getpid()}
+    meta = {"role": role, "issue": issue, "since": _now_iso(), "pid": os.getpid(),
+            "project": project}
 
     fd = _try_take_slot(d, cap, meta)
     if fd is None:
@@ -175,11 +177,12 @@ def gate(
     *,
     on_wait: Optional[Callable[[], None]] = None,
     on_acquired: Optional[Callable[[], None]] = None,
+    project: Optional[str] = None,
 ):
     """:func:`acquire` using the effective provider. Use this at spawn sites."""
     return acquire(
         effective_provider(), role, issue, timeout_s,
-        on_wait=on_wait, on_acquired=on_acquired,
+        on_wait=on_wait, on_acquired=on_acquired, project=project,
     )
 
 
@@ -246,6 +249,7 @@ def snapshot() -> dict:
             out["in_use"].append({
                 "role": meta.get("role"),
                 "issue": meta.get("issue"),
+                "project": meta.get("project"),
                 "since": meta.get("since"),
             })
         finally:

@@ -31,15 +31,16 @@ def client():
 
 
 def _seed(project, inp, out, profile=None, role="coder", age=timedelta(minutes=1),
-          cr=0, cw=0):
+          cr=0, cw=0, provider="subscription"):
+    """``provider`` is recorded at call time (#3104); None = a row from before that."""
     import db
     ts = (datetime.now(timezone.utc) - age).strftime("%Y-%m-%dT%H:%M:%SZ")
     with db.get_conn() as c:
         c.execute(
             "INSERT INTO token_usage (session_id, project, input_tokens, output_tokens,"
             " recorded_at, agent_role, model_name, cache_read_tokens, cache_write_tokens,"
-            " ccproxy_profile) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            ("s", project, inp, out, ts, role, "m", cr, cw, profile))
+            " ccproxy_profile, provider) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            ("s", project, inp, out, ts, role, "m", cr, cw, profile, provider))
         c.commit()
 
 
@@ -54,7 +55,7 @@ def test_ac1_shape_and_fields(client):
         r = client.get("/api/usage/summary?window=5h")
     assert r.status_code == 200
     j = r.json()
-    assert set(j["providers"]) == {"subscription", "ica"}
+    assert {"subscription", "ica"} <= set(j["providers"]) <= {"subscription", "ica", "unknown"}
     sub = j["providers"]["subscription"]
     for k in ("input", "output", "cache_read", "cache_write", "total", "calls",
               "budget_tokens", "pct", "window"):
@@ -84,15 +85,20 @@ def test_ac1_today_starts_midnight_bangkok():
 
 
 def test_ac2_ica_vs_subscription_classification(client):
-    _seed("o/r", 100, 0, profile="ica-prof")
-    _seed("o/r", 1, 0, profile="")
-    _seed("o/r", 2, 0, profile=None)
-    _seed("o/r", 4, 0, profile="   ")
+    _seed("o/r", 100, 0, provider="ica")
+    _seed("o/r", 7, 0, provider="subscription")
+    # rows from before #3104: ica only when a profile was stored, otherwise unknown, never guessed
+    _seed("o/r", 1000, 0, profile="ica-prof", provider=None)
+    _seed("o/r", 1, 0, profile="", provider=None)
+    _seed("o/r", 2, 0, profile=None, provider=None)
+    _seed("o/r", 4, 0, profile="   ", provider=None)
     with _budgets(None):
         j = client.get("/api/usage/summary?window=5h").json()
-    assert j["providers"]["ica"]["total"] == 100 and j["providers"]["ica"]["calls"] == 1
+    assert j["providers"]["ica"]["total"] == 1100 and j["providers"]["ica"]["calls"] == 2
     assert j["providers"]["subscription"]["total"] == 7
-    assert j["providers"]["subscription"]["calls"] == 3
+    assert j["providers"]["subscription"]["calls"] == 1
+    assert j["providers"]["unknown"]["total"] == 7
+    assert j["providers"]["unknown"]["calls"] == 3
 
 
 def test_ac3_pct_null_without_budget(client):
@@ -105,7 +111,7 @@ def test_ac3_pct_null_without_budget(client):
 
 def test_ac3_pct_with_budget(client):
     _seed("o/r", 250, 0)
-    _seed("o/r", 40, 0, profile="x")
+    _seed("o/r", 40, 0, provider="ica")
     b = {"subscription": {"window": "5h", "tokens": 1000},
          "ica": {"window": "today", "tokens": 400}}
     with _budgets(b):

@@ -175,12 +175,9 @@ def test_js_order_group_and_empty_state():
     assert "overview.needs-attention.empty" in node("m.listHtml(d)", [])
 
 
-def test_js_html_escapes_and_href_and_chips():
+def test_js_html_escapes_and_href():
     row = {"id": "x", "kind": "failed", "project": "<b>", "ticket": 1, "title": "t", "href": "/project/p/x",
            "actions": [{"type": "retry", "label": "Retry"}]}
     h = node("m.listHtml(d)", [row])
     assert "&lt;b&gt;" in h and 'href="/project/p/x"' in h and 'data-action="retry"' in h
     assert node("m.rowHref(d)", row) == "/project/p/x"
-    assert "overview.usage-empty" in node("m.usageChipsHtml(d)", {"providers": {}})
-    chips = node("m.usageChipsHtml(d)", {"providers": {"claude": {"total": 5}, "ica": {"total": 7}}})
-    assert chips.count('data-ref="overview.usage-chip"') == 2

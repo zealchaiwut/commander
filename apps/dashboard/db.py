@@ -438,6 +438,7 @@ def init_db():
         _create_advisor_suggestions_table(conn)
         _create_advisor_look_ahead_table(conn)
         _create_advisor_dismissed_table(conn)
+        _create_skipped_sprints_table(conn)
         _create_repair_actions_table(conn)
         conn.commit()
         # Stamp the schema level (never downgrade a DB written by a newer build).
@@ -1979,6 +1980,47 @@ def _create_advisor_dismissed_table(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS ix_advisor_dismissed_project "
         "ON advisor_dismissed (project)"
     )
+
+
+def _create_skipped_sprints_table(conn: sqlite3.Connection) -> None:
+    """Server-side "Skip" marks for Not ready sprints (issue #3106)."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skipped_sprints (
+            project    TEXT NOT NULL,
+            sprint     TEXT NOT NULL,
+            signature  TEXT NOT NULL,
+            skipped_at TEXT NOT NULL,
+            PRIMARY KEY (project, sprint)
+        )
+    """)
+
+
+def list_skipped_sprints() -> dict[tuple[str, str], str]:
+    """``{(repo, sprint): signature}``; empty when the table is unreadable."""
+    try:
+        with get_conn() as conn:
+            _create_skipped_sprints_table(conn)
+            return {(r["project"], r["sprint"]): r["signature"]
+                    for r in conn.execute("SELECT project, sprint, signature FROM skipped_sprints")}
+    except sqlite3.Error:
+        return {}
+
+
+def set_skipped_sprint(project: str, sprint: str, signature: str) -> None:
+    with get_conn() as conn:
+        _create_skipped_sprints_table(conn)
+        conn.execute(
+            "INSERT OR REPLACE INTO skipped_sprints (project, sprint, signature, skipped_at) "
+            "VALUES (?, ?, ?, ?)",
+            (project, sprint, signature, datetime.now(timezone.utc).isoformat()))
+        conn.commit()
+
+
+def delete_skipped_sprint(project: str, sprint: str) -> None:
+    with get_conn() as conn:
+        _create_skipped_sprints_table(conn)
+        conn.execute("DELETE FROM skipped_sprints WHERE project=? AND sprint=?", (project, sprint))
+        conn.commit()
 
 
 def _duration_between(started_at: str | None, finished_at: str | None) -> int | None:

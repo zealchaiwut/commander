@@ -125,6 +125,23 @@ export function lastRunLine(r) {
   return head + (status ? " " + status : "") + t + " · " + (r.passed || 0) + " passed, " + (r.failed || 0) + " failed";
 }
 
+/** "1 skipped: Perf Coach Sprint 197 · Show" line + the revealed "Bring back" list (#3106). */
+export function skippedHtml(skipped, open) {
+  const list = Array.isArray(skipped) ? skipped : [];
+  if (!list.length) return "";
+  const name = (k) => { const m = /^sprint-(\d+)/.exec(k.sprint || ""); return (k.project || "") + " " + (m ? "Sprint " + m[1] : k.sprint || ""); };
+  const head = list.length === 1 ? "1 skipped: " + name(list[0]) : list.length + " skipped";
+  let html = '<div class="ov-skipped" data-ref="ov.skipped"><span>' + esc(head) + " · </span>" +
+    '<button type="button" class="ov-link" data-action="skipped-toggle" aria-expanded="' + (open ? "true" : "false") + '">' +
+    (open ? "Hide" : "Show") + "</button>";
+  if (open) {
+    html += '<ul class="ov-skipped-list">' + list.map((k) =>
+      "<li>" + esc(name(k)) + ' <button type="button" class="ov-act" data-action="unskip" data-repo="' + esc(k.repo) +
+      '" data-sprint="' + esc(k.sprint) + '">Bring back</button></li>').join("") + "</ul>";
+  }
+  return html + "</div>";
+}
+
 export function listHtml(rows, lastResults, now) {
   const ordered = orderRows(rows);
   if (!ordered.length) {
@@ -198,7 +215,7 @@ export function snapshotRows(snapshot) {
 export function renderAttention(snapshot, sinks, now) {
   const snap = snapshot || {};
   const rows = snapshotRows(snap);
-  sinks.list(listHtml(rows, snap.last_results, now), rows);
+  sinks.list(listHtml(rows, snap.last_results, now) + skippedHtml(snap.skipped, snap.skippedOpen), rows);
   // The badge is the API's number (#2856); the server already applied the running-sprint rule.
   const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
   const total = apiCount != null ? apiCount : rows.length;
@@ -207,7 +224,10 @@ export function renderAttention(snapshot, sinks, now) {
   return rows;
 }
 
+let _skippedOpen = false;
+
 function applyAttention(root, data) {
+  data = { ...data, skippedOpen: _skippedOpen };
   const soa = root.querySelector('[data-ref="overview.signoff-all"]');
   if (soa) {
     _signoffButton(soa, data, () => _signoffDialog(data, {
@@ -220,7 +240,7 @@ function applyAttention(root, data) {
   const sum = root.querySelector('[data-ref="overview.summary"]');
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
   renderAttention(data, {
-    list: (html) => { host.innerHTML = html; },
+    list: (html, rows) => { host.innerHTML = html; host._rows = rows; },
     summary: (t) => { if (sum) sum.textContent = t; },
     badge: (t) => { if (cnt) setCount(cnt, t); },
   });
@@ -285,8 +305,61 @@ export async function loadUsage(root, fetcher) {
   }
 }
 
+function undoToast(doc, message, onUndo) {
+  let box = doc.getElementById("ov-toasts");
+  if (!box) {
+    box = doc.createElement("div");
+    box.id = "ov-toasts";
+    box.setAttribute("style", "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:1000");
+    doc.body.appendChild(box);
+  }
+  const t = doc.createElement("div");
+  t.setAttribute("role", "status");
+  t.setAttribute("style", "display:flex;gap:12px;align-items:center;background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px");
+  const m = doc.createElement("span"); m.textContent = message;
+  const b = doc.createElement("button"); b.type = "button"; b.textContent = "Undo";
+  b.setAttribute("data-action", "undo-skip");
+  b.setAttribute("style", "font:inherit;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer");
+  b.addEventListener("click", () => { t.remove(); onUndo(); });
+  t.append(m, b); box.appendChild(t);
+  setTimeout(() => t.remove(), 6000);
+}
+
+async function _post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()) || "HTTP " + r.status);
+}
+
 export function mount(root) {
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
+  host.addEventListener("click", async (ev) => {
+    const el = ev.target.closest && ev.target.closest("button[data-action]");
+    if (!el) return;
+    const act = el.getAttribute("data-action");
+    if (act === "skipped-toggle") { _skippedOpen = !_skippedOpen; return loadAttention(root).catch(() => {}); }
+    if (act === "unskip") {
+      try { await _post("/api/overview/unskip", { project: el.getAttribute("data-repo"), sprint: el.getAttribute("data-sprint") }); }
+      catch (_) { /* leave list as is */ }
+      return loadAttention(root).catch(() => {});
+    }
+    if (act !== "skip") return;
+    const li = el.closest("li");
+    const err = li.querySelector(".ov-err");
+    const row = (host._rows || []).find((r) => r.id === el.getAttribute("data-row"));
+    if (!row) return;
+    el.disabled = true;
+    try {
+      await _post("/api/overview/skip", { project: row.repo, sprint: row.sprint });
+    } catch (e) {
+      err.textContent = "Skip failed: " + (e && e.message ? e.message : e);
+      err.hidden = false; el.disabled = false; return;
+    }
+    await loadAttention(root).catch(() => {});
+    undoToast(root.ownerDocument || document, "Skipped " + row.sprint, async () => {
+      try { await _post("/api/overview/unskip", { project: row.repo, sprint: row.sprint }); } catch (_) { /* ignore */ }
+      loadAttention(root).catch(() => {});
+    });
+  });
   host.addEventListener("click", async (ev) => {
     const btn = ev.target.closest && ev.target.closest('button[data-action="retry"]');
     if (!btn) return;

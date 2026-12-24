@@ -13,8 +13,12 @@ const card = (label, over = {}) => ({ label, goal: "g", tickets: [{ number: 1, t
 const board = () => ({ sections: { ready_to_merge: [card("sprint-3")], draft: [card("sprint-5"), card("sprint-6", { goal: "" })],
   needs_rework: [card("sprint-2", { tickets: [{ number: 9, title: "x", labels: [{ name: "needs-rework" }] }] })] }, summaries: { "sprint-3": { pr_number: 77 } } });
 
+// sprint_readiness as the preflight endpoint returns it (#3085).
+const READY = { ready: true, checks: [{ key: "tickets", ok: true, text: "tickets" }] };
+const NOT_READY = { ready: false, checks: [{ key: "estimates", ok: false, text: "1 not estimated" }] };
+
 test("AC blocks render with data-ref citations", () => {
-  const h = api.bodyHtml("alpha", status({ label: "sprint-4", done: 1, total: 4 }), board());
+  const h = api.bodyHtml("alpha", status({ label: "sprint-4", done: 1, total: 4 }), board(), { "sprint-5": READY, "sprint-6": NOT_READY });
   for (const r of ["m.plan-running", "m.plan-merge", "m.plan-draft-ready", "m.plan-draft-not-ready", "m.plan-retry"])
     assert.ok(h.includes(`data-ref="${r}"`), r);
   assert.ok(api.switcherHtml(api.projectChips(status(), "alpha")).includes('data-ref="m.project-switcher"'));
@@ -30,17 +34,19 @@ test("AC project chips: one per project, active marked", () => {
 
 test("AC running row shows progress and links to Run screen", () => {
   const h = api.runningHtml({ label: "sprint-4", done: 1, failed: 0, total: 4 }, "alpha");
-  assert.match(h, /href="\/project\/alpha\?view=run"/);
+  assert.match(h, /href="\/project\/alpha\/sprint-mgmt\?view=run"/);
   assert.match(h, /width:25%/); assert.match(h, /1\/4/);
   assert.equal(api.runningHtml(null, "alpha"), "");
 });
 
 test("AC draft readiness: ready gets enabled Run, not-ready gets Fix + disabled Run", () => {
-  assert.equal(api.draftReadiness(card("a")).ready, true);
-  assert.deepEqual(api.draftReadiness(card("a", { goal: "" })).issues, ["no goal"]);
-  const ready = api.draftHtml(card("sprint-5"));
+  assert.equal(api.draftReadiness(card("a"), READY).ready, true);
+  assert.equal(api.draftReadiness(card("a", { goal: "" }), READY).ready, true); // a missing goal never blocks Run
+  assert.deepEqual(api.draftReadiness(card("a"), NOT_READY).issues, ["1 not estimated"]);
+  assert.equal(api.draftReadiness(card("a")).canRun, false); // still checking
+  const ready = api.draftHtml(card("sprint-5"), READY);
   assert.match(ready, /data-action="run" data-label="sprint-5"/); assert.ok(!/data-action="run" disabled/.test(ready));
-  const nr = api.draftHtml(card("sprint-6", { goal: "" }));
+  const nr = api.draftHtml(card("sprint-6"), NOT_READY);
   assert.match(nr, /data-action="fix"/); assert.match(nr, /data-action="run" disabled/);
 });
 
@@ -76,17 +82,18 @@ function setup({ withSheet = false } = {}) {
   const host = api.mount(doc, win);
   return { host, urls, sub: s => sub(s), events, opened, pushes, polls: () => polls, win };
 }
+const boards = (s) => s.urls.filter(u => u.startsWith("/api/board?")); // drafts also ask for readiness
 const tick = () => new Promise(r => setTimeout(r, 0));
 const click = (host, attrs) => host.listeners.click({ target: { closest: () => ({ hasAttribute: k => k in attrs, getAttribute: k => attrs[k], disabled: false }) } });
 
 test("AC switching project reloads Plan content for that project", async () => {
   const s = setup(); s.sub(status()); await tick();
-  assert.match(s.urls.at(-1), /project=alpha/);
-  const before = s.urls.length;
+  assert.equal(boards(s).at(-1), "/api/board?project=" + encodeURIComponent("o/alpha"));
+  const before = boards(s).length;
   click(s.host, { "data-slug": "beta-app" }); await tick();
-  assert.equal(s.urls.length, before + 1);
-  assert.equal(s.urls.at(-1), "/api/board?project=" + encodeURIComponent("o/beta-app"));
-  assert.match(s.pushes[0][2], /\/project\/beta-app\?view=plan/);
+  assert.equal(boards(s).length, before + 1);
+  assert.equal(boards(s).at(-1), "/api/board?project=" + encodeURIComponent("o/beta-app"));
+  assert.match(s.pushes[0][2], /\/project\/beta-app\/sprint-mgmt\?view=plan/);
 });
 
 test("AC no new polling loop; uses shared poller", async () => {
@@ -119,7 +126,7 @@ test("AC desktop unchanged: mount is a no-op off plan/board view", () => {
 test("AC after switching to 2nd project, Run dispatches with that project's repo", async () => {
   const s = setup({ withSheet: true }); s.sub(status()); await tick();
   click(s.host, { "data-slug": "beta-app" }); await tick();
-  assert.equal(s.urls.at(-1), "/api/board?project=" + encodeURIComponent("o/beta-app"));
+  assert.equal(boards(s).at(-1), "/api/board?project=" + encodeURIComponent("o/beta-app"));
   click(s.host, { "data-action": "run", "data-label": "sprint-5" });
   assert.equal(s.events.at(-1).detail.repo, "o/beta-app");
   assert.equal(s.opened.at(-1).repo, "o/beta-app");

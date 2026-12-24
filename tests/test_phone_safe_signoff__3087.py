@@ -131,9 +131,9 @@ def test_ac1_now_signoff_needs_confirm_and_lists_scope(browser):
     assert btn["w"] >= 40 and btn["h"] >= 40 and btn["hit"], btn
     page.tap('.mn-need[data-type="uat"] .mn-btn')
     page.wait_for_selector(".mn-confirm", state="visible", timeout=5000)
-    text = page.inner_text(".mn-confirm")
-    assert "Will close 2" in text and "#11" in text and "#12" in text
-    assert "backlog" in text.lower() and "#13" in text
+    shown = page.inner_text(".mn-confirm")
+    assert "Will close 2" in shown and "#11" in shown and "#12" in shown
+    assert "backlog" in shown.lower() and "#13" in shown
     assert not [s for s in seen if s[1].endswith("/uat-signoff")], "signed off without a confirm"
     page.tap('[data-uat="cancel"]')
     assert not [s for s in seen if s[1].endswith("/uat-signoff")]
@@ -166,9 +166,9 @@ def _open_sheet(browser):
 
 def test_ac3_two_choices_merge_on_signoff_off_and_visible(browser):
     page, _ = _open_sheet(browser)
-    text = page.inner_text(".mds-root")
-    assert "Merge into develop when green" in text and "Also sign off UAT without me" in text
-    assert "Merge + sign off when green" not in text
+    shown = page.inner_text(".mds-root")
+    assert "Merge into develop when green" in shown and "Also sign off UAT without me" in shown
+    assert "Merge + sign off when green" not in shown
     assert page.is_checked('input[name="mds-merge"]') and not page.is_checked('input[name="mds-signoff"]')
     for sel in ('[data-ref="m.dispatch-merge"]', '[data-ref="m.dispatch-signoff"]'):
         got = page.evaluate(PROBE, sel)
@@ -218,9 +218,9 @@ def test_ac4_elapsed_reads_minutes_and_seconds(browser):
               "current_step": "tester", "step_elapsed": 822}}]}
     page, _ = _open(browser, "/", "overview.html", status=status)
     page.wait_for_selector(".mn-run", state="visible", timeout=10000)
-    text = page.inner_text(".mn-run")
-    assert "#3075 tester · 13m 42s" in text, text
-    assert "822" not in text
+    shown = page.inner_text(".mn-run")
+    assert "#3075 tester · 13m 42s" in shown, shown
+    assert "822" not in shown
     got = page.evaluate("() => [45, 822, 3700, 0].map(window.commanderMobileNow.fmtDur)")
     assert got == ["45s", "13m 42s", "1h 1m", "0s"]
     page.close()

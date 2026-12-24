@@ -1333,11 +1333,17 @@ def _watch_agent(proc, *, timeout: int, run_id: Optional[str],
 
 
 def _feed_stdin(proc, text: str) -> None:
-    """Write *text* to the child's stdin and close it, without blocking."""
+    """Write *text* to the child's stdin and close it, without blocking.
+
+    The pipe is taken off ``proc``: ``communicate()`` flushes ``proc.stdin`` and
+    would raise on the one closed here.
+    """
+    pipe, proc.stdin = proc.stdin, None
+
     def _w():
         try:
-            proc.stdin.write(text)
-            proc.stdin.close()
+            pipe.write(text)
+            pipe.close()
         except (OSError, ValueError):
             pass
     threading.Thread(target=_w, daemon=True).start()

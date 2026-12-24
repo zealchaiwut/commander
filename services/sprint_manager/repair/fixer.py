@@ -93,15 +93,15 @@ def build_prompt(failure_class: str, ids, ticket_body: str, diff: str, fixer_pol
 
 def default_agent(prompt: str, *, repo_path: str = ".") -> None:
     from services.sprint_manager import llm_slots  # noqa: PLC0415
-    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin  # noqa: PLC0415
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin, kill_guard_args  # noqa: PLC0415
     model = agent_model(CHEAPEST_MODEL)
     env = agent_env()
     env["CLAUDE_MODEL"] = model
     env["CLAUDE_AGENT_ROLE"] = "fixer"
     cmd = [claude_bin(), "--model", model, "--dangerously-skip-permissions",
-           "--no-session-persistence", "-p", prompt]
+           "--no-session-persistence", "-p", *kill_guard_args()]
     with llm_slots.gate("fixer"):
-        subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECS,
+        subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_SECS,
                        env=env, cwd=repo_path)
 
 

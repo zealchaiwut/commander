@@ -298,7 +298,7 @@ Output ONLY the JSON object. No other text."""
     # credit balance, so leaving it set makes claude exit non-zero with
     # "Credit balance is too low" — surfaced upstream as a bogus model_error.
     # Matches how the dashboard strips the key for coder/tester subprocesses.
-    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin
+    from services.sprint_manager.agent_cli import agent_env, agent_model, claude_bin, kill_guard_args
     _agent_env = agent_env()
     _estimator_model = agent_model("claude-haiku-4-5")
     cmd = [
@@ -306,7 +306,7 @@ Output ONLY the JSON object. No other text."""
         "--model", _estimator_model,
         "--dangerously-skip-permissions",
         "--no-session-persistence",
-        "-p", prompt,
+        "-p", *kill_guard_args(),
     ]
 
     # Tag hook-recorded token_usage rows with the model (and role, if the
@@ -330,6 +330,7 @@ Output ONLY the JSON object. No other text."""
             ):
                 result = subprocess.run(
                     cmd,
+                    input=prompt,
                     capture_output=True,
                     text=True,
                     timeout=180,

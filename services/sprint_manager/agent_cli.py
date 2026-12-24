@@ -24,6 +24,23 @@ def claude_bin() -> str:
     return os.environ.get("COMMANDER_CLAUDE_BIN", "").strip() or "claude"
 
 
+def kill_guard_args() -> list:
+    """CLI args that install the no-kill-by-name PreToolUse hook (#3079).
+
+    ``--settings`` adds to, and does not replace, the project's own hooks, so
+    every agent in every project gets the guard.
+    """
+    import json
+    import sys
+    from pathlib import Path
+
+    hook = Path(__file__).resolve().parents[2] / "hooks" / "block_kill_by_name.py"
+    cmd = f"{sys.executable} {hook}"
+    settings = {"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": cmd}]}]}}
+    return ["--settings", json.dumps(settings)]
+
+
 def agent_model(default: str) -> str:
     """The model to pass to ``--model``: the global override, else *default*."""
     return os.environ.get("COMMANDER_AGENT_MODEL", "").strip() or default

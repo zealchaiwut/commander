@@ -161,7 +161,7 @@
       st = { ctx: ctx, mode: "tester", note: "", pending: false };
       opener = doc.activeElement;
       root = doc.createElement("div");
-      root.className = "mrs-root";
+      root.className = "mrs-root ms-keep";
       root.setAttribute("data-ref", "m.retry");
       root.innerHTML = sheetHtml(ctx, st);
       doc.body.appendChild(root);

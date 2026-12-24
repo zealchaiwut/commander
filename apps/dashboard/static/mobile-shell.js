@@ -47,6 +47,7 @@
     "#smgmt-subview-history .hist-row-right .hist-menu{flex:none}" +
     "#smgmt-subview-history .hist-row-right .hist-menu-btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}" +
     "#smgmt-subview-history [data-ref=\"plan.new-sprint\"],.plan-new-sprint,#smgmt-new-sprint-btn{display:none!important}" +
+    "html:has(body.mds-lock),html:has(body.mrs-lock),html:has(body.mtk-lock),body.mds-lock,body.mrs-lock,body.mtk-lock{overflow:hidden!important;overscroll-behavior:none}" +
     "body.ms-desktop-only>*:not(.ms-keep){display:none!important}" +
     "body.ms-desktop-only .ms-desktop{display:block;margin:24px 16px;padding:20px;text-align:center;border:1px solid var(--border,#e4e4e7);border-radius:14px;background:var(--surface,#fff);color:var(--text,#18181b);font:600 15px Inter,system-ui,sans-serif}" +
     "}";

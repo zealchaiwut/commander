@@ -305,7 +305,7 @@
   }
 
   var CSS = ".mp-root{display:none}@media (max-width:767px){" +
-    "body.mp-active>*:not(.ms-keep):not(.mp-root){display:none!important}" +
+    "body.mp-active>*:not(.ms-keep):not(.mds-toast):not(.mp-root){display:none!important}" +
     "body.mp-active .mp-root{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px;box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;font:14px/1.4 Inter,system-ui,sans-serif;color:var(--text,#18181b)}" +
     ".mp-switch{display:flex;gap:6px;overflow-x:auto;margin:0 -16px;padding:0 16px}" +
     ".mp-proj{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--border,#e4e4e7);background:var(--surface,#fff);font:600 13px Inter,system-ui,sans-serif;white-space:nowrap;color:var(--text,#18181b);cursor:pointer}" +

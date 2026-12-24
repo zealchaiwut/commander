@@ -37,7 +37,7 @@
         if (!doc || !doc.createElement) { resolve(""); return; }
         if (!doc.getElementById("mtk-style")) { var s = doc.createElement("style"); s.id = "mtk-style"; s.textContent = CSS; doc.head.appendChild(s); }
         var root = doc.createElement("div");
-        root.className = "mtk-root";
+        root.className = "mtk-root ms-keep";
         root.setAttribute("data-ref", "m.token-prompt");
         root.innerHTML = '<div class="mtk-scrim" data-act="cancel"></div>' +
           '<section class="mtk-sheet" role="dialog" aria-modal="true" aria-label="API token required"><div class="mtk-handle"></div>' +
@@ -47,11 +47,13 @@
           '<button type="button" class="mtk-btn mtk-pri" data-act="save">Save and continue</button>' +
           '<button type="button" class="mtk-btn" data-act="cancel">Cancel</button></section>';
         doc.body.appendChild(root);
+        var bs = doc.body.style, prevOverflow = bs ? bs.overflow : ""; if (bs) bs.overflow = "hidden"; if (doc.body.classList) doc.body.classList.add("mtk-lock");
         var input = root.querySelector(".mtk-in");
         var errEl = root.querySelector(".mtk-err");
         var busy = false;
         function done(v) {
           if (input) input.value = "";
+          if (bs) bs.overflow = prevOverflow; if (doc.body.classList) doc.body.classList.remove("mtk-lock");
           if (root.remove) root.remove(); else if (root.parentNode) root.parentNode.removeChild(root);
           pending = null; resolve(v);
         }

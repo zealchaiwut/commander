@@ -4,6 +4,7 @@
  * GET /api/projects/{slug}/environments/{env}/run-state. No new endpoints.
  */
 import { esc } from "./needs-attention.js";
+import { swatchHtml } from "../shared/project-color.js";
 import { createSection, shimmerTableHtml } from "../shared/loading.js";
 
 export const EMPTY = "—";
@@ -71,7 +72,7 @@ export function tableHtml(cards, states) {
     if (c.project !== last) {
       last = c.project;
       body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(c.project) + '"><th colspan="' + COLUMNS.length +
-        '" scope="colgroup" style="text-align:left"><strong>' + esc(c.project) + "</strong>" +
+        '" scope="colgroup" style="text-align:left">' + swatchHtml(c.color) + '<strong>' + esc(c.project) + "</strong>" +
         (c.repo ? ' <span class="ovt-mono">' + esc(c.repo) + "</span>" : "") + "</th></tr>";
     }
     body += rowHtml(c, st[c.project + "/" + c.env]);

@@ -130,7 +130,8 @@ def _child_finished(parent: str, rows_by_label: dict, merged: set, issues: list[
 def _project_rows(proj: dict) -> list[dict]:
     repo = proj["repo"]
     slug = repo.split("/")[-1]
-    name = _project_identity(repo, proj, slug)["name"]
+    ident = _project_identity(repo, proj, slug)
+    name = ident["name"]
     base = _base(slug)
     issues = _open_issues(repo)
     lifecycle = {}
@@ -251,6 +252,8 @@ def _project_rows(proj: dict) -> list[dict]:
             rows[-1]["actions"].append({"type": "skip", "label": "Skip", "method": "POST",
                                         "url": "/api/overview/skip",
                                         "body": {"project": repo, "sprint": s}})
+    for r in rows:  # the project's one colour for the tag (#3108)
+        r["color"] = ident["color"]
     return rows
 
 

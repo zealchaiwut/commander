@@ -32,6 +32,7 @@ for _p in (str(_SERVICES_DIR), str(_DASHBOARD_ROOT)):
 import aggregate_cache  # noqa: E402
 import github_client  # noqa: E402
 import projects as _projects_module  # noqa: E402
+import project_colors  # noqa: E402
 import services.sprint_manager.settings_repo as _settings_repo  # noqa: E402
 from services.sprint_manager.settings_schema import APP_CONFIG_KEY  # noqa: E402
 
@@ -80,7 +81,7 @@ def _project_identity(repo: str, proj: dict, slug: str) -> dict[str, str]:
             name = proj_override["display_name"]
     except Exception:
         pass
-    return {"name": name, "icon": icon, "color": color}
+    return {"name": name, "icon": icon, "color": project_colors.to_hex(color)}
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────

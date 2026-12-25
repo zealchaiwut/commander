@@ -12675,6 +12675,7 @@ ${log || ""}`;
     esc: () => esc5,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
+    lineText: () => lineText,
     listHtml: () => listHtml,
     loadAttention: () => loadAttention,
     loadAutopilotChip: () => loadAutopilotChip,
@@ -12691,6 +12692,37 @@ ${log || ""}`;
     snapshotRows: () => snapshotRows,
     summaryText: () => summaryText2
   });
+
+  // apps/dashboard/static/src/shared/project-color.js
+  var HEX = /^#[0-9a-fA-F]{6}$/;
+  var FALLBACK = "#6B7280";
+  function safeColor(c) {
+    return HEX.test(String(c || "")) ? String(c).toUpperCase() : FALLBACK;
+  }
+  function lum(hex) {
+    const ch = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+  function contrast(a, b) {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  function readableText(bg) {
+    const c = safeColor(bg);
+    const best = contrast(c, "#111111") >= contrast(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
+    return contrast(c, best) >= 4.5 || contrast(c, "#000000") <= contrast(c, best) ? best : "#000000";
+  }
+  function tagHtml(name, color, esc6) {
+    const bg = safeColor(color);
+    return '<span class="ov-tag" data-ref="ov.attention.project-tag" data-color="' + bg + '" style="background:' + bg + ";color:" + readableText(bg) + '">' + esc6(name) + "</span>";
+  }
+  function swatchHtml(color) {
+    const bg = safeColor(color);
+    return '<span class="ov-sq" data-ref="ov.project-color" data-color="' + bg + '" style="background:' + bg + '"></span>';
+  }
 
   // apps/dashboard/static/src/overview/signoff-all.js
   var TOKEN_KEY4 = "commander_api_token";
@@ -13169,14 +13201,19 @@ ${log || ""}`;
     }
     return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc5(a.type) + '" data-row="' + esc5(rowId) + '">' + esc5(a.label) + "</button>";
   }
+  function lineText(row, now) {
+    const m = /^sprint-(\d+)/.exec(row.sprint || "");
+    const sprint = m ? "Sprint " + m[1] : row.sprint || "";
+    const reason = String(row.reason || "").replace(/^Not ready: /, "");
+    const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+    const head = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sprint;
+    const parts = row.ticket != null ? [head, sprint, reason, age] : [head, reason, age];
+    return parts.filter(Boolean).join(" \xB7 ");
+  }
   function rowHtml3(row, now) {
     const type = rowType(row);
-    const sm = row.ticket == null ? /^sprint-(\d+)/.exec(row.sprint || "") : null;
-    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sm ? "Sprint " + sm[1] : row.sprint || "";
-    const reason = String(row.reason || "").replace(/^Not ready: /, "");
-    const title = reason ? what + (row.ticket != null ? " \u2014 " : " \xB7 ") + reason : what;
     const acts = row.actions || [];
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc5(row.kind) + '" data-type="' + esc5(type) + '" data-id="' + esc5(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc5(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc5(rowHref(row)) + '"><span class="ov-what">' + esc5(title) + '</span><span class="ov-meta">' + esc5(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc5(row.kind) + '" data-type="' + esc5(type) + '" data-id="' + esc5(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc5(TYPE_LABEL[type]) + "</span>" + tagHtml(row.project, row.color, esc5) + '<a class="ov-row-link" href="' + esc5(rowHref(row)) + '"><span class="ov-what" data-ref="ov.attention.line">' + esc5(lineText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
   function lastRunLine(r) {
     const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
@@ -13474,7 +13511,6 @@ ${log || ""}`;
     "Current sprint",
     "Progress",
     "Now on",
-    "Started by",
     "Last run",
     "Backlog",
     "1st pass"
@@ -13602,7 +13638,7 @@ ${log || ""}`;
   function rowHtml4(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc5(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc5(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc5(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc5(p.status) + '">' + esc5(status) + "</span>" + (p.status === "running" ? providerPillHtml(p.provider) : "") + '</td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc5(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc5(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc5(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc5(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc5(fmtPct(p.first_pass_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc5(p.repo) + '"><td data-ref="overview.projects-table.project">' + swatchHtml(p.color) + "<strong>" + esc5(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc5(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc5(p.status) + '">' + esc5(status) + "</span>" + (p.status === "running" ? providerPillHtml(p.provider) : "") + '</td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc5(now) + '</td><td data-ref="overview.projects-table.last-run">' + esc5(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc5(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc5(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
@@ -13623,7 +13659,7 @@ ${log || ""}`;
       statusEl: root2.querySelector('[data-ref="overview.projects.status"]'),
       label: "Loading projects\u2026",
       noun: "projects",
-      shimmer: () => shimmerTableHtml(COLUMNS, ["70%", "60%", "50%", "70%", "50%", "40%", "50%", "30%", "30%"], 4)
+      shimmer: () => shimmerTableHtml(COLUMNS, ["70%", "60%", "50%", "70%", "50%", "50%", "30%", "30%"], 4)
     });
     return sec.load(({ signal }) => f("/api/overview/projects", { signal }), (data) => {
       host.innerHTML = tableHtml(data.projects);
@@ -13693,7 +13729,7 @@ ${log || ""}`;
     rows.forEach((c) => {
       if (c.project !== last) {
         last = c.project;
-        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc5(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc5(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc5(c.repo) + "</span>" : "") + "</th></tr>";
+        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc5(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left">' + swatchHtml(c.color) + "<strong>" + esc5(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc5(c.repo) + "</span>" : "") + "</th></tr>";
       }
       body += rowHtml5(c, st[c.project + "/" + c.env]);
     });

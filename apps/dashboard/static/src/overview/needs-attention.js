@@ -12,6 +12,8 @@ export const KIND_LABEL = {
   not_ready: "Not ready",
 };
 
+import { tagHtml } from "../shared/project-color.js";
+
 export function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -96,19 +98,26 @@ function actionHtml(a, rowId, primary) {
     esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
 }
 
+/** One line after the tag: "Sprint 1065 · 10 tickets waiting for sign-off · 4h ago". */
+export function lineText(row, now) {
+  const m = /^sprint-(\d+)/.exec(row.sprint || "");
+  const sprint = m ? "Sprint " + m[1] : row.sprint || "";
+  const reason = String(row.reason || "").replace(/^Not ready: /, "");
+  const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+  const head = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sprint;
+  const parts = row.ticket != null ? [head, sprint, reason, age] : [head, reason, age];
+  return parts.filter(Boolean).join(" · ");
+}
+
 export function rowHtml(row, now) {
   const type = rowType(row);
-  const sm = row.ticket == null ? /^sprint-(\d+)/.exec(row.sprint || "") : null;
-  const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : (sm ? "Sprint " + sm[1] : row.sprint || "");
-  const reason = String(row.reason || "").replace(/^Not ready: /, "");
-  const title = reason ? what + (row.ticket != null ? " — " : " · ") + reason : what;
   const acts = row.actions || [];
   return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) +
     '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '">' +
     '<span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' +
-    esc(TYPE_LABEL[type]) + "</span>" +
-    '<a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) +
-    '</span><span class="ov-meta">' + esc(metaText(row, now)) + "</span></a>" +
+    esc(TYPE_LABEL[type]) + "</span>" + tagHtml(row.project, row.color, esc) +
+    '<a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what" data-ref="ov.attention.line">' +
+    esc(lineText(row, now)) + "</span></a>" +
     '<span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + "</span>" +
     '<span class="ov-err" role="alert" hidden></span></li>';
 }

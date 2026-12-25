@@ -196,6 +196,10 @@ async def lifespan(app: FastAPI):
     _sweep_orphan_db_running_rows()
     import startup_hooks as _startup_hooks  # noqa: PLC0415
     _startup_hooks.run_startup_checks(_slog)
+    try:
+        projects_module.migrate_colors()  # one-time colour update (#3108)
+    except Exception as exc:
+        print(f"[startup] colour migration skipped: {exc}")
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()

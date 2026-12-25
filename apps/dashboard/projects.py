@@ -12,6 +12,7 @@ from typing import Optional
 
 import db
 import github_client
+import project_colors
 
 # Base directory for commander worktrees (can be overridden via env var for testing)
 _COMMANDER_BASE = Path(os.environ.get("COMMANDER_BASE", Path.home() / "commander"))
@@ -56,7 +57,7 @@ def load_projects() -> list[dict]:
                         rows = conn.execute(
                             "SELECT key FROM sync_state WHERE key LIKE 'issues:%'").fetchall()
                     return [{"repo": r["key"][7:], "name": r["key"][7:].split("/")[-1].replace("-", " ").title(),
-                             "icon": "ti-folder", "color": _CYCLE[i % len(_CYCLE)], "active_sprints": {}}
+                             "icon": "ti-folder", "color": project_colors.PALETTE[i % len(project_colors.PALETTE)], "active_sprints": {}}
                             for i, r in enumerate(rows) if r["key"][7:]]
                 except Exception:
                     return []
@@ -69,7 +70,8 @@ def load_projects() -> list[dict]:
             "repo": repo,
             "name": name,
             "icon": "ti-folder",
-            "color": _CYCLE[i % len(_CYCLE)],
+            "color": project_colors.next_free([p["color"] for p in projects]),
+            "color_v2": True,
             "active_sprints": {},
         })
 
@@ -78,8 +80,29 @@ def load_projects() -> list[dict]:
 
 
 def _color_hex(proj: dict) -> str:
-    color = proj.get("color", "gray")
-    return COLOR_HEX.get(color, color)  # fall back to raw value (e.g. "#abc123")
+    return project_colors.to_hex(proj.get("color", "gray"))
+
+
+def migrate_colors() -> bool:
+    """Startup one-time update: one colour per project, in projects.json and any
+    per-project settings override (#3108). Safe to run every start."""
+    if not PROJECTS_FILE.exists():
+        return False
+    projects = json.loads(PROJECTS_FILE.read_text())
+    pending = [p for p in projects if not p.get("color_v2")]
+    if not project_colors.migrate(projects):
+        return False
+    PROJECTS_FILE.write_text(json.dumps(projects, indent=2))
+    try:  # a settings override would otherwise keep the old colour on screen
+        import services.sprint_manager.settings_repo as repo_s  # noqa: PLC0415
+        from services.sprint_manager.settings_schema import APP_CONFIG_KEY  # noqa: PLC0415
+        for p in pending:
+            cur = repo_s.get_setting_scoped("project", APP_CONFIG_KEY, project=p["repo"])
+            if isinstance(cur, dict) and cur.get("color"):
+                repo_s.set_setting("project", APP_CONFIG_KEY, {**cur, "color": p["color"]}, project=p["repo"])
+    except Exception:
+        pass
+    return True
 
 
 def _repo_id(repo: str) -> str:
@@ -392,7 +415,11 @@ def add_project(repo: str, icon: str = "ti-folder", color: str = "gray") -> dict
         "repo": repo,
         "name": name,
         "icon": icon or "ti-folder",
-        "color": color or "gray",
+        # A new project gets the first colour not in use (#3108); a real hex pick is kept.
+        "color": (color if (color or "").startswith("#") and color.upper() not in
+                  {project_colors.to_hex(p.get("color")) for p in projects}
+                  else project_colors.next_free([p.get("color") for p in projects])),
+        "color_v2": True,
         "active_sprints": {},
     }
     projects.append(new_proj)

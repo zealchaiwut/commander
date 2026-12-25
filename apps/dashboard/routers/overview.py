@@ -23,7 +23,10 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter
+import hashlib
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 _DASHBOARD_ROOT = Path(__file__).resolve().parent.parent
 if str(_DASHBOARD_ROOT) not in sys.path:
@@ -91,6 +94,17 @@ def _open_issues(repo: str) -> list[dict]:
     if issues is None:
         issues = db.get_mirrored_issues(repo, "open")
     return [i for i in issues if i.get("state", "open") == "open"]
+
+
+def _ticket_signature(issues: list[dict]) -> str:
+    """Fingerprint of a sprint's tickets: changes when one is added, removed,
+    edited (updatedAt/title/body) or re-estimated (size label) (#3106)."""
+    parts = sorted(
+        f"{i.get('number')}|{_issue_ts(i) or ''}|{i.get('title', '')}|"
+        f"{hashlib.sha1((i.get('body') or '').encode()).hexdigest()[:10]}|"
+        f"{','.join(sorted(n for n in _labels(i) if size_letter(n)))}"
+        for i in issues)
+    return hashlib.sha1("\n".join(parts).encode()).hexdigest()
 
 
 def _sprint_sort_key(label: str) -> tuple:
@@ -233,6 +247,10 @@ def _project_rows(proj: dict) -> list[dict]:
                        f"{base}?view=preflight-fix&sprint={s}",
                        reason="Not ready: " + ", ".join(rd["failing"]),
                        readiness=rd)
+            rows[-1]["signature"] = _ticket_signature(by_sprint.get(s, []))
+            rows[-1]["actions"].append({"type": "skip", "label": "Skip", "method": "POST",
+                                        "url": "/api/overview/skip",
+                                        "body": {"project": repo, "sprint": s}})
     return rows
 
 
@@ -256,8 +274,33 @@ def _running_pairs() -> set[tuple[str, str]]:
 
 
 def collect_attention_rows() -> list[dict]:
-    """All attention rows, severity-ordered. Single source for the Overview list
-    and the sidebar badge (#2839)."""
+    """Visible attention rows (skipped sprints removed). Single source for the
+    Overview list, the sidebar badge and the phone Now page (#2839, #3106)."""
+    return partition_attention_rows()[0]
+
+
+def partition_attention_rows() -> tuple[list[dict], list[dict]]:
+    """``(visible, skipped)``. A skip lapses when the sprint's ticket signature changed."""
+    rows = _all_attention_rows()
+    marks = db.list_skipped_sprints()
+    if not marks:
+        return rows, []
+    visible, skipped = [], []
+    for r in rows:
+        key = (r.get("repo"), r.get("sprint"))
+        if r["kind"] == "not_ready" and key in marks:
+            if marks[key] == r.get("signature"):
+                skipped.append(r)
+                continue
+            try:
+                db.delete_skipped_sprint(*key)  # tickets changed: it is back
+            except Exception:
+                pass
+        visible.append(r)
+    return visible, skipped
+
+
+def _all_attention_rows() -> list[dict]:
     per_project: list[list[dict]] = []
     for proj in projects_module.load_projects():
         try:
@@ -326,8 +369,43 @@ def get_overview_attention():
     return snapshot_cache.serve(("overview-attention",), _build_overview_attention)
 
 
+class SkipBody(BaseModel):
+    project: str
+    sprint: str
+
+
+@router.post("/api/overview/skip")
+def skip_sprint(body: SkipBody):
+    """Hide a Not ready sprint's reminder until its tickets change (#3106). Plan is untouched."""
+    _, skipped = partition_attention_rows()
+    if any(r["repo"] == body.project and r["sprint"] == body.sprint for r in skipped):
+        return {"ok": True, "skipped": True}
+    row = next((r for r in collect_attention_rows() if r["kind"] == "not_ready"
+                and r["repo"] == body.project and r["sprint"] == body.sprint), None)
+    if row is None:
+        raise HTTPException(404, "Only Not ready sprints can be skipped")
+    db.set_skipped_sprint(body.project, body.sprint, row["signature"])
+    _invalidate_snapshots()
+    return {"ok": True, "skipped": True}
+
+
+@router.post("/api/overview/unskip")
+def unskip_sprint(body: SkipBody):
+    db.delete_skipped_sprint(body.project, body.sprint)
+    _invalidate_snapshots()
+    return {"ok": True, "skipped": False}
+
+
+def _invalidate_snapshots() -> None:
+    try:
+        import snapshot_cache  # noqa: PLC0415
+        snapshot_cache.clear()
+    except Exception:
+        pass
+
+
 def _build_overview_attention():
-    rows = collect_attention_rows()
+    rows, skipped_rows = partition_attention_rows()
     projs = projects_module.load_projects()
     try:
         import server as srv  # noqa: PLC0415
@@ -356,7 +434,9 @@ def _build_overview_attention():
     except Exception:
         pass
     return {"count": len(rows), "running_sprints": running_sprints, "needs_attention_count": len(rows),
-            "needs_attention_by_repo": by_repo, "rows": rows, "last_results": last_results,
+            "needs_attention_by_repo": by_repo, "rows": rows,
+            "skipped": [{"repo": r["repo"], "project": r["project"], "sprint": r["sprint"]}
+                        for r in skipped_rows], "last_results": last_results,
             "summary": {"projects": len(projs), "running": running, "attention": len(rows)}}
 
 

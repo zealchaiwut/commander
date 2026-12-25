@@ -24,7 +24,9 @@ export function contrast(a, b) {
 /** Text colour for a tag on `bg`: whichever of near-black / white reads better (always >= 4.5:1). */
 export function readableText(bg) {
   const c = safeColor(bg);
-  return contrast(c, "#111111") >= contrast(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
+  const best = contrast(c, "#111111") >= contrast(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
+  // Pure black rescues mid-tones (e.g. #8B5CF6: 4.46 with #111111, 4.96 with black).
+  return contrast(c, best) >= 4.5 || contrast(c, "#000000") <= contrast(c, best) ? best : "#000000";
 }
 
 /** Small coloured project tag, e.g. in Needs attention rows. */

@@ -5,6 +5,7 @@
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
 
+import { providerPillHtml } from "../shared/provider-pill.js";
 import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
@@ -221,6 +222,7 @@ export function runHeaderHtml(run, opts = {}) {
     `<div class="run-hdr-top">` +
     `<span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc(run ? run.status : "none")}">${_esc(runStatusLabel(run, stopping))}</span>` +
     `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc(run ? sprintTitle(run.sprint_label) : "")}</h2>` +
+    (run && ACTIVE.has(run.status) ? providerPillHtml(run.provider, "run.header.provider") : "") +
     (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
     (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? (isAutopilotRun(run) ? ` ${_esc(started)}` : ` at ${_esc(started)}`) : ""}</span>` +
       (resumedLabel(run) ? `<span class="chip" data-ref="run.header.resumed">${_esc(resumedLabel(run))}</span>` : "") +

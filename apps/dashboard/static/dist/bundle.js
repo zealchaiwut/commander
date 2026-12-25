@@ -11225,6 +11225,18 @@ ${log || ""}`;
     return _shared;
   }
 
+  // apps/dashboard/static/src/shared/provider-pill.js
+  function providerPillHtml(provider, ref) {
+    const r = ref || "provider.pill";
+    if (provider === "ica") {
+      return '<span class="chip ov-chip mono" data-ref="' + r + '" data-provider="ica" style="background:#F3E8FF;color:#6B21A8">claude-ica</span>';
+    }
+    if (provider === "subscription") {
+      return '<span class="chip ov-chip mono" data-ref="' + r + '" data-provider="subscription" style="background:#FFEDD5;color:#9A3412">claude</span>';
+    }
+    return "";
+  }
+
   // apps/dashboard/static/src/run/run-header.js
   var _esc8 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
@@ -11395,7 +11407,7 @@ ${log || ""}`;
     const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
     const label = run ? _esc8(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc8(run ? run.status : "none")}">${_esc8(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc8(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc8(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc8(startedByLabel(run))}${started ? isAutopilotRun(run) ? ` ${_esc8(started)}` : ` at ${_esc8(started)}` : ""}</span>` + (resumedLabel(run) ? `<span class="chip" data-ref="run.header.resumed">${_esc8(resumedLabel(run))}</span>` : "") + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc8(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc8(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc8(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc8(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc8(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc8(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc8(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc8(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc8(run ? run.status : "none")}">${_esc8(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc8(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (run && ACTIVE.has(run.status) ? providerPillHtml(run.provider, "run.header.provider") : "") + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc8(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc8(startedByLabel(run))}${started ? isAutopilotRun(run) ? ` ${_esc8(started)}` : ` at ${_esc8(started)}` : ""}</span>` + (resumedLabel(run) ? `<span class="chip" data-ref="run.header.resumed">${_esc8(resumedLabel(run))}</span>` : "") + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc8(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc8(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc8(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc8(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc8(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc8(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc8(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc8(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
   }
   var _s3 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {
@@ -12675,6 +12687,7 @@ ${log || ""}`;
     rowHref: () => rowHref,
     rowHtml: () => rowHtml3,
     rowType: () => rowType,
+    skippedHtml: () => skippedHtml,
     slotsChipHtml: () => slotsChipHtml,
     snapshotRows: () => snapshotRows,
     summaryText: () => summaryText2
@@ -12699,7 +12712,8 @@ ${log || ""}`;
   }
   function readableText(bg) {
     const c = safeColor(bg);
-    return contrast(c, "#111111") >= contrast(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
+    const best = contrast(c, "#111111") >= contrast(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
+    return contrast(c, best) >= 4.5 || contrast(c, "#000000") <= contrast(c, best) ? best : "#000000";
   }
   function tagHtml(name, color, esc6) {
     const bg = safeColor(color);
@@ -13211,6 +13225,21 @@ ${log || ""}`;
     const t = when && !isNaN(when.getTime()) ? " \xB7 finished " + when.toISOString().slice(0, 16).replace("T", " ") : "";
     return head + (status ? " " + status : "") + t + " \xB7 " + (r.passed || 0) + " passed, " + (r.failed || 0) + " failed";
   }
+  function skippedHtml(skipped, open) {
+    const list = Array.isArray(skipped) ? skipped : [];
+    if (!list.length)
+      return "";
+    const name = (k) => {
+      const m = /^sprint-(\d+)/.exec(k.sprint || "");
+      return (k.project || "") + " " + (m ? "Sprint " + m[1] : k.sprint || "");
+    };
+    const head = list.length === 1 ? "1 skipped: " + name(list[0]) : list.length + " skipped";
+    let html = '<div class="ov-skipped" data-ref="ov.skipped"><span>' + esc5(head) + ' \xB7 </span><button type="button" class="ov-link" data-action="skipped-toggle" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide" : "Show") + "</button>";
+    if (open) {
+      html += '<ul class="ov-skipped-list">' + list.map((k) => "<li>" + esc5(name(k)) + ' <button type="button" class="ov-act" data-action="unskip" data-repo="' + esc5(k.repo) + '" data-sprint="' + esc5(k.sprint) + '">Bring back</button></li>').join("") + "</ul>";
+    }
+    return html + "</div>";
+  }
   function listHtml(rows, lastResults, now) {
     const ordered = orderRows(rows);
     if (!ordered.length) {
@@ -13247,7 +13276,7 @@ ${log || ""}`;
   function renderAttention(snapshot, sinks, now) {
     const snap = snapshot || {};
     const rows = snapshotRows(snap);
-    sinks.list(listHtml(rows, snap.last_results, now), rows);
+    sinks.list(listHtml(rows, snap.last_results, now) + skippedHtml(snap.skipped, snap.skippedOpen), rows);
     const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
     const total = apiCount != null ? apiCount : rows.length;
     if (sinks.summary)
@@ -13255,7 +13284,9 @@ ${log || ""}`;
     sinks.badge(String(total));
     return rows;
   }
+  var _skippedOpen = false;
   function applyAttention(root2, data) {
+    data = { ...data, skippedOpen: _skippedOpen };
     const soa = root2.querySelector('[data-ref="overview.signoff-all"]');
     if (soa) {
       renderButton(soa, data, () => openDialog(data, {
@@ -13271,8 +13302,9 @@ ${log || ""}`;
     const sum = root2.querySelector('[data-ref="overview.summary"]');
     const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
     renderAttention(data, {
-      list: (html) => {
+      list: (html, rows) => {
         host.innerHTML = html;
+        host._rows = rows;
       },
       summary: (t) => {
         if (sum)
@@ -13337,8 +13369,84 @@ ${log || ""}`;
       host.innerHTML = "";
     }
   }
+  function undoToast(doc, message, onUndo) {
+    let box = doc.getElementById("ov-toasts");
+    if (!box) {
+      box = doc.createElement("div");
+      box.id = "ov-toasts";
+      box.setAttribute("style", "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:1000");
+      doc.body.appendChild(box);
+    }
+    const t = doc.createElement("div");
+    t.setAttribute("role", "status");
+    t.setAttribute("style", "display:flex;gap:12px;align-items:center;background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px");
+    const m = doc.createElement("span");
+    m.textContent = message;
+    const b = doc.createElement("button");
+    b.type = "button";
+    b.textContent = "Undo";
+    b.setAttribute("data-action", "undo-skip");
+    b.setAttribute("style", "font:inherit;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer");
+    b.addEventListener("click", () => {
+      t.remove();
+      onUndo();
+    });
+    t.append(m, b);
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 6e3);
+  }
+  async function _post5(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok)
+      throw new Error(await r.text() || "HTTP " + r.status);
+  }
   function mount(root2) {
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    host.addEventListener("click", async (ev) => {
+      const el = ev.target.closest && ev.target.closest("button[data-action]");
+      if (!el)
+        return;
+      const act = el.getAttribute("data-action");
+      if (act === "skipped-toggle") {
+        _skippedOpen = !_skippedOpen;
+        return loadAttention(root2).catch(() => {
+        });
+      }
+      if (act === "unskip") {
+        try {
+          await _post5("/api/overview/unskip", { project: el.getAttribute("data-repo"), sprint: el.getAttribute("data-sprint") });
+        } catch (_) {
+        }
+        return loadAttention(root2).catch(() => {
+        });
+      }
+      if (act !== "skip")
+        return;
+      const li = el.closest("li");
+      const err = li.querySelector(".ov-err");
+      const row = (host._rows || []).find((r) => r.id === el.getAttribute("data-row"));
+      if (!row)
+        return;
+      el.disabled = true;
+      try {
+        await _post5("/api/overview/skip", { project: row.repo, sprint: row.sprint });
+      } catch (e) {
+        err.textContent = "Skip failed: " + (e && e.message ? e.message : e);
+        err.hidden = false;
+        el.disabled = false;
+        return;
+      }
+      await loadAttention(root2).catch(() => {
+      });
+      undoToast(root2.ownerDocument || document, "Skipped " + row.sprint, async () => {
+        try {
+          await _post5("/api/overview/unskip", { project: row.repo, sprint: row.sprint });
+        } catch (_) {
+        }
+        loadAttention(root2).catch(() => {
+        });
+      });
+    });
     host.addEventListener("click", async (ev) => {
       const btn = ev.target.closest && ev.target.closest('button[data-action="retry"]');
       if (!btn)
@@ -13530,7 +13638,7 @@ ${log || ""}`;
   function rowHtml4(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc5(p.repo) + '"><td data-ref="overview.projects-table.project">' + swatchHtml(p.color) + "<strong>" + esc5(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc5(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc5(p.status) + '">' + esc5(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc5(now) + '</td><td data-ref="overview.projects-table.last-run">' + esc5(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc5(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc5(fmtPct(p.first_pass_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc5(p.repo) + '"><td data-ref="overview.projects-table.project">' + swatchHtml(p.color) + "<strong>" + esc5(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc5(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc5(p.status) + '">' + esc5(status) + "</span>" + (p.status === "running" ? providerPillHtml(p.provider) : "") + '</td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc5(now) + '</td><td data-ref="overview.projects-table.last-run">' + esc5(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc5(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc5(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];

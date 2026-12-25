@@ -4,6 +4,7 @@
  */
 import { esc } from "./needs-attention.js";
 import { swatchHtml } from "../shared/project-color.js";
+import { providerPillHtml } from "../shared/provider-pill.js";
 import { createSection, shimmerTableHtml } from "../shared/loading.js";
 
 export const EMPTY = "—";
@@ -136,7 +137,8 @@ export function rowHtml(p) {
   return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '">' +
     '<td data-ref="overview.projects-table.project">' + swatchHtml(p.color) + '<strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' +
     esc(val(p.repo)) + "</div></td>" +
-    '<td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + "</span></td>" +
+    '<td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + "</span>" +
+      (p.status === "running" ? providerPillHtml(p.provider) : "") + "</td>" +
     '<td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + "</td>" +
     '<td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + "</td>" +
     '<td data-ref="overview.projects-table.now-on">' + esc(now) + "</td>" +

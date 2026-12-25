@@ -21,8 +21,49 @@ _log = logging.getLogger(__name__)
 # that means an N+1 `gh` subprocess fan-out per load. Throttle to at most once per
 # project per TTL so rapid refreshes coalesce. In-process best-effort; a restart
 # clears it (fine — the next load reconciles).
-_RECONCILE_TTL_SECONDS = 60.0
+_RECONCILE_TTL_SECONDS = 300.0
 _last_reconcile_at: dict[str, float] = {}
+# Projects with a reconcile scheduled or running (one at a time per project), and
+# strong refs to the detached tasks so they are not garbage-collected mid-run.
+_reconcile_in_flight: set[str] = set()
+_reconcile_tasks: set = set()
+# Delay before a scheduled reconcile starts, so the History response is fully
+# written first (#3113).
+_RECONCILE_START_DELAY_SECONDS = 0.5
+
+
+def schedule_reconcile(project: str, broadcast=None) -> bool:
+    """Fire-and-forget reconcile, detached from the request (#3113).
+
+    Not a Starlette BackgroundTask: those run inside the response call, so the
+    HTTP middleware stack keeps the request open until they finish. Here the
+    request returns immediately; a detached task starts after a short delay.
+    The throttle is claimed synchronously, so N rapid calls start one reconcile
+    (at most one in flight, at most one per TTL). Returns True if scheduled.
+    """
+    if os.environ.get("COMMANDER_DISABLE_AUTO_RECONCILE") == "1":
+        return False
+    if project in _reconcile_in_flight:
+        return False
+    last = _last_reconcile_at.get(project)
+    if last is not None and (time.monotonic() - last) < _RECONCILE_TTL_SECONDS:
+        return False
+    _reconcile_in_flight.add(project)
+    _last_reconcile_at[project] = time.monotonic()
+
+    async def _runner() -> None:
+        try:
+            await asyncio.sleep(_RECONCILE_START_DELAY_SECONDS)
+            await reconcile_project_background(project, broadcast)
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("scheduled reconcile failed for %s: %s", project, exc)
+        finally:
+            _reconcile_in_flight.discard(project)
+
+    task = asyncio.get_running_loop().create_task(_runner())
+    _reconcile_tasks.add(task)
+    task.add_done_callback(_reconcile_tasks.discard)
+    return True
 
 # Per-project rotating offset into the eligible-rows list for reconcile_project's
 # scan window (issue #1690) — lets a project with more than `limit` eligible
@@ -1055,9 +1096,6 @@ async def reconcile_project_background(
     if os.environ.get("COMMANDER_DISABLE_AUTO_RECONCILE") == "1":
         return
     now = time.monotonic()
-    last = _last_reconcile_at.get(project)
-    if last is not None and (now - last) < _RECONCILE_TTL_SECONDS:
-        return  # coalesce rapid history refreshes — within TTL, skip the gh fan-out
     lifecycle_updated: list[str] = []
     reconciliation_updated: list[str] = []
 

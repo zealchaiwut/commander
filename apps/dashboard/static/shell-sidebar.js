@@ -33,6 +33,9 @@
   var STATUS_TAG = { running: "running", "uat-pending": "UAT pending", idle: "idle" };
   var STATUS_DOT = { running: "#3b82f6", "uat-pending": "#d97706", idle: "#9ca3af" };
 
+  /* The square is the project's own colour (#3108), never its status; status lives in the pill. */
+  function dotColor(c) { return /^#[0-9a-fA-F]{6}$/.test(String(c || "")) ? String(c).toUpperCase() : "#6B7280"; }
+
   /* Status tag text + dot colour follow project status (#2840). */
   function statusInfo(p) {
     var st = STATUS_TAG[p.status] ? p.status : p.sprint_running ? "running" : "idle";
@@ -136,8 +139,8 @@
       h += '<a class="ss-item' + (active ? " ss-on" : "") + '" href="/project/' + encodeURIComponent(p.slug) +
         '/sprint-mgmt?view=' + (p.sprint_running ? 'run' : 'plan') + '" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
         ' aria-label="' + esc(projectAriaLabel(p)) + '"' +
-        (active ? ' aria-current="page"' : "") + '><span class="ss-dot ss-dot-' + si.status + '" data-status="' + si.status + '" role="img" aria-label="' +
-        esc(si.label) + '"></span>' +
+        (active ? ' aria-current="page"' : "") + '><span class="ss-dot" data-ref="ov.sidebar-color" data-color="' + dotColor(p.color) + '" style="background:' + dotColor(p.color) +
+        '" aria-hidden="true"></span>' +
         '<span class="ss-name">' + esc(p.name) + "</span>" +
         (p.autopilot ? '<span class="ss-pill ss-pill-ap" data-ref="ap.sidebar.project-pill">' + esc(apPillText(p.autopilot)) + "</span>" : "") +
         '<span class="ss-pill ss-pill-' + si.status + '" data-ref="' + (p.sprint_running ? "shell.sidebar.sprint-pill" : "shell.sidebar.status-tag") + '" data-status="' + si.status +
@@ -164,7 +167,6 @@
     ".ss-item{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:var(--text-muted);text-decoration:none}" +
     ".ss-item:hover{background:var(--surface-hover);color:var(--text)}.ss-on,.ss-on:hover{background:var(--surface-2);color:var(--text);font-weight:600}" +
     ".ss-dot{width:10px;height:10px;border-radius:3px;flex:none;background:var(--text-muted)}" +
-    ".ss-dot-running{background:var(--blue)}.ss-dot-uat-pending{background:var(--amber)}.ss-dot-idle{background:var(--text-muted)}" +
     ".ss-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".ss-badge{margin-left:auto;background:var(--color-fail);color:var(--color-fail-fg);border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600}" +
     ".ss-pill{margin-left:auto;font-size:12px;color:var(--color-info-fg);background:var(--color-info);border-radius:10px;padding:1px 8px;white-space:nowrap}" +

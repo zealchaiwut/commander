@@ -37,9 +37,13 @@ test("ac4 sidebar dot class and aria-label from status", () => {
     out[st] = renderSidebar({ attention_count: 0, projects: [{ ...base, status: st,
       sprint_running: st === "running" ? { label: "sprint-1031", progress: null } : null }] }, "/");
   }
-  assert.match(out.running, /ss-dot-running[^>]*aria-label="Alpha: running"/);
-  assert.match(out["uat-pending"], /ss-dot-uat-pending[^>]*aria-label="Alpha: UAT pending"/);
-  assert.match(out.idle, /ss-dot-idle[^>]*aria-label="Alpha: idle"/);
+  // #3108: the square is the project colour and never status; status is in the pill and row aria-label.
+  const dot = (h) => h.match(/class="ss-dot"[^>]*style="background:([^"]+)"/)[1];
+  assert.equal(dot(out.running), dot(out["uat-pending"]));
+  assert.equal(dot(out.running), dot(out.idle));
+  assert.match(out.running, /aria-label="Alpha — running"/);
+  assert.match(out["uat-pending"], /ss-pill-uat-pending/);
+  assert.match(out.idle, /ss-pill-idle/);
 });
 
 const card = (project, env, extra = {}) => ({ project, env, branch: "x", git_sha: "abcdef1234567", port: 1, commits_behind: 0, host: "local", ...extra });

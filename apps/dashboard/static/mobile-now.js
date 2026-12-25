@@ -10,7 +10,7 @@
 
   var CACHE_KEY = "commander.mobile.now";
   var ACTIONS = { failed: "Retry", merge: "Finish", not_ready: "Fix", parked: "Open", uat: "Sign off" };
-  var COLORS = ["#3B82F6", "#8B5CF6", "#F59E0B", "#10B981", "#EC4899", "#14B8A6"];
+  var FALLBACK_COLOR = "#6B7280"; /* the server sends each project's one colour (#3108) */
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -21,11 +21,6 @@
   function nameOf(repo) {
     return slugOf(repo).split(/[-_]/).filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
   }
-  function colorOf(repo) {
-    var h = 0, s = String(repo || "");
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return COLORS[h % COLORS.length];
-  }
   function sprintNum(label) { var m = /(\d+(?:\.\d+)?)$/.exec(label || ""); return m ? m[1] : label || ""; }
 
   /* Group /api/status projects: running (one per running sprint) vs idle. */
@@ -33,8 +28,8 @@
     var running = [], idle = [];
     ((status && status.projects) || []).forEach(function (p) {
       if (!p || !p.project) return;
-      if (p.running) running.push({ repo: p.project, run: p.running });
-      else idle.push({ repo: p.project });
+      if (p.running) running.push({ repo: p.project, color: p.color, run: p.running });
+      else idle.push({ repo: p.project, color: p.color });
     });
     return { running: running, idle: idle };
   }
@@ -98,7 +93,7 @@
       ? '<span class="mn-mono">#' + esc(r.current_issue) + "</span> " + esc(r.current_step || "") + (r.step_elapsed != null && r.step_elapsed !== "" ? " · " + esc(fmtDur(r.step_elapsed)) : "")
       : esc(r.status || "");
     return '<a class="mn-card mn-run" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '/sprint-mgmt?view=run" data-repo="' + esc(it.repo) + '">' +
-      '<div class="mn-row"><span class="mn-dot" style="background:' + colorOf(it.repo) + '"></span><b>' + esc(nameOf(it.repo)) + "</b>" +
+      '<div class="mn-row"><span class="mn-dot" style="background:' + esc(it.color || FALLBACK_COLOR) + '"></span><b>' + esc(nameOf(it.repo)) + "</b>" +
       '<span class="mn-sub">Sprint ' + esc(sprintNum(r.label)) + "</span></div>" +
       '<div class="mn-row" style="margin-top:10px"><div class="mn-bar"><i style="width:' + pct(r.done) + '%;background:#16A34A"></i><i style="width:' + pct(r.failed) +
       '%;background:#DC2626"></i><i style="width:' + pct((r.running || 0) + 0) + '%;background:#2563EB"></i></div><span class="mn-mono">' + (r.done || 0) + "/" + total + "</span></div>" +
@@ -117,7 +112,7 @@
   }
 
   function idleHtml(it) {
-    return '<div class="mn-card mn-idle"><span class="mn-dot" style="background:' + colorOf(it.repo) + '"></span><b class="mn-grow">' + esc(nameOf(it.repo)) +
+    return '<div class="mn-card mn-idle"><span class="mn-dot" style="background:' + esc(it.color || FALLBACK_COLOR) + '"></span><b class="mn-grow">' + esc(nameOf(it.repo)) +
       '</b><a class="mn-btn" href="/project/' + encodeURIComponent(slugOf(it.repo)) + '/sprint-mgmt?view=plan">Plan</a></div>';
   }
 

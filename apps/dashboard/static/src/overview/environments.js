@@ -4,6 +4,7 @@
  * GET /api/projects/{slug}/environments/{env}/run-state. No new endpoints.
  */
 import { esc } from "./needs-attention.js";
+import { swatchHtml } from "../shared/project-color.js";
 import { createSection, shimmerTableHtml } from "../shared/loading.js";
 
 export const EMPTY = "—";
@@ -68,7 +69,7 @@ function headingRow(info, first) {
   return '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(info.project) + '">' +
     '<th colspan="' + COLUMNS.length + '" scope="colgroup" style="text-align:left;background:var(--surface-2);' +
     "border-top:" + (first ? "0" : "3px solid var(--border)") + ";padding:" + (first ? "10px" : "22px") + ' 10px 10px">' +
-    '<span data-ref="overview.environments.swatch" style="display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:middle;background:' + esc(color) + '"></span>' +
+    swatchHtml(info.color) +
     '<strong data-ref="overview.environments.name" style="font-size:17px;font-weight:700;color:var(--text)">' + esc(info.name) + "</strong>" +
     (info.repo ? ' <span data-ref="overview.environments.repo" class="ovt-mono" style="font-size:13px;font-weight:400;margin-left:6px">' + esc(info.repo) + "</span>" : "") +
     "</th></tr>";

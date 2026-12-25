@@ -112,8 +112,11 @@ def schedule_post_merge_baseline(
     Returns True when a recording was started. Reuses the previous baseline's
     pytest scope so the next sprint-end run measures the same thing.
     """
-    from services.sprint_manager.merge_baseline import load_baseline
+    from services.sprint_manager.merge_baseline import auto_record_enabled, load_baseline
 
+    if not auto_record_enabled():
+        log.info("baseline re-record skipped for %s: COMMANDER_BASELINE_AUTO_RECORD is off", repo)
+        return False
     if running_fn(repo, project_root):
         log.info("baseline re-record skipped for %s: a sprint is running", repo)
         return False

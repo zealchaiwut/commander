@@ -118,6 +118,27 @@ SEED_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
             "stop_script": "bash scripts/deploy-stop.sh",
         },
     },
+    # Display-only (issue #3109): shown on Overview > Environments for branch,
+    # commit, status and drift. No start/stop scripts or launchd label, so
+    # Deploy / Restart / Stop stay off; `display_only` also forces them off.
+    "lookout": {
+        "uat": {
+            "host": "local",
+            "branch": "develop",
+            "port": 8900,
+            "working_dir": "/Users/zeal-server/dev/lookout/uat",
+            "display_only": True,
+        },
+    },
+    "viral-radar": {
+        "uat": {
+            "host": "local",
+            "branch": "develop",
+            "port": 60999,
+            "working_dir": "/Users/zeal-server/dev/viral-radar/uat",
+            "display_only": True,
+        },
+    },
 }
 
 

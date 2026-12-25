@@ -1,7 +1,8 @@
 """GET /api/usage/summary — token usage split by provider (subscription vs ICA).
 
-Rows in ``token_usage`` with a non-empty ``ccproxy_profile`` count as ``ica``;
-all others as ``subscription``. Budgets come from the ``usage_budgets`` setting;
+Rows carry the ``provider`` recorded at call time (``ica``/``subscription``).
+Older rows without it count as ``ica`` if ``ccproxy_profile`` is set, else
+``unknown`` (reported as its own bucket, never guessed). Budgets come from the ``usage_budgets`` setting;
 ``pct`` is ``None`` unless a budget exists for the requested window.
 """
 from __future__ import annotations
@@ -77,8 +78,9 @@ def get_usage_summary(window: str = "today", project: Optional[str] = None):
     if keys:
         where += f" AND project IN ({','.join('?' * len(keys))})"
         params += keys
-    prov = ("CASE WHEN COALESCE(TRIM(ccproxy_profile), '') != '' "
-            "THEN 'ica' ELSE 'subscription' END")
+    prov = ("CASE WHEN COALESCE(TRIM(provider), '') != '' THEN TRIM(provider) "
+            "WHEN COALESCE(TRIM(ccproxy_profile), '') != '' THEN 'ica' "
+            "ELSE 'unknown' END")
     sums = ("COALESCE(SUM(input_tokens),0) AS i, COALESCE(SUM(output_tokens),0) AS o, "
             "COALESCE(SUM(cache_read_tokens),0) AS cr, "
             "COALESCE(SUM(cache_write_tokens),0) AS cw, COUNT(*) AS n")
@@ -94,7 +96,7 @@ def get_usage_summary(window: str = "today", project: Optional[str] = None):
     by_project: list[dict] = []
     with _db.get_conn() as conn:
         for r in conn.execute(f"SELECT {prov} AS p, {sums} FROM token_usage {where} GROUP BY p", params):
-            _fold(providers[r["p"]], r)
+            _fold(providers.setdefault(r["p"], _empty(window)), r)
         for r in conn.execute(
             f"SELECT {prov} AS p, COALESCE(agent_role,'unknown') AS k, {sums} "
             f"FROM token_usage {where} GROUP BY p, k ORDER BY k", params):

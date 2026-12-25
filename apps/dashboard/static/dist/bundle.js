@@ -7438,9 +7438,9 @@ ${log || ""}`;
       _planExpanded.add(label);
     const open = _planExpanded.has(label);
     const q = (sel) => root2 && root2.querySelector ? [...root2.querySelectorAll(sel)] : [];
-    const esc4 = (v) => String(v).replace(/"/g, '\\"');
-    q(`[data-expand-toggle="${esc4(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
-    q(`[data-ref="plan.running-tickets"][data-label="${esc4(label)}"]`).forEach((m) => {
+    const esc6 = (v) => String(v).replace(/"/g, '\\"');
+    q(`[data-expand-toggle="${esc6(label)}"]`).forEach((b) => b.setAttribute("aria-expanded", String(open)));
+    q(`[data-ref="plan.running-tickets"][data-label="${esc6(label)}"]`).forEach((m) => {
       m.hidden = !open;
     });
     if (open)
@@ -7915,25 +7915,25 @@ ${log || ""}`;
     const tickets = pf && pf.dag && pf.dag.tickets || [];
     const total = tickets.reduce((a, t) => a + (t.size ? sizeMin(t.size) : 0), 0);
     const over = total > cap;
-    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+    const plural2 = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
     return [
       {
         key: "missing-ac",
         ok: missingAc === 0,
         count: missingAc,
-        text: missingAc ? `${plural(missingAc, "ticket")} missing AC` : "All tickets have AC"
+        text: missingAc ? `${plural2(missingAc, "ticket")} missing AC` : "All tickets have AC"
       },
       {
         key: "unestimated",
         ok: unest === 0,
         count: unest,
-        text: unest ? `${plural(unest, "ticket")} not estimated` : "All tickets estimated"
+        text: unest ? `${plural2(unest, "ticket")} not estimated` : "All tickets estimated"
       },
       {
         key: "collisions",
         ok: collisions === 0,
         count: collisions,
-        text: collisions ? `${plural(collisions, "branch collision")}` : "No branch collisions"
+        text: collisions ? `${plural2(collisions, "branch collision")}` : "No branch collisions"
       },
       {
         key: "budget",
@@ -11225,6 +11225,18 @@ ${log || ""}`;
     return _shared;
   }
 
+  // apps/dashboard/static/src/shared/provider-pill.js
+  function providerPillHtml(provider, ref) {
+    const r = ref || "provider.pill";
+    if (provider === "ica") {
+      return '<span class="chip ov-chip mono" data-ref="' + r + '" data-provider="ica" style="background:#F3E8FF;color:#6B21A8">claude-ica</span>';
+    }
+    if (provider === "subscription") {
+      return '<span class="chip ov-chip mono" data-ref="' + r + '" data-provider="subscription" style="background:#FFEDD5;color:#9A3412">claude</span>';
+    }
+    return "";
+  }
+
   // apps/dashboard/static/src/run/run-header.js
   var _esc8 = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var ACTIVE = /* @__PURE__ */ new Set(["queued", "running"]);
@@ -11395,7 +11407,7 @@ ${log || ""}`;
     const child = run && c.failed ? childSprintLabel(run.sprint_label) : "";
     const label = run ? _esc8(run.sprint_label || "") : "";
     const btn = (ref, text, s, extra = "") => `<button class="btn run-hdr-btn" type="button" data-ref="${ref}" data-action="${ref.split(".").pop()}"${s.disabled ? " disabled" : ""}${s.pressed ? ' aria-pressed="true"' : ""}${extra}>${text}</button>`;
-    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc8(run ? run.status : "none")}">${_esc8(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc8(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc8(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc8(startedByLabel(run))}${started ? isAutopilotRun(run) ? ` ${_esc8(started)}` : ` at ${_esc8(started)}` : ""}</span>` + (resumedLabel(run) ? `<span class="chip" data-ref="run.header.resumed">${_esc8(resumedLabel(run))}</span>` : "") + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc8(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc8(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc8(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc8(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc8(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc8(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc8(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc8(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
+    return `<section class="card run-hdr" data-ref="run.header"><div class="run-hdr-top"><span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc8(run ? run.status : "none")}">${_esc8(runStatusLabel(run, stopping))}</span><h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc8(run ? sprintTitle(run.sprint_label) : "")}</h2>` + (run && ACTIVE.has(run.status) ? providerPillHtml(run.provider, "run.header.provider") : "") + (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc8(queueText)}</span>` : "") + (run ? `<span class="chip" data-ref="run.header.started-by">${_esc8(startedByLabel(run))}${started ? isAutopilotRun(run) ? ` ${_esc8(started)}` : ` at ${_esc8(started)}` : ""}</span>` + (resumedLabel(run) ? `<span class="chip" data-ref="run.header.resumed">${_esc8(resumedLabel(run))}</span>` : "") + (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight \xB7 retries used <b>${retriesCount(run)}</b></span>` : "") : "") + `<div class="run-hdr-controls">` + btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) + btn("run.header.skip", _esc8(skipLabel(run)), st.skip) + btn("run.header.stop", "Stop", st.stop) + `</div></div><div class="run-hdr-barrow"><div class="run-hdr-bar" data-ref="run.header.progress">${segs}</div><span class="mono" data-ref="run.header.progress-count">${progressCount(run, c)}</span>` + (run && c.total ? `<span class="chip" data-ref="run.header.wrapup-chip">+ wrap-up</span>` : "") + `</div><div class="run-hdr-counters" data-ref="run.header.counters">${_esc8(countsLine(run))}</div>` + (run ? `<div class="run-hdr-meta" data-ref="run.header.meta">` + (el !== null ? `<span data-ref="run.header.elapsed">Elapsed ${_esc8(fmtDuration(Math.round(el / 60) * 60))}</span>` : "") + (rem !== null ? `<span data-ref="run.header.remaining">Est. remaining ~${_esc8(fmtDuration(Math.round(rem / 60) * 60))}</span>` : "") + (run.sprint_branch ? `<span class="mono" data-ref="run.header.branch">${_esc8(run.sprint_branch)}</span>` : "") + (run.run_id ? `<span class="mono" data-ref="run.header.run-id">${_esc8(run.run_id)}</span>` : "") + `</div>` : "") + (child ? `<div class="run-hdr-note" data-ref="run.header.retry-note">Retry collects failed tickets into ${_esc8(sprintTitle(child))} and runs after this sprint finishes.</div>` : "") + `<div class="run-hdr-error" data-ref="run.header.error" role="alert"${error ? "" : " hidden"}>${_esc8(error)}</div>` + sprintFailureHtml(run) + summaryIssueHtml(run) + `</section>`;
   }
   var _s3 = { queue: null, run: null, busy: {}, error: "", stopping: false, runId: null, pending: false };
   function _mount3() {
@@ -12657,11 +12669,13 @@ ${log || ""}`;
     KIND_ORDER: () => KIND_ORDER,
     TYPE_LABEL: () => TYPE_LABEL,
     ageText: () => ageText,
+    attentionSection: () => attentionSection,
     autopilotChipText: () => autopilotChipText,
     draftText: () => draftText,
-    esc: () => esc3,
+    esc: () => esc5,
     groupRows: () => groupRows2,
     lastRunLine: () => lastRunLine,
+    lineText: () => lineText,
     listHtml: () => listHtml,
     loadAttention: () => loadAttention,
     loadAutopilotChip: () => loadAutopilotChip,
@@ -12673,10 +12687,447 @@ ${log || ""}`;
     rowHref: () => rowHref,
     rowHtml: () => rowHtml3,
     rowType: () => rowType,
+    skippedHtml: () => skippedHtml,
+    slotsChipHtml: () => slotsChipHtml,
     snapshotRows: () => snapshotRows,
-    summaryText: () => summaryText2,
-    usageChipsHtml: () => usageChipsHtml
+    summaryText: () => summaryText2
   });
+
+  // apps/dashboard/static/src/shared/project-color.js
+  var HEX = /^#[0-9a-fA-F]{6}$/;
+  var FALLBACK = "#6B7280";
+  function safeColor(c) {
+    return HEX.test(String(c || "")) ? String(c).toUpperCase() : FALLBACK;
+  }
+  function lum(hex) {
+    const ch = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+  function contrast(a, b) {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  function readableText(bg) {
+    const c = safeColor(bg);
+    const best = contrast(c, "#111111") >= contrast(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
+    return contrast(c, best) >= 4.5 || contrast(c, "#000000") <= contrast(c, best) ? best : "#000000";
+  }
+  function tagHtml(name, color, esc6) {
+    const bg = safeColor(color);
+    return '<span class="ov-tag" data-ref="ov.attention.project-tag" data-color="' + bg + '" style="background:' + bg + ";color:" + readableText(bg) + '">' + esc6(name) + "</span>";
+  }
+  function swatchHtml(color) {
+    const bg = safeColor(color);
+    return '<span class="ov-sq" data-ref="ov.project-color" data-color="' + bg + '" style="background:' + bg + '"></span>';
+  }
+
+  // apps/dashboard/static/src/overview/signoff-all.js
+  var TOKEN_KEY4 = "commander_api_token";
+  var PROJECT_COLORS = { commander: "#3B82F6", "perf-coach": "#8B5CF6", lookout: "#0D9488", "viral-radar": "#F97316" };
+  function esc3(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  var plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+  var sprintName = (label) => {
+    const m = /^sprint-(\d+)/.exec(label || "");
+    return m ? "Sprint " + m[1] : label || "";
+  };
+  function finishedRows(snapshot) {
+    const rows = snapshot && snapshot.rows || [];
+    const running = new Set((snapshot && snapshot.running_sprints || []).map((r) => r.repo + "|" + r.sprint));
+    return rows.filter((r) => r.kind === "uat_waiting" && !running.has(r.repo + "|" + r.sprint));
+  }
+  function buttonLabel(n) {
+    return "Sign off all \xB7 " + plural(n, "sprint", "sprints");
+  }
+  function runningLine(snapshot, nameOf) {
+    const list = snapshot && snapshot.running_sprints || [];
+    if (!list.length)
+      return "";
+    const names = list.map((r) => (nameOf && nameOf(r.repo) || String(r.repo || "").split("/").pop()) + " " + String(r.sprint || "").replace(/^sprint-/, ""));
+    return "Not included, still running: " + names.join(", ");
+  }
+  function totals(items, ticked) {
+    let close = 0, left = 0, n = 0;
+    items.forEach((it, i) => {
+      if (!ticked[i])
+        return;
+      n += 1;
+      close += it.close || 0;
+      left += (it.leftover || []).length;
+    });
+    return { sprints: n, close, leftover: left };
+  }
+  function headline(t) {
+    return "Sign off " + plural(t.sprints, "sprint", "sprints") + "?";
+  }
+  function submitLabel(t) {
+    return t.sprints ? "Sign off " + plural(t.sprints, "sprint", "sprints") : "Sign off";
+  }
+  function projectChip(it) {
+    const slug2 = String(it.repo || "").split("/").pop();
+    const color = PROJECT_COLORS[slug2] || "#64748B";
+    return '<span class="soa-chip" data-ref="ov.signoff-dialog.project" style="color:' + color + '"><i style="background:' + color + '"></i>' + esc3(it.project || slug2) + "</span>";
+  }
+  function itemDetail(it) {
+    if (it.error)
+      return '<span class="soa-err">' + esc3(it.error) + "</span>";
+    if (it.loading)
+      return '<span class="soa-dim">Loading\u2026</span>';
+    const left = (it.leftover || []).map((n) => "#" + n).join(", ");
+    return esc3(plural(it.close || 0, "ticket closes", "tickets close")) + (left ? ' <span class="soa-left">' + esc3(left) + " goes to the backlog</span>" : "");
+  }
+  function dialogHtml(items, ticked, runLine, phase) {
+    const t = totals(items, ticked);
+    const running = phase === "running";
+    const rows = items.map((it, i) => {
+      const st = it.status || "";
+      let right;
+      if (st === "progress")
+        right = '<span class="soa-dim" data-ref="ov.signoff-dialog.status" data-state="progress">Signing off\u2026</span>';
+      else if (st === "done")
+        right = '<span class="soa-ok" data-ref="ov.signoff-dialog.status" data-state="done">Signed off</span>';
+      else if (st === "failed" || st === "skipped") {
+        right = '<span class="soa-err" data-ref="ov.signoff-dialog.status" data-state="' + st + '">' + esc3(it.reason || "Failed") + "</span>" + (st === "failed" && !running ? ' <button type="button" class="soa-btn" data-act="retry" data-i="' + i + '">Retry</button>' : "");
+      } else
+        right = itemDetail(it);
+      const box = '<input type="checkbox" data-i="' + i + '" aria-label="Include ' + esc3(sprintName(it.sprint)) + '"' + (ticked[i] ? " checked" : "") + (phase ? " disabled" : "") + ">";
+      return '<li class="soa-row" data-ref="ov.signoff-dialog.row" data-i="' + i + '">' + box + projectChip(it) + '<b class="soa-name">' + esc3(sprintName(it.sprint)) + '</b><span class="soa-right">' + right + "</span></li>";
+    }).join("");
+    const sub = phase ? "" : esc3(plural(t.close, "ticket", "tickets")) + " will be closed as approved. Untick any sprint you haven't tested on UAT.";
+    const finished = phase === "done";
+    return '<div class="soa-scrim" data-act="cancel"></div><section class="soa-dlg" role="dialog" aria-modal="true" aria-label="Sign off sprints" data-ref="ov.signoff-dialog"><h2 class="soa-h">' + (phase ? "Signing off sprints" : esc3(headline(t))) + '</h2><p class="soa-sub">' + sub + '</p><ul class="soa-list">' + rows + "</ul>" + (runLine ? '<p class="soa-run" data-ref="ov.signoff-dialog.running">' + esc3(runLine) + "</p>" : "") + '<div class="soa-foot"><button type="button" class="soa-btn" data-act="cancel">' + (finished ? "Close" : "Cancel") + "</button>" + (finished ? "" : '<button type="button" class="soa-btn soa-pri" data-act="go" data-ref="ov.signoff-dialog.submit"' + (t.sprints && !running ? "" : " disabled") + ">" + esc3(submitLabel(t)) + "</button>") + "</div></section>";
+  }
+  var CSS4 = ".soa-root{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;font:14px/1.4 Inter,system-ui,sans-serif}.soa-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}.soa-dlg{position:relative;width:min(664px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;background:var(--surface,#fff);color:var(--text,#18181b);border-radius:16px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3);box-sizing:border-box}.soa-h{margin:0;font-size:18px}.soa-sub{margin:4px 0 12px;font-size:13px;color:var(--text-sub,#52525b)}.soa-list{list-style:none;margin:0;padding:0;border:1px solid var(--border,#e4e4e7);border-radius:10px}.soa-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--border,#e4e4e7)}.soa-row:first-child{border-top:0}.soa-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--surface-2,#f4f4f5);white-space:nowrap}.soa-chip i{width:10px;height:10px;border-radius:3px;display:inline-block}.soa-name{white-space:nowrap}.soa-right{margin-left:auto;text-align:right;font-size:13px}.soa-left{color:#92400E;margin-left:8px}.soa-dim{color:var(--text-sub,#52525b)}.soa-ok{color:var(--green,#15803d);font-weight:600}.soa-err{color:var(--red,#b91c1c)}.soa-run{margin:12px 0 0;padding:8px 12px;border-radius:8px;background:var(--surface-2,#f4f4f5);font-size:13px}.soa-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.soa-btn{font:inherit;font-size:13px;padding:6px 14px;border:1px solid var(--border,#d4d4d8);border-radius:8px;background:var(--surface,#fff);color:var(--text,#18181b);cursor:pointer}.soa-pri{background:var(--text,#18181b);color:var(--bg,#fff);border-color:var(--text,#18181b)}.soa-btn:disabled{opacity:.45;cursor:not-allowed}.soa-all{font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:8px;border:1px solid var(--text,#18181b);background:var(--text,#18181b);color:var(--bg,#fff);cursor:pointer}";
+  function authHeaders(win) {
+    const h = { "Content-Type": "application/json" };
+    try {
+      const t = win.commanderMobileToken && win.commanderMobileToken.getToken && win.commanderMobileToken.getToken() || win.localStorage && win.localStorage.getItem(TOKEN_KEY4) || "";
+      if (t)
+        h.Authorization = "Bearer " + t;
+    } catch (_) {
+    }
+    return h;
+  }
+  var enc = encodeURIComponent;
+  async function signOffOne(it, deps) {
+    const fresh = await deps.snapshot().catch(() => null);
+    if (fresh && (fresh.running_sprints || []).some((r2) => r2.repo === it.repo && r2.sprint === it.sprint)) {
+      return { ok: false, skipped: true, reason: "Started running after this dialog opened, skipped" };
+    }
+    let r;
+    try {
+      r = await deps.fetch("/api/sprints/" + enc(it.sprint) + "/uat-signoff", {
+        method: "POST",
+        headers: authHeaders(deps.win || globalThis),
+        body: JSON.stringify({ project: it.repo })
+      });
+    } catch (e) {
+      return { ok: false, reason: e && e.message || "Request failed" };
+    }
+    let body = null;
+    try {
+      body = await r.json();
+    } catch (_) {
+    }
+    if (!r.ok) {
+      const d = body && (body.detail || body.error);
+      return { ok: false, reason: typeof d === "string" ? d : "HTTP " + r.status };
+    }
+    if (body && body.errors && body.errors.length) {
+      return { ok: false, reason: body.errors.map((e) => (e.number ? "#" + e.number + ": " : "") + e.error).join("; ") };
+    }
+    return { ok: true };
+  }
+  async function runBatch(items, indexes, deps, onUpdate) {
+    let tokenStop = "";
+    for (const i of indexes) {
+      const it = items[i];
+      if (tokenStop) {
+        it.status = "failed";
+        it.reason = tokenStop;
+        onUpdate(i);
+        continue;
+      }
+      it.status = "progress";
+      it.reason = "";
+      onUpdate(i);
+      const res = await signOffOne(it, deps);
+      if (!res.ok && /API token required/i.test(res.reason || ""))
+        tokenStop = res.reason;
+      it.status = res.ok ? "done" : res.skipped ? "skipped" : "failed";
+      it.reason = res.reason || "";
+      onUpdate(i);
+    }
+  }
+  function openDialog(snapshot, deps) {
+    const doc = deps.doc || document;
+    const rows = finishedRows(snapshot);
+    const items = rows.map((r) => ({ repo: r.repo, project: r.project, sprint: r.sprint, close: 0, leftover: [], loading: true }));
+    const ticked = items.map(() => true);
+    const runLine = runningLine(snapshot, (repo) => (rows.find((r) => r.repo === repo) || {}).project);
+    if (!doc.getElementById("soa-style")) {
+      const s = doc.createElement("style");
+      s.id = "soa-style";
+      s.textContent = CSS4;
+      doc.head.appendChild(s);
+    }
+    const root2 = doc.createElement("div");
+    root2.className = "soa-root";
+    doc.body.appendChild(root2);
+    let phase = "";
+    const render = () => {
+      root2.innerHTML = dialogHtml(items, ticked, runLine, phase);
+    };
+    const close = () => {
+      root2.remove();
+      if (phase)
+        deps.refresh && deps.refresh();
+    };
+    const ready = Promise.all(items.map(async (it) => {
+      try {
+        const r = await deps.fetch("/api/sprints/" + enc(it.sprint) + "/uat-preview?project=" + enc(it.repo));
+        if (!r.ok)
+          throw new Error("HTTP " + r.status);
+        const p = await r.json();
+        it.close = p.count || 0;
+        it.leftover = (p.move_to_backlog || []).map((m) => m.number);
+      } catch (e) {
+        it.error = "Could not load preview: " + (e && e.message || e);
+      }
+      it.loading = false;
+    })).then(render);
+    render();
+    async function go(indexes) {
+      phase = "running";
+      render();
+      await runBatch(items, indexes, { fetch: deps.fetch, win: deps.win, snapshot: deps.snapshot }, render);
+      phase = "done";
+      render();
+    }
+    root2.addEventListener("change", (ev) => {
+      const i = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-i");
+      if (i == null || ev.target.type !== "checkbox")
+        return;
+      ticked[+i] = ev.target.checked;
+      render();
+    });
+    root2.addEventListener("click", (ev) => {
+      const el = ev.target.closest && ev.target.closest("[data-act]");
+      if (!el || el.disabled)
+        return;
+      const act = el.getAttribute("data-act");
+      if (act === "cancel") {
+        if (phase !== "running")
+          close();
+      } else if (act === "go") {
+        go(items.map((_, i) => i).filter((i) => ticked[i] && !items[i].error && !items[i].loading));
+      } else if (act === "retry")
+        go([+el.getAttribute("data-i")]);
+    });
+    return { close, items, ticked, ready, root: root2 };
+  }
+  function renderButton(host, snapshot, onClick) {
+    if (!host)
+      return;
+    const n = finishedRows(snapshot).length;
+    if (n < 2) {
+      host.innerHTML = "";
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    host.innerHTML = '<button type="button" class="soa-all" data-ref="ov.signoff-all">' + esc3(buttonLabel(n)) + "</button>";
+    host.querySelector("button").onclick = onClick;
+  }
+
+  // apps/dashboard/static/src/shared/loading.js
+  var STILL_AFTER_MS = 1e4;
+  var TIMEOUT_MS = 45e3;
+  function esc4(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+  function loadingText(label, elapsedMs, stillAfterMs) {
+    const after = stillAfterMs == null ? STILL_AFTER_MS : stillAfterMs;
+    if (elapsedMs >= after)
+      return "Still loading\u2026 " + Math.floor(elapsedMs / 1e3) + " s";
+    return label;
+  }
+  function spinnerHtml(extraClass) {
+    return '<span class="ld-spin' + (extraClass ? " " + extraClass : "") + '" data-ref="loading.spinner" role="presentation"></span>';
+  }
+  function statusHtml(text) {
+    return spinnerHtml() + '<span class="ld-text" data-ref="loading.text">' + esc4(text) + "</span>";
+  }
+  function shimmerBlock(width, extra) {
+    return '<span class="ld-shimmer" data-ref="loading.shimmer" style="width:' + esc4(width) + ";" + (extra || "") + '"></span>';
+  }
+  function shimmerListHtml(n) {
+    const widths = ["300px", "260px", "320px", "240px"];
+    let h = '<ul class="ov-list ld-skel-list" aria-hidden="true">';
+    for (let i = 0; i < n; i++) {
+      h += '<li class="ov-row ld-skel-row">' + shimmerBlock("74px", "height:20px;border-radius:10px") + shimmerBlock("112px", "height:20px;border-radius:10px") + '<span style="flex:1;min-width:0">' + shimmerBlock(widths[i % widths.length], "height:10px;max-width:100%") + "</span>" + shimmerBlock("82px", "height:26px;border-radius:6px") + shimmerBlock("64px", "height:26px;border-radius:6px") + "</li>";
+    }
+    return h + "</ul>";
+  }
+  function shimmerTableHtml(columns, widths, rows) {
+    let h = '<table class="ovt ld-skel-table" aria-hidden="true"><thead><tr>' + columns.map((c) => "<th>" + esc4(c) + "</th>").join("") + "</tr></thead><tbody>";
+    for (let i = 0; i < rows; i++) {
+      h += "<tr>" + columns.map((_, j) => "<td>" + shimmerBlock(widths[j % widths.length] || "70%", "height:10px") + "</td>").join("") + "</tr>";
+    }
+    return h + "</tbody></table>";
+  }
+  function errorHtml(label, reason) {
+    return '<div class="ld-error" role="alert" data-ref="loading.error"><span>Could not load ' + esc4(label) + ": " + esc4(reason) + '</span> <button type="button" class="ld-retry" data-ref="loading.retry">Retry</button></div>';
+  }
+  var _bars = /* @__PURE__ */ new WeakMap();
+  function loadingBar(doc) {
+    const d = doc || globalThis.document;
+    if (!d)
+      return { begin() {
+      }, end() {
+      }, active: () => 0 };
+    if (_bars.has(d))
+      return _bars.get(d);
+    let n = 0;
+    let el = null;
+    const ensure = () => {
+      if (el && el.isConnected !== false)
+        return el;
+      el = d.createElement("div");
+      el.className = "ld-bar";
+      el.setAttribute("data-ref", "loading.bar");
+      el.setAttribute("role", "progressbar");
+      el.setAttribute("aria-label", "Loading");
+      el.hidden = true;
+      el.innerHTML = '<div class="ld-bar-fill"></div>';
+      (d.body || d.documentElement).insertBefore(el, (d.body || d.documentElement).firstChild);
+      return el;
+    };
+    const bar = {
+      begin() {
+        n++;
+        ensure().hidden = false;
+      },
+      end() {
+        n = Math.max(0, n - 1);
+        if (!n && el)
+          el.hidden = true;
+      },
+      active: () => n
+    };
+    _bars.set(d, bar);
+    return bar;
+  }
+  function setCountPending(el) {
+    if (!el)
+      return;
+    el.innerHTML = spinnerHtml("ld-spin-sm");
+    el.setAttribute("aria-busy", "true");
+    el.hidden = false;
+  }
+  function setCount(el, value) {
+    if (!el)
+      return;
+    el.removeAttribute("aria-busy");
+    if (value == null || value === "") {
+      el.textContent = "";
+      el.hidden = true;
+      return;
+    }
+    el.textContent = String(value);
+    el.hidden = false;
+  }
+  function createSection(opts) {
+    const { host, statusEl, label, noun, shimmer } = opts;
+    const doc = host && host.ownerDocument;
+    const timeoutMs = opts.timeoutMs == null ? TIMEOUT_MS : opts.timeoutMs;
+    const stillMs = opts.stillAfterMs == null ? STILL_AFTER_MS : opts.stillAfterMs;
+    const bar = opts.bar || loadingBar(doc);
+    let last = null;
+    let seq = 0;
+    let hasData = false;
+    function setBusy(on) {
+      if (host) {
+        if (on)
+          host.setAttribute("aria-busy", "true");
+        else
+          host.removeAttribute("aria-busy");
+      }
+    }
+    function clearStatus() {
+      if (statusEl) {
+        statusEl.innerHTML = "";
+        statusEl.removeAttribute("data-loading");
+      }
+    }
+    async function load(task, render, o) {
+      last = { task, render };
+      const background = !!(o && o.background) && hasData;
+      const my = ++seq;
+      let tick = null, tm = null;
+      const started = Date.now();
+      const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      if (!background) {
+        setBusy(true);
+        bar.begin();
+        if (host)
+          host.innerHTML = shimmer ? shimmer() : "";
+        if (statusEl) {
+          statusEl.setAttribute("data-loading", "1");
+          statusEl.innerHTML = statusHtml(label);
+        }
+        tick = setInterval(() => {
+          const t = statusEl && statusEl.querySelector && statusEl.querySelector(".ld-text");
+          if (t)
+            t.textContent = loadingText(label, Date.now() - started, stillMs);
+        }, 1e3);
+      }
+      try {
+        const data = await Promise.race([
+          Promise.resolve().then(() => task({ signal: ctl && ctl.signal })),
+          new Promise((_, rej) => {
+            tm = setTimeout(() => {
+              if (ctl)
+                ctl.abort();
+              rej(new Error("Timed out after " + Math.round(timeoutMs / 1e3) + " s"));
+            }, timeoutMs);
+          })
+        ]);
+        if (my !== seq)
+          return null;
+        await render(data);
+        hasData = true;
+        return data;
+      } catch (e) {
+        if (my !== seq)
+          return null;
+        if (background)
+          return null;
+        if (host)
+          host.innerHTML = errorHtml(noun || label, e && e.message || String(e));
+        const btn = host && host.querySelector && host.querySelector('[data-ref="loading.retry"]');
+        if (btn)
+          btn.addEventListener("click", () => load(last.task, last.render));
+        return null;
+      } finally {
+        clearTimeout(tm);
+        if (tick)
+          clearInterval(tick);
+        if (!background) {
+          clearStatus();
+          setBusy(false);
+          bar.end();
+        }
+      }
+    }
+    return { load, hasData: () => hasData };
+  }
+
+  // apps/dashboard/static/src/overview/needs-attention.js
   var KIND_ORDER = ["failed", "ready_to_merge", "uat_waiting", "not_ready"];
   var KIND_LABEL = {
     failed: "Failed",
@@ -12684,7 +13135,7 @@ ${log || ""}`;
     uat_waiting: "UAT waiting",
     not_ready: "Not ready"
   };
-  function esc3(s) {
+  function esc5(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
   function orderRows(rows) {
@@ -12746,18 +13197,23 @@ ${log || ""}`;
   function actionHtml(a, rowId, primary) {
     const cls = "ov-act " + (primary ? "ov-act-primary" : "ov-act-ghost");
     if (a.href) {
-      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc3(a.type) + '" href="' + esc3(a.href) + '">' + esc3(a.label) + "</a>";
+      return '<a class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc5(a.type) + '" href="' + esc5(a.href) + '">' + esc5(a.label) + "</a>";
     }
-    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc3(a.type) + '" data-row="' + esc3(rowId) + '">' + esc3(a.label) + "</button>";
+    return '<button type="button" class="' + cls + '" data-ref="overview.needs-attention.action" data-action="' + esc5(a.type) + '" data-row="' + esc5(rowId) + '">' + esc5(a.label) + "</button>";
+  }
+  function lineText(row, now) {
+    const m = /^sprint-(\d+)/.exec(row.sprint || "");
+    const sprint = m ? "Sprint " + m[1] : row.sprint || "";
+    const reason = String(row.reason || "").replace(/^Not ready: /, "");
+    const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+    const head = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sprint;
+    const parts = row.ticket != null ? [head, sprint, reason, age] : [head, reason, age];
+    return parts.filter(Boolean).join(" \xB7 ");
   }
   function rowHtml3(row, now) {
     const type = rowType(row);
-    const sm = row.ticket == null ? /^sprint-(\d+)/.exec(row.sprint || "") : null;
-    const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sm ? "Sprint " + sm[1] : row.sprint || "";
-    const reason = String(row.reason || "").replace(/^Not ready: /, "");
-    const title = reason ? what + (row.ticket != null ? " \u2014 " : " \xB7 ") + reason : what;
     const acts = row.actions || [];
-    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc3(row.kind) + '" data-type="' + esc3(type) + '" data-id="' + esc3(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc3(TYPE_LABEL[type]) + '</span><a class="ov-row-link" href="' + esc3(rowHref(row)) + '"><span class="ov-what">' + esc3(title) + '</span><span class="ov-meta">' + esc3(metaText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
+    return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc5(row.kind) + '" data-type="' + esc5(type) + '" data-id="' + esc5(row.id) + '"><span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' + esc5(TYPE_LABEL[type]) + "</span>" + tagHtml(row.project, row.color, esc5) + '<a class="ov-row-link" href="' + esc5(rowHref(row)) + '"><span class="ov-what" data-ref="ov.attention.line">' + esc5(lineText(row, now)) + '</span></a><span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + '</span><span class="ov-err" role="alert" hidden></span></li>';
   }
   function lastRunLine(r) {
     const head = r.project + (r.sprint != null ? " sprint " + r.sprint : "");
@@ -12769,56 +13225,42 @@ ${log || ""}`;
     const t = when && !isNaN(when.getTime()) ? " \xB7 finished " + when.toISOString().slice(0, 16).replace("T", " ") : "";
     return head + (status ? " " + status : "") + t + " \xB7 " + (r.passed || 0) + " passed, " + (r.failed || 0) + " failed";
   }
+  function skippedHtml(skipped, open) {
+    const list = Array.isArray(skipped) ? skipped : [];
+    if (!list.length)
+      return "";
+    const name = (k) => {
+      const m = /^sprint-(\d+)/.exec(k.sprint || "");
+      return (k.project || "") + " " + (m ? "Sprint " + m[1] : k.sprint || "");
+    };
+    const head = list.length === 1 ? "1 skipped: " + name(list[0]) : list.length + " skipped";
+    let html = '<div class="ov-skipped" data-ref="ov.skipped"><span>' + esc5(head) + ' \xB7 </span><button type="button" class="ov-link" data-action="skipped-toggle" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide" : "Show") + "</button>";
+    if (open) {
+      html += '<ul class="ov-skipped-list">' + list.map((k) => "<li>" + esc5(name(k)) + ' <button type="button" class="ov-act" data-action="unskip" data-repo="' + esc5(k.repo) + '" data-sprint="' + esc5(k.sprint) + '">Bring back</button></li>').join("") + "</ul>";
+    }
+    return html + "</div>";
+  }
   function listHtml(rows, lastResults, now) {
     const ordered = orderRows(rows);
     if (!ordered.length) {
       const last = (lastResults || []).filter((r) => r && r.project).map(lastRunLine);
-      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc3(last.join("; ")) : "") + "</p>";
+      return '<p class="ov-empty" data-ref="overview.needs-attention.empty">Nothing needs attention' + (last.length ? " \u2014 last run: " + esc5(last.join("; ")) : "") + "</p>";
     }
     return '<ul class="ov-list">' + ordered.map((r) => rowHtml3(r, now)).join("") + "</ul>";
   }
-  function fmtTokens(n) {
-    if (n >= 1e6)
-      return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-    if (n >= 1e3)
-      return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
-    return String(n);
-  }
-  function usageChipsHtml(summary) {
-    const prov = summary && summary.providers || {};
-    const names = Object.keys(prov);
-    if (!names.length)
-      return '<span class="ov-chip-empty" data-ref="overview.usage-empty">No usage data</span>';
-    return names.map((n) => {
-      const d = prov[n] || {};
-      const total = Number(d.total || 0);
-      const pct = d.pct != null ? Math.round(d.pct) : null;
-      const win = d.window || "";
-      const isIca = n === "ica";
-      const label = isIca ? "ICA" : n === "subscription" ? "Subscription" : n;
-      let text = label;
-      if (isIca) {
-        text += " " + fmtTokens(total);
-        if (pct != null)
-          text += " \xB7 " + pct + "%";
-        if (win)
-          text += " " + win;
-      } else {
-        if (pct != null)
-          text += " " + pct + "%";
-        if (win)
-          text += " \xB7 " + win;
-      }
-      let style = "";
-      if (pct != null && pct >= 90)
-        style = ' style="background:var(--red-bg);color:var(--red);border-color:var(--red)"';
-      else if (pct != null && pct >= 80)
-        style = ' style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber)"';
-      const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
-      const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
-      const tip = what + ": " + total.toLocaleString() + " tokens" + (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
-      return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc3(n) + '" data-level="' + level + '" title="' + esc3(tip) + '"' + style + ">" + esc3(text) + "</span>";
-    }).join("");
+  function slotsChipHtml(snap) {
+    if (!snap || snap.provider !== "ica" || !snap.cap)
+      return "";
+    const used = snap.in_use || [];
+    const lines = used.map((h) => [
+      h.project || "unknown project",
+      h.issue != null ? "#" + h.issue : "no ticket",
+      h.role || "unknown role"
+    ].join(" \xB7 "));
+    const waiting = Number(snap.waiting || 0);
+    lines.push(waiting + " waiting");
+    const level = used.length >= snap.cap ? "amber" : "ok";
+    return '<span class="ov-chip" data-ref="ov.ica-slots" data-provider="ica" data-level="' + level + '" title="' + esc5(lines.join("\n")) + '">ICA ' + used.length + " of " + snap.cap + " slots busy</span>";
   }
   async function _json2(url, init) {
     const r = await fetch(url, init);
@@ -12834,7 +13276,7 @@ ${log || ""}`;
   function renderAttention(snapshot, sinks, now) {
     const snap = snapshot || {};
     const rows = snapshotRows(snap);
-    sinks.list(listHtml(rows, snap.last_results, now), rows);
+    sinks.list(listHtml(rows, snap.last_results, now) + skippedHtml(snap.skipped, snap.skippedOpen), rows);
     const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
     const total = apiCount != null ? apiCount : rows.length;
     if (sinks.summary)
@@ -12842,14 +13284,27 @@ ${log || ""}`;
     sinks.badge(String(total));
     return rows;
   }
-  async function loadAttention(root2, fetcher) {
+  var _skippedOpen = false;
+  function applyAttention(root2, data) {
+    data = { ...data, skippedOpen: _skippedOpen };
+    const soa = root2.querySelector('[data-ref="overview.signoff-all"]');
+    if (soa) {
+      renderButton(soa, data, () => openDialog(data, {
+        fetch: (u, i) => fetch(u, i),
+        doc: root2.ownerDocument || document,
+        win: globalThis,
+        snapshot: () => _json2("/api/overview/attention"),
+        refresh: () => loadAttention(root2).catch(() => {
+        })
+      }));
+    }
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
-    const data = await (fetcher || _json2)("/api/overview/attention");
     const sum = root2.querySelector('[data-ref="overview.summary"]');
     const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
     renderAttention(data, {
-      list: (html) => {
+      list: (html, rows) => {
         host.innerHTML = html;
+        host._rows = rows;
       },
       summary: (t) => {
         if (sum)
@@ -12857,10 +13312,32 @@ ${log || ""}`;
       },
       badge: (t) => {
         if (cnt)
-          cnt.textContent = t;
+          setCount(cnt, t);
       }
     });
+  }
+  async function loadAttention(root2, fetcher) {
+    const data = await (fetcher || _json2)("/api/overview/attention");
+    applyAttention(root2, data);
     return data;
+  }
+  function attentionSection(root2, fetcher) {
+    const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    const cnt = root2.querySelector('[data-ref="overview.needs-attention.count"]');
+    const sec = createSection({
+      host,
+      statusEl: root2.querySelector('[data-ref="overview.needs-attention.status"]'),
+      label: "Loading what needs you\u2026",
+      noun: "what needs attention",
+      shimmer: () => shimmerListHtml(4)
+    });
+    setCountPending(cnt);
+    const reload = (o) => sec.load(
+      ({ signal }) => (fetcher || _json2)("/api/overview/attention", { signal }),
+      (data) => applyAttention(root2, data),
+      o
+    );
+    return { section: sec, load: reload };
   }
   function autopilotChipText(ap) {
     if (!ap || !ap.active)
@@ -12886,30 +13363,90 @@ ${log || ""}`;
     const host = root2.querySelector('[data-ref="overview.usage"]');
     if (!host)
       return;
-    const get = fetcher || _json2;
     try {
-      let budgets = {};
-      try {
-        budgets = (await get("/api/settings")).usage_budgets || {};
-      } catch (_) {
-      }
-      const winOf = (k, dflt) => budgets[k] && budgets[k].window || dflt;
-      const sw = winOf("subscription", "5h");
-      const iw = winOf("ica", "today");
-      const [sub, ica] = await Promise.all([
-        get("/api/usage/summary?window=" + sw),
-        get("/api/usage/summary?window=" + iw)
-      ]);
-      host.innerHTML = usageChipsHtml({ providers: {
-        subscription: sub.providers.subscription,
-        ica: ica.providers.ica
-      } });
+      host.innerHTML = slotsChipHtml(await (fetcher || _json2)("/api/llm/slots"));
     } catch (_) {
-      host.innerHTML = usageChipsHtml(null);
+      host.innerHTML = "";
     }
+  }
+  function undoToast(doc, message, onUndo) {
+    let box = doc.getElementById("ov-toasts");
+    if (!box) {
+      box = doc.createElement("div");
+      box.id = "ov-toasts";
+      box.setAttribute("style", "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:1000");
+      doc.body.appendChild(box);
+    }
+    const t = doc.createElement("div");
+    t.setAttribute("role", "status");
+    t.setAttribute("style", "display:flex;gap:12px;align-items:center;background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px");
+    const m = doc.createElement("span");
+    m.textContent = message;
+    const b = doc.createElement("button");
+    b.type = "button";
+    b.textContent = "Undo";
+    b.setAttribute("data-action", "undo-skip");
+    b.setAttribute("style", "font:inherit;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer");
+    b.addEventListener("click", () => {
+      t.remove();
+      onUndo();
+    });
+    t.append(m, b);
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 6e3);
+  }
+  async function _post5(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok)
+      throw new Error(await r.text() || "HTTP " + r.status);
   }
   function mount(root2) {
     const host = root2.querySelector('[data-ref="overview.needs-attention"]');
+    host.addEventListener("click", async (ev) => {
+      const el = ev.target.closest && ev.target.closest("button[data-action]");
+      if (!el)
+        return;
+      const act = el.getAttribute("data-action");
+      if (act === "skipped-toggle") {
+        _skippedOpen = !_skippedOpen;
+        return loadAttention(root2).catch(() => {
+        });
+      }
+      if (act === "unskip") {
+        try {
+          await _post5("/api/overview/unskip", { project: el.getAttribute("data-repo"), sprint: el.getAttribute("data-sprint") });
+        } catch (_) {
+        }
+        return loadAttention(root2).catch(() => {
+        });
+      }
+      if (act !== "skip")
+        return;
+      const li = el.closest("li");
+      const err = li.querySelector(".ov-err");
+      const row = (host._rows || []).find((r) => r.id === el.getAttribute("data-row"));
+      if (!row)
+        return;
+      el.disabled = true;
+      try {
+        await _post5("/api/overview/skip", { project: row.repo, sprint: row.sprint });
+      } catch (e) {
+        err.textContent = "Skip failed: " + (e && e.message ? e.message : e);
+        err.hidden = false;
+        el.disabled = false;
+        return;
+      }
+      await loadAttention(root2).catch(() => {
+      });
+      undoToast(root2.ownerDocument || document, "Skipped " + row.sprint, async () => {
+        try {
+          await _post5("/api/overview/unskip", { project: row.repo, sprint: row.sprint });
+        } catch (_) {
+        }
+        loadAttention(root2).catch(() => {
+        });
+      });
+    });
     host.addEventListener("click", async (ev) => {
       const btn = ev.target.closest && ev.target.closest('button[data-action="retry"]');
       if (!btn)
@@ -12947,9 +13484,7 @@ ${log || ""}`;
       globalThis.commanderOverviewTable.loadProjects(root2);
     if (globalThis.commanderOverviewEnv)
       globalThis.commanderOverviewEnv.loadEnvironments(root2);
-    return loadAttention(root2).catch((e) => {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc3(e.message) + "</p>";
-    });
+    return attentionSection(root2).load();
   }
 
   // apps/dashboard/static/src/overview/projects-table.js
@@ -12976,7 +13511,6 @@ ${log || ""}`;
     "Current sprint",
     "Progress",
     "Now on",
-    "Started by",
     "Last run",
     "Backlog",
     "1st pass"
@@ -13056,25 +13590,25 @@ ${log || ""}`;
     const m = /^sprint-(\d+)/.exec(label || "");
     return m ? "/project/" + encodeURIComponent(p.slug || String(p.repo || "").split("/").pop()) + "/sprint-mgmt?sprint=" + m[1] : null;
   }
-  function sprintName(label) {
+  function sprintName2(label) {
     return String(label || "").replace(/^sprint-/, "Sprint ");
   }
   function sprintCellHtml(p) {
     if (p.status === "uat-pending" && (p.uat_sprint || p.sprint)) {
       const label = p.uat_sprint || p.sprint;
       const href = sprintHref(p, label);
-      const t = esc3(sprintName(label)) + " \xB7 awaiting sign-off";
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc3(href) + '">' + t + "</a>" : t;
+      const t = esc5(sprintName2(label)) + " \xB7 awaiting sign-off";
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc5(href) + '">' + t + "</a>" : t;
     }
     if (p.status === "idle" && p.last_sprint) {
-      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc3(p.last_sprint.status) + '">Last sprint ' + esc3(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc3(sprintName(p.last_sprint.label)) + "</div>";
+      return '<span data-ref="overview.projects-table.last-sprint" data-result="' + esc5(p.last_sprint.status) + '">Last sprint ' + esc5(p.last_sprint.status) + '</span><div class="ovt-sub">' + esc5(sprintName2(p.last_sprint.label)) + "</div>";
     }
     if (p.status === "running" && p.sprint) {
       const href = sprintHref(p, p.sprint);
-      const t = esc3(val(p.sprint));
-      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc3(href + "&view=run") + '">' + t + "</a>" : t;
+      const t = esc5(val(p.sprint));
+      return href ? '<a data-ref="overview.projects-table.sprint-link" href="' + esc5(href + "&view=run") + '">' + t + "</a>" : t;
     }
-    return esc3(val(p.sprint));
+    return esc5(val(p.sprint));
   }
   function progressHtml(counts, opts) {
     const o = opts || {};
@@ -13082,8 +13616,8 @@ ${log || ""}`;
     const s = progressSegments(counts);
     if (!s.total)
       return '<span data-ref="overview.projects-table.progress-empty">' + EMPTY + "</span>";
-    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc3(label) + '" aria-label="' + esc3(label) + '"></div>' : "";
-    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc3(legend) + "</div>" : "");
+    const seg = (k, w, c, label) => w ? '<div data-ref="overview.projects-table.seg-' + k + '" style="width:' + w + "%;background:" + c + '" title="' + esc5(label) + '" aria-label="' + esc5(label) + '"></div>' : "";
+    return '<div style="display:flex;align-items:center;gap:8px"><div class="ovt-bar" data-ref="overview.projects-table.bar">' + seg("done", s.done, "var(--green)", s.doneCount + " done") + seg("failed", s.failed, "var(--red)", s.failedCount + " failed") + seg("running", s.running, "var(--blue)", s.runningCount + " running") + '</div><span class="ovt-mono">' + (s.total ? s.doneCount + "/" + s.total : EMPTY) + "</span></div>" + (legend && !o.noLegend ? '<div class="ovt-sub" data-ref="overview.projects-table.legend">' + esc5(legend) + "</div>" : "");
   }
   function shownCounts(p) {
     const c = p.counts || {};
@@ -13104,30 +13638,32 @@ ${log || ""}`;
   function rowHtml4(p) {
     const status = STATUS_LABEL[p.status] || val(p.status);
     const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
-    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc3(p.repo) + '"><td data-ref="overview.projects-table.project"><strong>' + esc3(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc3(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc3(p.status) + '">' + esc3(status) + '</span></td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc3(now) + '</td><td data-ref="overview.projects-table.started-by">' + esc3(startedByText(p)) + '</td><td data-ref="overview.projects-table.last-run">' + esc3(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc3(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc3(fmtPct(p.first_pass_rate)) + "</td></tr>";
+    return '<tr data-ref="overview.projects-table.row" data-repo="' + esc5(p.repo) + '"><td data-ref="overview.projects-table.project">' + swatchHtml(p.color) + "<strong>" + esc5(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' + esc5(val(p.repo)) + '</div></td><td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc5(p.status) + '">' + esc5(status) + "</span>" + (p.status === "running" ? providerPillHtml(p.provider) : "") + '</td><td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + '</td><td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + '</td><td data-ref="overview.projects-table.now-on">' + esc5(now) + '</td><td data-ref="overview.projects-table.last-run">' + esc5(lastRunText(p)) + '</td><td data-ref="overview.projects-table.backlog">' + esc5(val(p.backlog)) + '</td><td data-ref="overview.projects-table.first-pass">' + esc5(fmtPct(p.first_pass_rate)) + "</td></tr>";
   }
   function tableHtml(projects) {
     const rows = Array.isArray(projects) ? projects : [];
-    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc3(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml4).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
+    return '<table class="ovt"><thead><tr>' + COLUMNS.map((c) => "<th>" + esc5(c) + "</th>").join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(rowHtml4).join("") : '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
   }
-  async function loadProjects(root2, fetcher) {
+  async function loadProjects(root2, fetcher, opts) {
     const host = root2.querySelector('[data-ref="overview.projects-table"]');
     if (!host)
       return null;
-    const f = fetcher || (async (u) => {
-      const r = await fetch(u);
+    const f = fetcher || (async (u, init) => {
+      const r = await fetch(u, init);
       if (!r.ok)
         throw new Error(u + " \u2192 " + r.status);
       return r.json();
     });
-    try {
-      const data = await f("/api/overview/projects");
+    const sec = createSection({
+      host,
+      statusEl: root2.querySelector('[data-ref="overview.projects.status"]'),
+      label: "Loading projects\u2026",
+      noun: "projects",
+      shimmer: () => shimmerTableHtml(COLUMNS, ["70%", "60%", "50%", "70%", "50%", "50%", "30%", "30%"], 4)
+    });
+    return sec.load(({ signal }) => f("/api/overview/projects", { signal }), (data) => {
       host.innerHTML = tableHtml(data.projects);
-      return data;
-    } catch (e) {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc3(e.message) + "</p>";
-      return null;
-    }
+    }, opts);
   }
 
   // apps/dashboard/static/src/overview/environments.js
@@ -13136,6 +13672,7 @@ ${log || ""}`;
     COLUMNS: () => COLUMNS2,
     EMPTY: () => EMPTY2,
     driftInfo: () => driftInfo,
+    groupsFor: () => groupsFor,
     isProblem: () => isProblem,
     loadEnvironments: () => loadEnvironments,
     loadStates: () => loadStates,
@@ -13172,9 +13709,9 @@ ${log || ""}`;
     const d = driftInfo(card.commits_behind);
     const stale = card.drift_stale === true && typeof card.commits_behind === "number";
     const age = typeof card.drift_age_s === "number" ? " (checked " + Math.round(card.drift_age_s / 60) + " min ago)" : "";
-    const tip = stale ? ' title="Drift is older than 5 minutes' + esc3(age) + '"' : "";
-    const driftCell = d.text === EMPTY2 ? esc3(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc3(d.text) + "</span>";
-    return '<tr data-ref="overview.environments.row" data-project="' + esc3(card.project) + '" data-env="' + esc3(card.env) + '"><td style="font-weight:600">' + esc3(card.env) + '</td><td class="ovt-mono">' + esc3(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc3(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc3(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc3(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
+    const tip = stale ? ' title="Drift is older than 5 minutes' + esc5(age) + '"' : "";
+    const driftCell = d.text === EMPTY2 ? esc5(d.text) : '<span class="ov-chip" data-ref="overview.environments.drift"' + tip + ' style="' + (d.behind ? "background:var(--amber-bg);color:var(--amber)" : "background:var(--green-bg);color:var(--green)") + '">' + esc5(d.text) + "</span>";
+    return '<tr data-ref="overview.environments.row" data-project="' + esc5(card.project) + '" data-env="' + esc5(card.env) + '"><td style="font-weight:600">' + esc5(card.env) + '</td><td class="ovt-mono">' + esc5(card.branch || EMPTY2) + '</td><td class="ovt-mono">' + esc5(k === "unknown" ? EMPTY2 : shortSha(card.git_sha)) + '</td><td><span class="ov-chip" data-status="' + k + '"' + (s.title ? ' title="' + esc5(s.title) + '"' : "") + ' style="background:' + s.bg + ";color:" + s.fg + '">' + s.label + '</span></td><td class="ovt-mono">' + esc5(card.port == null ? EMPTY2 : card.port) + "</td><td>" + driftCell + "</td></tr>";
   }
   function sortCards(cards) {
     return cards.slice().sort((a, b) => String(a.project).localeCompare(String(b.project)) || (ENV_ORDER[a.env] ?? 9) - (ENV_ORDER[b.env] ?? 9));
@@ -13183,27 +13720,43 @@ ${log || ""}`;
     const k = statusKey(state);
     return k === "stopped" || driftInfo(card.commits_behind).behind;
   }
-  function tableHtml2(cards, states) {
+  var NOT_SET_UP = "Not set up yet \xB7 Set up in More \u203A Deploy";
+  function headingRow(info, first) {
+    return '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc5(info.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left;background:var(--surface-2);border-top:' + (first ? "0" : "3px solid var(--border)") + ";padding:" + (first ? "10px" : "22px") + ' 10px 10px">' + swatchHtml(info.color) + '<strong data-ref="overview.environments.name" style="font-size:17px;font-weight:700;color:var(--text)">' + esc5(info.name) + "</strong>" + (info.repo ? ' <span data-ref="overview.environments.repo" class="ovt-mono" style="font-size:13px;font-weight:400;margin-left:6px">' + esc5(info.repo) + "</span>" : "") + "</th></tr>";
+  }
+  function groupsFor(cards, projects) {
     const rows = sortCards(Array.isArray(cards) ? cards : []);
+    const by = {};
+    rows.forEach((c) => {
+      (by[c.project] = by[c.project] || []).push(c);
+    });
+    if (Array.isArray(projects) && projects.length) {
+      return projects.map((p) => ({ info: { project: p.project, name: p.name || p.project, repo: p.repo, color: p.color }, cards: by[p.project] || [] }));
+    }
+    return Object.keys(by).sort().map((k) => ({ info: { project: k, name: k, repo: by[k][0].repo }, cards: by[k] }));
+  }
+  function tableHtml2(cards, states, projects) {
+    const groups = groupsFor(cards, projects);
     const st = states || {};
-    if (!rows.length)
+    if (!groups.length)
       return '<p class="ov-empty">No projects.</p>';
     let body = "";
-    let last = null;
-    rows.forEach((c) => {
-      if (c.project !== last) {
-        last = c.project;
-        body += '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc3(c.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left"><strong>' + esc3(c.project) + "</strong>" + (c.repo ? ' <span class="ovt-mono">' + esc3(c.repo) + "</span>" : "") + "</th></tr>";
+    groups.forEach((g, i) => {
+      body += headingRow(g.info, i === 0);
+      if (!g.cards.length) {
+        body += '<tr data-ref="overview.environments.not-set-up" data-project="' + esc5(g.info.project) + '"><td colspan="' + COLUMNS2.length + '" style="color:var(--text-sub)">' + esc5(NOT_SET_UP) + "</td></tr>";
       }
-      body += rowHtml5(c, st[c.project + "/" + c.env]);
+      g.cards.forEach((c) => {
+        body += rowHtml5(c, st[c.project + "/" + c.env]);
+      });
     });
-    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc3(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(rows[0].project);
+    return '<table class="ovt" style="table-layout:fixed;width:100%"><thead><tr>' + COLUMNS2.map((c) => "<th>" + esc5(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table>" + manageLink(groups[0].info.project);
   }
   function manageLink(project) {
     return '<div style="padding:8px 10px"><a class="ov-manage-link" data-ref="overview.environments.manage" href="/project/' + encodeURIComponent(project) + `/deploy" style="color:var(--text-sub);background:none;border:0;padding:0;text-decoration:none;font-size:inherit" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Manage in More \u203A Deploy</a></div>`;
   }
-  async function defaultFetch(u) {
-    const r = await fetch(u);
+  async function defaultFetch(u, init) {
+    const r = await fetch(u, init);
     if (!r.ok)
       throw new Error(u + " \u2192 " + r.status);
     return r.json();
@@ -13225,26 +13778,26 @@ ${log || ""}`;
     }));
     return states;
   }
-  async function loadEnvironments(root2, fetcher) {
+  async function loadEnvironments(root2, fetcher, opts) {
     const host = root2.querySelector('[data-ref="overview.environments"]');
     if (!host)
       return null;
     const f = fetcher || defaultFetch;
-    if (host.style)
-      host.style.minHeight = "220px";
-    host.innerHTML = '<div class="skel-block" role="status" aria-busy="true" aria-label="Loading environments"><div class="skel skel-row" style="width:92%"></div><div class="skel skel-row" style="width:80%"></div></div>';
-    try {
-      const data = await f("/api/deploy/overview");
+    const sec = createSection({
+      host,
+      statusEl: root2.querySelector('[data-ref="overview.environments.status"]'),
+      label: "Loading environments\u2026",
+      noun: "environments",
+      shimmer: () => shimmerTableHtml(COLUMNS2, ["40%", "60%", "60%", "60%", "40%", "50%"], 3)
+    });
+    return sec.load(({ signal }) => f("/api/deploy/overview", signal ? { signal } : void 0), async (data) => {
       const reg = data && Array.isArray(data.registered) ? new Set(data.registered) : null;
       const cards = (data && data.environments || []).filter((c) => c && c.project && c.env && (!reg || reg.has(c.project)));
-      host.innerHTML = tableHtml2(cards, {});
+      const projects = data && Array.isArray(data.projects) ? data.projects.filter((p) => !reg || reg.has(p.project)) : null;
+      host.innerHTML = tableHtml2(cards, {}, projects);
       const states = await loadStates(cards, f);
-      host.innerHTML = tableHtml2(cards, states);
-      return data;
-    } catch (e) {
-      host.innerHTML = '<p class="ov-error" role="alert">Could not load environments: ' + esc3(e.message) + "</p>";
-      return null;
-    }
+      host.innerHTML = tableHtml2(cards, states, projects);
+    }, opts);
   }
 
   // apps/dashboard/static/src/index.js

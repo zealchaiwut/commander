@@ -28,7 +28,7 @@ test("AC1: title and subtitle are in-flow siblings in a column container (no abs
   }
 });
 
-const host = { innerHTML: "" };
+const host = { innerHTML: "", setAttribute() {}, removeAttribute() {} };
 const root = { querySelector: (s) => (s === '[data-ref="overview.environments"]' ? host : null) };
 const card = (project, env, extra = {}) => ({ project, env, branch: "main", git_sha: "abcdef1234567", port: 8000, host: "local", commits_behind: 0, ...extra });
 

@@ -170,6 +170,16 @@ projects (`registered` in `GET /api/deploy/overview`), drift first with the rest
 under an expander, with reserved height. Sidebar rows show a status tag and a
 status-driven dot colour with an aria-label (#2839, #2840).
 
+Sprint 1068 additions (#3103-#3109): a loading state with a still-loading hint
+(10 s) and timeout (45 s); a header **Sign off all** button when 2+ sprints are
+finished; **Skip** on Not ready rows (`POST /api/overview/skip`, `/unskip`),
+which lapses when the sprint's tickets change; a provider pill on running runs;
+one colour per project from `project_colors.py` (status stays in the pill); and
+Environments listing every project, with display-only UAT rows for lookout and
+viral-radar. Overview attention rows carry `color`; `GET /api/overview` returns
+`skipped`. Token usage rows record `provider` (`ica` / `subscription` /
+`unknown`).
+
 ### Time tracking
 
 Each ticket row in a sprint block shows elapsed wall-clock time (updated live

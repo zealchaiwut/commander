@@ -397,6 +397,9 @@ def init_db():
             # Legacy: written by the removed claude-proxy/ICA routing. Kept so
             # existing databases need no migration; nothing reads or writes it.
             ("ccproxy_profile", "TEXT"),
+            # Provider actually used for the call: 'ica' | 'subscription' (#3104).
+            # NULL on older rows; those are reported as 'unknown', never guessed.
+            ("provider", "TEXT"),
         ]:
             try:
                 conn.execute(f"ALTER TABLE token_usage ADD COLUMN {col} {coltype}")
@@ -438,6 +441,7 @@ def init_db():
         _create_advisor_suggestions_table(conn)
         _create_advisor_look_ahead_table(conn)
         _create_advisor_dismissed_table(conn)
+        _create_skipped_sprints_table(conn)
         _create_repair_actions_table(conn)
         conn.commit()
         # Stamp the schema level (never downgrade a DB written by a newer build).
@@ -1981,6 +1985,47 @@ def _create_advisor_dismissed_table(conn: sqlite3.Connection) -> None:
     )
 
 
+def _create_skipped_sprints_table(conn: sqlite3.Connection) -> None:
+    """Server-side "Skip" marks for Not ready sprints (issue #3106)."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skipped_sprints (
+            project    TEXT NOT NULL,
+            sprint     TEXT NOT NULL,
+            signature  TEXT NOT NULL,
+            skipped_at TEXT NOT NULL,
+            PRIMARY KEY (project, sprint)
+        )
+    """)
+
+
+def list_skipped_sprints() -> dict[tuple[str, str], str]:
+    """``{(repo, sprint): signature}``; empty when the table is unreadable."""
+    try:
+        with get_conn() as conn:
+            _create_skipped_sprints_table(conn)
+            return {(r["project"], r["sprint"]): r["signature"]
+                    for r in conn.execute("SELECT project, sprint, signature FROM skipped_sprints")}
+    except sqlite3.Error:
+        return {}
+
+
+def set_skipped_sprint(project: str, sprint: str, signature: str) -> None:
+    with get_conn() as conn:
+        _create_skipped_sprints_table(conn)
+        conn.execute(
+            "INSERT OR REPLACE INTO skipped_sprints (project, sprint, signature, skipped_at) "
+            "VALUES (?, ?, ?, ?)",
+            (project, sprint, signature, datetime.now(timezone.utc).isoformat()))
+        conn.commit()
+
+
+def delete_skipped_sprint(project: str, sprint: str) -> None:
+    with get_conn() as conn:
+        _create_skipped_sprints_table(conn)
+        conn.execute("DELETE FROM skipped_sprints WHERE project=? AND sprint=?", (project, sprint))
+        conn.commit()
+
+
 def _duration_between(started_at: str | None, finished_at: str | None) -> int | None:
     """Whole seconds between two ISO timestamps, or None if either is unusable."""
     if not started_at or not finished_at:
@@ -3125,17 +3170,19 @@ def record_token_usage(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     run_id: str | None = None,
+    provider: str | None = None,
 ) -> None:
     now = utc_now()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO token_usage
                (session_id, project, input_tokens, output_tokens, recorded_at,
-                agent_role, model_name, cache_read_tokens, cache_write_tokens, run_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                agent_role, model_name, cache_read_tokens, cache_write_tokens, run_id,
+                provider)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (session_id, project, input_tokens, output_tokens, now,
              agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0,
-             run_id),
+             run_id, provider),
         )
         conn.commit()
 

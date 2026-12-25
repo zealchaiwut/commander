@@ -43,6 +43,14 @@ def _failure_reasons(repo: str, project_root: Path) -> dict[int, str]:
     return reasons
 
 
+def _color_of(repo: str) -> str:
+    """The project's one colour, from the same source as the sidebar (#3108)."""
+    from home_service import _project_identity  # noqa: PLC0415
+    import projects as _projects  # noqa: PLC0415
+    proj = next((p for p in _projects.load_projects() if p.get("repo") == repo), {})
+    return _project_identity(repo, proj, repo.split("/")[-1])["color"]
+
+
 def _sprint_failures(repo: str, project_root: Path) -> list[dict]:
     """Sprint-level (wrap-up) failures, one per sprint — newest run wins (#2994)."""
     from services.sprint_manager.dispatch_runner import list_dispatch_runs  # noqa: PLC0415
@@ -237,7 +245,7 @@ def build_projects_status(app, project: Optional[str] = None) -> dict:
             except HTTPException:
                 continue
     body: dict = {"projects": [
-        {"project": r, "running": _running(r, root),
+        {"project": r, "color": _color_of(r), "running": _running(r, root),
          "needs_attention": _needs_attention(r, root)}
         for r, root in entries
     ]}

@@ -3,10 +3,13 @@
  * Rows come from GET /api/overview/projects; nothing is hard-coded.
  */
 import { esc } from "./needs-attention.js";
+import { swatchHtml } from "../shared/project-color.js";
+import { providerPillHtml } from "../shared/provider-pill.js";
+import { createSection, shimmerTableHtml } from "../shared/loading.js";
 
 export const EMPTY = "—";
 
-export const COLUMNS = ["Project", "Status", "Current sprint", "Progress", "Now on", "Started by",
+export const COLUMNS = ["Project", "Status", "Current sprint", "Progress", "Now on",
   "Last run", "Backlog", "1st pass"];
 
 const STATUS_LABEL = { running: "Running", idle: "Idle", "uat-pending": "UAT pending" };
@@ -132,13 +135,13 @@ export function rowHtml(p) {
   const status = STATUS_LABEL[p.status] || val(p.status);
   const now = p.now_on ? (p.now_on.issue != null ? "#" + p.now_on.issue + " " : "") + val(p.now_on.step) : EMPTY;
   return '<tr data-ref="overview.projects-table.row" data-repo="' + esc(p.repo) + '">' +
-    '<td data-ref="overview.projects-table.project"><strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' +
+    '<td data-ref="overview.projects-table.project">' + swatchHtml(p.color) + '<strong>' + esc(val(p.name)) + '</strong><div class="ovt-mono ovt-sub">' +
     esc(val(p.repo)) + "</div></td>" +
-    '<td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + "</span></td>" +
+    '<td data-ref="overview.projects-table.status"><span class="ov-chip" data-status="' + esc(p.status) + '">' + esc(status) + "</span>" +
+      (p.status === "running" ? providerPillHtml(p.provider) : "") + "</td>" +
     '<td data-ref="overview.projects-table.sprint">' + sprintCellHtml(p) + "</td>" +
     '<td data-ref="overview.projects-table.progress">' + progressHtml(shownCounts(p)) + "</td>" +
     '<td data-ref="overview.projects-table.now-on">' + esc(now) + "</td>" +
-    '<td data-ref="overview.projects-table.started-by">' + esc(startedByText(p)) + "</td>" +
     '<td data-ref="overview.projects-table.last-run">' + esc(lastRunText(p)) + "</td>" +
     '<td data-ref="overview.projects-table.backlog">' + esc(val(p.backlog)) + "</td>" +
     '<td data-ref="overview.projects-table.first-pass">' + esc(fmtPct(p.first_pass_rate)) + "</td></tr>";
@@ -151,16 +154,16 @@ export function tableHtml(projects) {
       '<tr><td colspan="' + COLUMNS.length + '" class="ov-empty">No projects.</td></tr>') + "</tbody></table>";
 }
 
-export async function loadProjects(root, fetcher) {
+export async function loadProjects(root, fetcher, opts) {
   const host = root.querySelector('[data-ref="overview.projects-table"]');
   if (!host) return null;
-  const f = fetcher || (async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(u + " → " + r.status); return r.json(); });
-  try {
-    const data = await f("/api/overview/projects");
+  const f = fetcher || (async (u, init) => { const r = await fetch(u, init); if (!r.ok) throw new Error(u + " → " + r.status); return r.json(); });
+  const sec = createSection({
+    host, statusEl: root.querySelector('[data-ref="overview.projects.status"]'),
+    label: "Loading projects…", noun: "projects",
+    shimmer: () => shimmerTableHtml(COLUMNS, ["70%", "60%", "50%", "70%", "50%", "50%", "30%", "30%"], 4),
+  });
+  return sec.load(({ signal }) => f("/api/overview/projects", { signal }), (data) => {
     host.innerHTML = tableHtml(data.projects);
-    return data;
-  } catch (e) {
-    host.innerHTML = '<p class="ov-error" role="alert">Could not load projects: ' + esc(e.message) + "</p>";
-    return null;
-  }
+  }, opts);
 }

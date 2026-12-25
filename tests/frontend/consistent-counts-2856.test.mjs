@@ -12,7 +12,7 @@ const att = { count: 2, needs_attention_count: 2, rows, last_results: [], summar
 
 function fakeRoot() {
   const els = {};
-  const mk = (k) => (els[k] = els[k] || { textContent: "", innerHTML: "" });
+  const mk = (k) => (els[k] = els[k] || { textContent: "", innerHTML: "", setAttribute() {}, removeAttribute() {} });
   return { els, querySelector: (s) => mk(s) };
 }
 

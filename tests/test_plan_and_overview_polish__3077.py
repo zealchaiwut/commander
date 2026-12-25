@@ -123,5 +123,5 @@ def test_ac7_overview_titles_and_running_sprint_link():
                         run:T.sprintCellHtml({status:'running',sprint:'sprint-190',slug:'commander',repo:'o/commander'})};""")
     assert "Sprint 190 · 1 ticket missing AC" in out["sprint"]
     assert "Not ready: " not in out["sprint"]
-    assert "#7 T — failed" in out["ticket"]
+    assert "#7 T · failed" in out["ticket"]
     assert "sprint=190" in out["run"] and "view=run" in out["run"] and "<a " in out["run"]

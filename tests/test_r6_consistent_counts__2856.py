@@ -35,7 +35,7 @@ def _client():
 
 def _patches():
     return [
-        patch.object(overview, "collect_attention_rows", lambda: list(ROWS)),
+        patch.object(overview, "_all_attention_rows", lambda: list(ROWS)),
         patch.object(sidebar, "_collect_attention_rows", lambda: list(ROWS)),
         patch.object(db, "get_mirrored_issues", lambda repo: [dict(i) for i in ISSUES]),
         patch.object(projects, "load_projects", lambda: [dict(p) for p in PROJ]),

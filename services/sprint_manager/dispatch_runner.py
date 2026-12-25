@@ -1375,6 +1375,7 @@ def default_spawn(
         step, issue or None,
         on_wait=lambda: _set_status(llm_slots.WAIT_STATUS),
         on_acquired=lambda: _set_status(None),
+        project=repo,
     ):
         ok, detail = _spawn_agent(step, issue, repo, **kwargs)
         if not ok and str(detail).startswith(STOPPED_FROM_OUTSIDE):

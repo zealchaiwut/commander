@@ -397,6 +397,9 @@ def init_db():
             # Legacy: written by the removed claude-proxy/ICA routing. Kept so
             # existing databases need no migration; nothing reads or writes it.
             ("ccproxy_profile", "TEXT"),
+            # Provider actually used for the call: 'ica' | 'subscription' (#3104).
+            # NULL on older rows; those are reported as 'unknown', never guessed.
+            ("provider", "TEXT"),
         ]:
             try:
                 conn.execute(f"ALTER TABLE token_usage ADD COLUMN {col} {coltype}")
@@ -3167,17 +3170,19 @@ def record_token_usage(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     run_id: str | None = None,
+    provider: str | None = None,
 ) -> None:
     now = utc_now()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO token_usage
                (session_id, project, input_tokens, output_tokens, recorded_at,
-                agent_role, model_name, cache_read_tokens, cache_write_tokens, run_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                agent_role, model_name, cache_read_tokens, cache_write_tokens, run_id,
+                provider)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (session_id, project, input_tokens, output_tokens, now,
              agent_role, model_name, cache_read_tokens or 0, cache_write_tokens or 0,
-             run_id),
+             run_id, provider),
         )
         conn.commit()
 

@@ -13722,7 +13722,6 @@ ${log || ""}`;
   }
   var NOT_SET_UP = "Not set up yet \xB7 Set up in More \u203A Deploy";
   function headingRow(info, first) {
-    const color = info.color || "var(--text-muted)";
     return '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc5(info.project) + '"><th colspan="' + COLUMNS2.length + '" scope="colgroup" style="text-align:left;background:var(--surface-2);border-top:' + (first ? "0" : "3px solid var(--border)") + ";padding:" + (first ? "10px" : "22px") + ' 10px 10px">' + swatchHtml(info.color) + '<strong data-ref="overview.environments.name" style="font-size:17px;font-weight:700;color:var(--text)">' + esc5(info.name) + "</strong>" + (info.repo ? ' <span data-ref="overview.environments.repo" class="ovt-mono" style="font-size:13px;font-weight:400;margin-left:6px">' + esc5(info.repo) + "</span>" : "") + "</th></tr>";
   }
   function groupsFor(cards, projects) {

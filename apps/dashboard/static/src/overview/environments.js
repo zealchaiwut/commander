@@ -65,7 +65,6 @@ const NOT_SET_UP = "Not set up yet · Set up in More › Deploy";
 
 /** Group heading: color square, name 17px bold, repo 13px; thicker top line + space above. */
 function headingRow(info, first) {
-  const color = info.color || "var(--text-muted)";
   return '<tr class="ovt-project" data-ref="overview.environments.group" data-project="' + esc(info.project) + '">' +
     '<th colspan="' + COLUMNS.length + '" scope="colgroup" style="text-align:left;background:var(--surface-2);' +
     "border-top:" + (first ? "0" : "3px solid var(--border)") + ";padding:" + (first ? "10px" : "22px") + ' 10px 10px">' +

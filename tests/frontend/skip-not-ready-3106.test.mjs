@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { skippedHtml, rowHtml, renderAttention } from "../../apps/dashboard/static/src/overview/needs-attention.js";
 
 const row = { id: "r1", kind: "not_ready", repo: "o/a", project: "Perf Coach", sprint: "sprint-197", reason: "Not ready: no AC",
-  actions: [{ type: "skip", label: "Skip" }, { type: "fix_readiness", label: "Fix readiness", href: "/x" }] };
+  actions: [{ type: "fix_readiness", label: "Fix readiness", href: "/x" }, { type: "skip", label: "Skip" }] };
 
 test("Skip button renders beside Fix readiness", () => {
   const h = rowHtml(row, Date.now());
   assert.match(h, /data-action="skip"[^>]*>Skip</);
-  assert.ok(h.indexOf('data-action="skip"') < h.indexOf('data-action="fix_readiness"'));
+  assert.ok(h.indexOf('data-action="fix_readiness"') < h.indexOf('data-action="skip"'));
 });
 
 test("skipped line reads '1 skipped: Perf Coach Sprint 197 · Show' and Show lists Bring back", () => {

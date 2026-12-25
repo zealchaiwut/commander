@@ -57,7 +57,7 @@ def test_ac1_skip_action_on_not_ready_with_immediate_effect(client, world):
     assert nr, rows
     types = [a["type"] for a in nr[0]["actions"]]
     assert "skip" in types and "fix_readiness" in types
-    assert types.index("skip") < types.index("fix_readiness")
+    assert types.index("fix_readiness") < types.index("skip")
     a = next(a for a in nr[0]["actions"] if a["type"] == "skip")
     r = client.post(a["url"], json=a["body"])
     assert r.status_code == 200

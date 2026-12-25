@@ -248,9 +248,9 @@ def _project_rows(proj: dict) -> list[dict]:
                        reason="Not ready: " + ", ".join(rd["failing"]),
                        readiness=rd)
             rows[-1]["signature"] = _ticket_signature(by_sprint.get(s, []))
-            rows[-1]["actions"].insert(0, {"type": "skip", "label": "Skip", "method": "POST",
-                                           "url": "/api/overview/skip",
-                                           "body": {"project": repo, "sprint": s}})
+            rows[-1]["actions"].append({"type": "skip", "label": "Skip", "method": "POST",
+                                        "url": "/api/overview/skip",
+                                        "body": {"project": repo, "sprint": s}})
     return rows
 
 

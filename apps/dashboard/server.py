@@ -131,7 +131,7 @@ async def _timeout_loop() -> None:
     while True:
         await asyncio.sleep(_TIMEOUT_CHECK_INTERVAL)
         try:
-            count = db.timeout_idle_agents(AGENT_IDLE_TIMEOUT_SECONDS)
+            count = await asyncio.to_thread(db.timeout_idle_agents, AGENT_IDLE_TIMEOUT_SECONDS)
             if count:
                 from routers.logs_service import broadcast as _bc  # noqa: PLC0415
                 await _bc({"type": "update", "event": {"event_type": "agent_timeout", "count": count}})

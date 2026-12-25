@@ -7,7 +7,7 @@ endpoints belong here in ``routers/``, never in ``server.py`` (COMMANDER_GATE_MO
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter
 from pydantic import BaseModel
 
 from . import sprint_history_service
@@ -97,8 +97,7 @@ def _attention_repo(project: str | None) -> str | None:
 
 
 @router.get("/api/sprints/history", response_model=SprintHistoryResponse)
-def get_sprint_history(
-    background_tasks: BackgroundTasks,
+async def get_sprint_history(
     offset: int = 0,
     limit: int = 20,
     project: str | None = None,
@@ -111,20 +110,27 @@ def get_sprint_history(
     ``active_only`` returns actionable sprints + the few most-recent closed ones
     (the History pane's default fast view).
     """
-    result = sprint_history_service.get_sprint_history(
-        offset=offset,
-        limit=limit,
-        project=project,
-        active_only=active_only,
-        include_deleted=include_deleted,
-        cursor=cursor,
-    )
+    import asyncio  # noqa: PLC0415
     from . import counts_service  # noqa: PLC0415
-    result["history_total"] = result.get("total")
-    try:
-        result["needs_attention_count"] = counts_service.needs_attention_count(_attention_repo(project))
-    except Exception:
-        result["needs_attention_count"] = None
+
+    def _collect() -> dict:
+        # Blocking DB work: keep it off the event loop now the handler is async.
+        result = sprint_history_service.get_sprint_history(
+            offset=offset,
+            limit=limit,
+            project=project,
+            active_only=active_only,
+            include_deleted=include_deleted,
+            cursor=cursor,
+        )
+        result["history_total"] = result.get("total")
+        try:
+            result["needs_attention_count"] = counts_service.needs_attention_count(_attention_repo(project))
+        except Exception:
+            result["needs_attention_count"] = None
+        return result
+
+    result = await asyncio.to_thread(_collect)
     if project:
 
         async def _broadcast(data: dict):
@@ -132,11 +138,8 @@ def get_sprint_history(
 
             await srv.broadcast(data)
 
-        background_tasks.add_task(
-            sprint_reconcile_service.reconcile_project_background,
-            project,
-            _broadcast,
-        )
+        # Detached, not a BackgroundTask: those hold the response open (#3113).
+        sprint_reconcile_service.schedule_reconcile(project, _broadcast)
     return result
 
 

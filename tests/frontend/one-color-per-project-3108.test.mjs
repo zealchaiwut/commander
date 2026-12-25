@@ -24,7 +24,7 @@ test("AC3 tag, projects table and environments use the same colour", () => {
     created_at: new Date(Date.now() - 4 * 3600e3).toISOString(), actions: [] };
   assert.match(attRow(row, Date.now()), /data-ref="ov.attention.project-tag" data-color="#0D9488" style="background:#0D9488/);
   assert.match(projRow({ repo: "o/lookout", name: "Lookout", color: "#0D9488", status: "idle" }), /ov-sq" data-ref="ov.project-color" data-color="#0D9488"/);
-  assert.match(envTable([{ project: "lookout", env: "uat", repo: "o/lookout", color: "#0D9488", commits_behind: 0 }], {}), /ov-sq" data-ref="ov.project-color" data-color="#0D9488"/);
+  assert.match(envTable([{ project: "lookout", env: "uat", repo: "o/lookout", commits_behind: 0 }], {}, [{ project: "lookout", name: "Lookout", repo: "o/lookout", color: "#0D9488" }]), /ov-sq" data-ref="ov.project-color" data-color="#0D9488"/);
 });
 
 test("AC5 attention line is 'Sprint N · reason · age' after chip and tag", () => {

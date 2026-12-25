@@ -19,7 +19,7 @@ test("heading styles, not-set-up row, order and display names", () => {
   assert.match(html, /background:var\(--surface-2\)/);
   assert.ok(html.includes("Not set up yet · Set up in More › Deploy"));
   assert.equal((html.match(/overview\.environments\.not-set-up/g) || []).length, 1);
-  assert.equal((html.match(/overview\.environments\.swatch/g) || []).length, 3);
+  assert.equal((html.match(/ov\.project-color/g) || []).length, 3);
 });
 test("no projects list falls back to per-card groups", () => {
   assert.equal(groupsFor([card("a", "uat")], null).length, 1);

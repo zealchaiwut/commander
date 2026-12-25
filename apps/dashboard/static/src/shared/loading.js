@@ -159,7 +159,7 @@ export function createSection(opts) {
         }),
       ]);
       if (my !== seq) return null;
-      render(data);
+      await render(data);
       hasData = true;
       return data;
     } catch (e) {

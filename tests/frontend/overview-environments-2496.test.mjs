@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { loadEnvironments, driftInfo, rowHtml } from "../../apps/dashboard/static/src/overview/environments.js";
 
 function root() {
-  const host = { innerHTML: "" };
+  const host = { innerHTML: "", setAttribute() {}, removeAttribute() {} };
   return { host, querySelector: (s) => (s === '[data-ref="overview.environments"]' ? host : null) };
 }
 const card = (project, env, extra = {}) => ({ project, env, branch: "main", git_sha: "abcdef1234567", port: 8000, host: "local", commits_behind: 0, ...extra });
@@ -42,7 +42,7 @@ test("loading state shown first, empty state, error state", async () => {
   const r = root(); let seen;
   const p = loadEnvironments(r, async (u) => { seen = r.host.innerHTML; return { environments: [] }; });
   await p;
-  assert.match(seen, /Loading/);
+  assert.match(seen, /ld-shimmer/); // #3103: loading is a shimmer skeleton
   assert.match(r.host.innerHTML, /No projects/);
   const r2 = root();
   await loadEnvironments(r2, async () => { throw new Error("down"); });

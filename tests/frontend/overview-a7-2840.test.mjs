@@ -49,7 +49,7 @@ test("ac4 sidebar dot class and aria-label from status", () => {
 const card = (project, env, extra = {}) => ({ project, env, branch: "x", git_sha: "abcdef1234567", port: 1, commits_behind: 0, host: "local", ...extra });
 
 test("ac5 no request for project not in registry", async () => {
-  const host = { innerHTML: "", style: {} };
+  const host = { innerHTML: "", style: {}, setAttribute() {}, removeAttribute() {} };
   const root = { querySelector: () => host };
   const urls = [];
   await loadEnvironments(root, async (u) => {
@@ -62,8 +62,8 @@ test("ac5 no request for project not in registry", async () => {
 });
 
 test("ac6 environments lists prd then uat, both visible, no expander (updated #2861)", async () => {
-  const host = { innerHTML: "", style: {} };
-  await loadEnvironments({ querySelector: () => host }, async (u) => {
+  const host = { innerHTML: "", style: {}, setAttribute() {}, removeAttribute() {} };
+  await loadEnvironments({ querySelector: (s) => (s === '[data-ref="overview.environments"]' ? host : null) }, async (u) => {
     if (u === "/api/deploy/overview") return { registered: ["a"], environments: [card("a", "uat", { commits_behind: 45 }), card("a", "prd")] };
     return { state: "running" };
   });

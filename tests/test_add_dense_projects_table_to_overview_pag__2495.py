@@ -165,7 +165,7 @@ import('{JS}').then(m => {{
         for bad in ("undefined", "null", "NaN"):
             assert bad not in h
     assert o["ui"] == "UI" and o["cc"] == "Claude Code" and o["none"] == "—"
-    assert "unknown" in o["htmlN"]
+    assert "unknown" not in o["htmlN"]  # "Started by" column removed by #3108
 
 
 def test_bundle_served_and_overview_mounts_table(env):

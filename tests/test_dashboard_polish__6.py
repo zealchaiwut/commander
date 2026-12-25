@@ -454,4 +454,6 @@ class TestAC4NewProjectModal:
         assert "owner/new-proj" in repos, f"New project not in saved file. Repos: {repos}"
         assert proj["repo"] == "owner/new-proj"
         assert proj["icon"] == "ti-star"
-        assert proj["color"] == "green"
+        # A new project gets the first palette color not in use, not the picked one (#3108)
+        assert proj["color"] == "#8B5CF6"
+        assert saved[1]["color"] == "#8B5CF6"

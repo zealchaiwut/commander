@@ -23,7 +23,7 @@ def _rows(n):
 @pytest.mark.parametrize("n", [0, 1, 4])
 def test_server_count_equals_rows(n):
     rows = _rows(n)
-    with patch.object(overview, "collect_attention_rows", return_value=rows), \
+    with patch.object(overview, "_all_attention_rows", return_value=rows), \
          patch.object(overview.projects_module, "load_projects", return_value=[]):
         r = TestClient(server.app).get("/api/overview/attention")
     assert r.status_code == 200
@@ -35,7 +35,7 @@ def test_server_count_equals_rows(n):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node missing")
 def test_server_count_matches_client_rendered_rows():
     rows = _rows(3)
-    with patch.object(overview, "collect_attention_rows", return_value=rows), \
+    with patch.object(overview, "_all_attention_rows", return_value=rows), \
          patch.object(overview.projects_module, "load_projects", return_value=[]):
         d = TestClient(server.app).get("/api/overview/attention").json()
     js = ("import {snapshotRows} from %s; const d=JSON.parse(process.argv[1]);"

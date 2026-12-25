@@ -56,3 +56,5 @@ effect on the **next page refresh** without a server restart. ES modules under
 - Sprint board column ordering and CSS classes — the sprint manager and tests reference these class names.
 
 <!-- needs-review: sprint-sprint-1046 — directory had changes; review and update this file -->
+
+<!-- needs-review: sprint-1069 — directory had changes; review and update this file -->

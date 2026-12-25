@@ -95,6 +95,15 @@ class StepOutcome:
         }
 
 
+def _run_provider() -> Optional[str]:
+    """Provider for a new run — same source as the usage rows (OV2, #3104)."""
+    try:
+        from services.sprint_manager import llm_slots  # noqa: PLC0415
+        return "ica" if llm_slots.effective_provider() == "ica" else "subscription"
+    except Exception:  # noqa: BLE001 — unknown rather than guessed
+        return None
+
+
 @dataclass
 class DispatchRun:
     run_id: str
@@ -155,6 +164,9 @@ class DispatchRun:
     sprint_failure: Optional[dict] = None
     # Test ids behind a full_suite failure, for the Run page (#3083).
     sprint_failure_tests: Optional[list] = None
+    # Provider the run started on, from llm_slots.effective_provider() (#3107):
+    # "ica" | "subscription". None on runs recorded before this field existed.
+    provider: Optional[str] = None
 
     def active_steps(self) -> list[dict]:
         """Every in-flight step: both agents when pipelined, else the one current step."""
@@ -206,6 +218,7 @@ class DispatchRun:
             "resumed_at": self.resumed_at,
             "resumed_by": self.resumed_by,
             "restart_pending_resume": self.restart_pending_resume,
+            "provider": self.provider,
         }
 
     def remaining(self) -> list[int]:
@@ -464,6 +477,7 @@ def dispatch_live_fields(run: dict) -> dict:
         "reviewer_findings": run.get("reviewer_findings"),
         "reviewer_follow_ups": run.get("reviewer_follow_ups") or [],
         "reviewer_warning": run.get("reviewer_warning"),
+        "provider": run.get("provider"),
     }
 
 
@@ -3106,6 +3120,7 @@ def start_run(
         started_by=started_by,
         stop_on_failure=stop_on_failure,
         cwd=str(cwd),
+        provider=_run_provider(),
         resumed_from=resumed_from,
         resumed_at=_now() if resumed_from else None,
         # Request override wins; else sprint.yaml ``dispatch.pipeline``; default sequential.

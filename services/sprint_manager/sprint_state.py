@@ -69,19 +69,21 @@ def running_sprints(project: Optional[str] = None, repo_root: Optional[Path] = N
     out: list[dict] = []
     seen: set[tuple[str, str]] = set()
 
-    def add(repo: str, label: str, source: str, run_id=None, started_at=None) -> None:
+    def add(repo: str, label: str, source: str, run_id=None, started_at=None,
+            provider=None) -> None:
         if not repo or not label or (repo, label) in seen:
             return
         if project and not _same_repo(repo, project):
             return
         seen.add((repo, label))
         out.append({"project": repo, "sprint_label": label, "pid": None,
-                    "source": source, "run_id": run_id, "started_at": started_at})
+                    "source": source, "run_id": run_id, "started_at": started_at,
+                    "provider": provider})
 
     for root in roots:
         for run in list_dispatch_runs(root):
             add(run.get("repo") or "", run.get("sprint_label") or "", "dispatch",
-                run.get("run_id"), run.get("started_at"))
+                run.get("run_id"), run.get("started_at"), run.get("provider"))
         rt = runtime_dir(root)
         if not rt.is_dir():
             continue

@@ -175,8 +175,9 @@ def test_bundle_served_and_overview_mounts_table(env):
     # Executing the real module: loadProjects renders one row per API project.
     script = f"""
 import('{JS}').then(async m => {{
-  const host = {{innerHTML: ''}};
-  const root = {{querySelector: () => host}};
+  const host = {{innerHTML: '', setAttribute() {{}}, removeAttribute() {{}}}};
+  const status = {{innerHTML: '', setAttribute() {{}}, removeAttribute() {{}}, querySelector: () => null}};
+  const root = {{querySelector: (s) => s.includes('projects.status') ? status : host}};
   await m.loadProjects(root, async () => ({{projects: [{{repo:'o/a',name:'a',status:'idle',counts:{{}}}},
     {{repo:'o/b',name:'b',status:'running',counts:{{done:1,total:2}}}}]}}));
   console.log((host.innerHTML.match(/<tr data-ref/g) || []).length);

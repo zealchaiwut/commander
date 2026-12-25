@@ -267,7 +267,7 @@ async def _timeout_loop() -> None:
     while True:
         await asyncio.sleep(_TIMEOUT_CHECK_INTERVAL)
         try:
-            count = db.timeout_idle_agents(AGENT_IDLE_TIMEOUT_SECONDS)
+            count = await asyncio.to_thread(db.timeout_idle_agents, AGENT_IDLE_TIMEOUT_SECONDS)
             if count:
                 await broadcast({"type": "update", "event": {"event_type": "agent_timeout", "count": count}})
         except Exception:
@@ -828,12 +828,12 @@ async def _periodic_orphan_sweep_loop() -> None:
     while True:
         await asyncio.sleep(300)
         try:
-            projects = projects_module.load_projects()
-            _sweep_plan_json_states(projects)
+            projects = await asyncio.to_thread(projects_module.load_projects)
+            await asyncio.to_thread(_sweep_plan_json_states, projects)
         except Exception as exc:
             print(f"[periodic-sweep] unexpected error: {exc}")
         try:
-            _sweep_orphan_db_running_rows()
+            await asyncio.to_thread(_sweep_orphan_db_running_rows)
         except Exception as exc:
             print(f"[periodic-sweep] db-running sweep error: {exc}")
 

@@ -692,6 +692,22 @@ def _regen_target(repo: str, project_root: Path) -> dict:
     return {"repo_root": repo_root, "python": python, "commander_dir": cdir}
 
 
+def auto_record_enabled() -> bool:
+    """Single reading of COMMANDER_BASELINE_AUTO_RECORD (issue #3112).
+
+    Off for 0/false/no (case-insensitive); on when unset or anything else.
+    Manual recording via scripts/record_test_baseline.py ignores this.
+    """
+    val = os.environ.get("COMMANDER_BASELINE_AUTO_RECORD", "1").strip().lower()
+    return val not in ("0", "false", "no")
+
+
+MANUAL_RECORD_HINT = (
+    "record one by hand with: scripts/record_test_baseline.py --repo {repo} "
+    "--ref develop --worktree"
+)
+
+
 def regenerate_baseline_after_sprint_merge(
     repo: str,
     project_root: Path,
@@ -718,7 +734,8 @@ def regenerate_baseline_after_sprint_merge(
 
     Opt out with COMMANDER_BASELINE_AUTO_RECORD=0. Returns True when launched.
     """
-    if os.environ.get("COMMANDER_BASELINE_AUTO_RECORD", "1").strip() in ("0", "false", "no"):
+    if not auto_record_enabled():
+        _log.info("baseline re-record skipped for %s: COMMANDER_BASELINE_AUTO_RECORD is off", repo)
         return False
     import sys
 

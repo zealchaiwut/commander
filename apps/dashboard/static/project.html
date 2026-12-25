@@ -10224,6 +10224,28 @@
               <span class="settings-hint">Runs <code>gh auth login</code> on this machine. Scopes: repo, read:org, gist.</span>
             </div>
 
+            <div class="settings-section ds-card" id="backup-status-section">
+              <div class="ds-card__head"><h3>Settings backup</h3></div>
+              <div class="settings-row">
+                <span class="settings-hint" id="backup-status-last" role="status" aria-live="polite">Checking…</span>
+                <span class="settings-hint" id="backup-status-error" role="alert" style="color:#b45309;font-weight:600" hidden></span>
+              </div>
+              <script>
+              (function () {
+                fetch('/api/backup/status').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+                  var last = document.getElementById('backup-status-last');
+                  var err = document.getElementById('backup-status-error');
+                  if (!d || !last) { if (last) last.textContent = 'Backup status unavailable.'; return; }
+                  last.textContent = d.last_backup_at ? 'Last backup: ' + new Date(d.last_backup_at).toLocaleString() : 'No successful backup yet.';
+                  if (d.last_error) {
+                    err.textContent = 'Last error' + (d.last_error_at ? ' (' + new Date(d.last_error_at).toLocaleString() + ')' : '') + ': ' + d.last_error;
+                    err.hidden = false;
+                  }
+                }).catch(function () {});
+              })();
+              </script>
+            </div>
+
             <div class="settings-section ds-card">
               <div class="ds-card__head"><h3>Refresh</h3></div>
               <div class="settings-row">

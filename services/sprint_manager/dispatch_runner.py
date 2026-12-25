@@ -1743,7 +1743,17 @@ def _gate_sprint_pr(
         # develop first and compare against that. If it cannot be measured the
         # gate still refuses — a branch never sets its own baseline.
         from services.sprint_manager.baseline_recorder import record_baseline_from_ref
+        from services.sprint_manager.merge_baseline import (
+            MANUAL_RECORD_HINT,
+            auto_record_enabled,
+        )
 
+        if not auto_record_enabled():
+            return False, (
+                f"no baseline recorded for {repo} and automatic recording is off "
+                f"(COMMANDER_BASELINE_AUTO_RECORD=0); "
+                + MANUAL_RECORD_HINT.format(repo=repo)
+            )
         baseline, rec_msg = record_baseline_from_ref(
             repo=repo or "", cwd=cwd, commander_dir=commander_dir,
             ref=target, python=python,

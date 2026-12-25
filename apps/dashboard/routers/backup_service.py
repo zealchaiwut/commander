@@ -31,7 +31,8 @@ def get_backup_status() -> dict:
       "gist_id": "<id>" | null,
       "gist_url": "https://gist.github.com/..." | null,
       "file_count": <int>,
-      "last_error": "<message>" | null
+      "last_error": "<message>" | null,
+      "last_error_at": "<ISO-8601>" | null
     }
     """
     if not BACKUP_AVAILABLE or _backup_module is None:

@@ -42,3 +42,5 @@ metadata. This is the brain of the Commander orchestration layer.
 - Sprint summary GitHub issues — once created they are the permanent sprint record; do not close or edit their bodies.
 
 <!-- needs-review: sprint-1037 — directory had changes; review and update this file -->
+
+<!-- needs-review: sprint-1069 — directory had changes; review and update this file -->

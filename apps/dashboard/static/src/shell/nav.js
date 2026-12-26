@@ -46,6 +46,12 @@ export function failedTicketCount(rows) {
   return ids.size + unnumbered;
 }
 
+/** Sprints needing action now, from GET /api/sprints/history/counts. */
+export function sprintsNeedingActionCount(counts) {
+  const c = counts || {};
+  return ["failed", "partial", "ready", "signoff"].reduce((n, k) => n + (Number(c[k]) > 0 ? Number(c[k]) : 0), 0);
+}
+
 /** Badge presentation: hidden at zero. */
 export function failedBadgeState(count) {
   const n = Number(count) > 0 ? Number(count) : 0;
@@ -186,9 +192,10 @@ export async function refreshFailedBadge() {
     (_cachedFullRepo && _cachedFullRepo[_slug]);
   if (!repo) return;
   try {
-    const resp = await fetch("/api/failures?project=" + encodeURIComponent(repo));
+    // Sprints that need action now (not every ticket that ever failed).
+    const resp = await fetch("/api/sprints/history/counts?project=" + encodeURIComponent(repo));
     if (!resp.ok) return;
-    applyFailedBadge(failedTicketCount(await resp.json()));
+    applyFailedBadge(sprintsNeedingActionCount(await resp.json()));
   } catch (_) {
     /* leave badge as-is */
   }

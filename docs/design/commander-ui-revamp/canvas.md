@@ -145,7 +145,6 @@ Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative
 
 ## UAT fixes 23 Dec
 
-
 | | |
 |---|---|
 | Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc — page "UAT fixes 23 Dec" |
@@ -154,10 +153,10 @@ Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative
 
 ## Decisions
 - **One light theme everywhere** (desktop and mobile). The OS dark setting must not switch any page to dark. A full dark theme, if ever, comes for all pages at once.
-- **Project header**: folder icon + project name + Issues ↗ + env chip, then Live, then **Resync from GitHub** and **Bulk create** (both primary black, same style as the old "+ New sprint"). Removed: empty dropdown, blank grey pill, + New ticket, ··· menu, + New sprint in the tab row. New sprints are created through Bulk create (target "New sprint").
+- **Project header**: folder icon + project name + Issues ↗ (no env chip here on desktop: the one under "Commander" in the sidebar is the only one; mobile keeps its chip because it has no sidebar), then Live, then **Resync from GitHub** and **Bulk create** (both primary black, same style as the old "+ New sprint"). Removed: empty dropdown, blank grey pill, + New ticket, ··· menu, + New sprint in the tab row. New sprints are created through Bulk create (target "New sprint").
 - **Tab counts** (e.g. History) show a number or nothing — never an empty pill.
 - **Plan**: "What to do, in order" only when it has items. **Run overnight** (40 px, indigo outline) sits on the Draft header row, right above the draft list. Empty draft list = one dashed line pointing to Bulk create.
-- **Sprint card**: "not estimated" instead of "0h of 3h" when tickets lack estimates; show draft age ("draft for 22 days") after 7 days. ··· menu: Edit sprint · Move ticket(s) to backlog · Delete empty sprint.
+- **Sprint card**: "not estimated" instead of "0h of 3h" when tickets lack estimates; show draft age ("draft for 22 days") after 7 days. ··· menu: Edit sprint · Move ticket(s) to backlog · Delete sprint (works with tickets in it: they go to the backlog first, after a confirm).
 - **One sprint state**: a sprint waiting for UAT sign-off appears in Plan only as a sign-off item, never also as a "Ready" draft with Run.
 - **Backlog panel** is read-only: count, search, one row of filters (All · Ready · No AC · No estimate · Size ▾), list rows with chips. No drag, no checkboxes, no ···.
 - **Run, nothing running**: baseline line + one idle card (last run, Go to Plan, ▶ Run next ready sprint). No skeleton boxes. 16 px between blocks, 20 px page padding.
@@ -174,3 +173,30 @@ Placeholder data (sprint numbers, ticket titles, times, repairs) is illustrative
 | UF-M-History | Mobile History | 1 project name · 2 no New sprint · 3 sprint search + chips · 4 button sizes |
 
 Placeholder data (sprint numbers, tickets, counts) is illustrative.
+
+## Overview 24 Dec
+
+| | |
+|---|---|
+| Canvas | https://claude.ai/artifact/3sSB9qxGdwP4gpLfyZ9kBc, page "Overview 24 Dec" |
+| Status | approved for ticketing, 2026-12-24 |
+| Files | `OV-*.html/.png` = build from these. `OV-*-changes.html/.png` = same screens with numbered orange boxes, for reviewers |
+
+### Decisions
+- **Loading**: moving bar at the top of the content, spinner + words beside each heading, shimmering rows in the shape of the content. Each section fills in on its own. After 10 s: "Still loading… N s". On failure: the reason + Retry.
+- **Usage chips**: "ICA 0 today" and "Subscription · 5h" are removed. One chip: "ICA n of N slots busy".
+- **Sign off all** covers finished sprints only, through a confirm where each sprint can be unticked.
+- **Skip** on Not ready rows. Skipped sprints collapse into one line with Show. A skipped sprint comes back when its tickets change.
+- **Provider pill** (`claude-ica` violet, `claude` orange) beside Running.
+- **One color per project** everywhere: Commander blue #3B82F6, Perf Coach violet #8B5CF6, Lookout teal #0D9488, Viral Radar orange #F97316. Status is shown by the pill, never by the square.
+- **Projects table**: "Started by" column removed; current sprint is a link.
+- **Environments**: every registered project, 17 px project heading with its color square, repo at 13 px, a thicker line between projects.
+
+### Boards
+| File | Screen | data-ref (change number) |
+|---|---|---|
+| OV-Loading | Overview while loading | ov.loading-bar (1) |
+| OV-Main | Overview | ov.ica-slots (2) · ov.signoff-all (3) · ov.attention, ov.skipped (4) · ov.projects (5) · ov.sidebar-colors (6) · ov.environments (7) |
+| OV-SignoffAll | Sign off all, confirm | ov.signoff-dialog (3) |
+
+Numbers and sprint names are sample data. Viral Radar shows `claude` only to show both pill styles.

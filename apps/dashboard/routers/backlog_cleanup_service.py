@@ -43,7 +43,7 @@ def is_backlog_issue(issue: dict) -> bool:
         return False
     if _issue_sprint_label(issue):
         return False
-    return gc.classify_issue(issue) == "backlog"
+    return gc.is_backlog_ticket(issue)
 
 
 def is_test_issue_title(title: str) -> bool:

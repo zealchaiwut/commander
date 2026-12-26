@@ -910,16 +910,46 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
 
     # 3) Base step ships to develop → close the lineage's work tickets too.
     closed_tickets: list[int] = []
+    moved_to_backlog: list[int] = []
+    move_errors: list[dict] = []
     if is_base:
         try:
             _labels, sprint_issues = srv._bulk_complete_collect_issues(repo, project_root, label)
+            # #3070: only UAT tickets are closed; every other open ticket with the
+            # sprint label goes to the backlog (never closed) so the sprint is not
+            # resurrected as a draft.
+            from routers import signoff_service as _so  # noqa: PLC0415
+            _leftover = []
             for iss in sprint_issues:
+                _names = {l.get("name") for l in iss.get("labels") or [] if isinstance(l, dict)}
+                if not (_names & {"UAT", "UAT-approved", "sprint-summary", "docs"}) and \
+                        not str(iss.get("title", "")).endswith("Executive Summary"):
+                    _leftover.append({
+                        "number": iss["number"], "title": iss.get("title", ""), "url": iss.get("url", ""),
+                        "sprint_labels": sorted(n for n in _names if n and n.startswith(label)),
+                        "needs_rework": False,
+                    })
+                    continue
                 try:
                     srv.github_client.close_issue(iss["number"], repo_name=repo, reason="completed")
                     closed_tickets.append(iss["number"])
                 except Exception:
                     pass
+            if _leftover:
+                try:
+                    moved_to_backlog, move_errors = _so.apply_backlog_moves(repo, _leftover)
+                except Exception as exc:  # noqa: BLE001
+                    move_errors = [{"number": r["number"], "error": str(exc)} for r in _leftover]
         except Exception:
+            pass
+    if move_errors:
+        try:
+            srv._emit_dashboard_event(
+                project=repo, type="sprint_backlog_move_failed", target=label,
+                detail={"sprint_label": label, "errors": move_errors},
+                action_id=str(uuid.uuid4()),
+            )
+        except Exception:  # noqa: BLE001
             pass
 
     # 4) Mark this sprint completed. actor="reconcile" so a superseded ancestor
@@ -963,13 +993,15 @@ def complete_sprint_step(owner: str, repo_name: str, label: str, body: CompleteS
     invalidate_board(repo)
 
     return {
-        "ok": True,
+        "ok": not move_errors,
         "label": label,
         "merged_into": target_name,
         "baseline_regenerating": baseline_regenerating,
         "merged": merged,
         "closed_summary": closed_summary,
         "closed_tickets": closed_tickets,
+        "moved_to_backlog": moved_to_backlog,
+        "move_errors": move_errors,
     }
 
 

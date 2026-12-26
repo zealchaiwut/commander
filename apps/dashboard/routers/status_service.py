@@ -275,7 +275,7 @@ def queue() -> dict:
                     continue
                 if cls == "uat":
                     out["uat_pending"] += 1
-                elif cls == "backlog":
+                elif cls == "backlog" and not gc.is_sprint_summary(iss):
                     out["backlog"] += 1
     # errors_today from today's failure events (local events table).
     try:

@@ -31,7 +31,7 @@ test("AC3 one filter row: All/Ready/No AC/No estimate + Size select; counts foll
   const f = planBacklogFiltersHtml(st());
   assert.match(f, /All 4/); assert.match(f, /Ready 2/); assert.match(f, /No AC 2/); assert.match(f, /No estimate 1/);
   for (const z of ["S", "M", "L", "XL"]) assert.match(f, new RegExp(`value="${z}"`));
-  assert.match(f, /Size ▾/);
+  assert.match(f, />Size</);
   const panel = planBacklogPanelHtml(st());
   assert.equal((panel.match(/data-role="filters"/g) || []).length, 1);
   const c = planBacklogCounts(T, "alpha");

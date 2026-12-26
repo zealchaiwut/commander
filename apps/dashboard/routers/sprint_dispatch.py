@@ -593,18 +593,25 @@ def get_board(project: str):
           summaries: {<label>: <summary>}
         }
     """
+    # Short names resolve to owner/repo; unknown ones 404 (never an empty 200 board).
+    from project_resolver import resolve_project_repo  # noqa: PLC0415
+    project = resolve_project_repo(project)
     try:
         repo = github_client.get_repo_for_operation(project)
     except Exception as exc:
         raise HTTPException(400, detail=str(exc))
 
+    import snapshot_cache  # noqa: PLC0415
     from . import board_cache, board_service  # noqa: PLC0415
 
-    cached = board_cache.get_board_cache(repo)
-    if cached is not None:
-        snapshot, remaining = cached
-        return {**snapshot, "cache": {"hit": True, "ttl_s": round(remaining, 2)}}
+    def _load():
+        cached = board_cache.get_board_cache(repo)
+        if cached is not None:
+            snapshot, remaining = cached
+            return {**snapshot, "cache": {"hit": True, "ttl_s": round(remaining, 2)}}
+        snapshot = board_service.assemble_board(repo)
+        board_cache.store_board_cache(repo, snapshot)
+        return {**snapshot, "cache": {"hit": False, "ttl_s": board_cache.current_ttl()}}
 
-    snapshot = board_service.assemble_board(repo)
-    board_cache.store_board_cache(repo, snapshot)
-    return {**snapshot, "cache": {"hit": False, "ttl_s": board_cache.current_ttl()}}
+    # Answer from the background snapshot, never assemble inside the request (#3075).
+    return snapshot_cache.serve(("board", repo), _load)

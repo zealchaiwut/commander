@@ -34,6 +34,13 @@ def _reviewer_soft_fail(monkeypatch):
     monkeypatch.setenv("COMMANDER_REVIEW_SOFT_FAIL", "1")
 
 
+REVIEW_OK = (
+    "```json\n"
+    '{"complete": true, "blockers": 0, "suggestions": 0, "nits": 0, "follow_ups": 0, "design_gaps": 0}\n'
+    "```"
+)
+
+
 def _run(tickets=(1,), sprint_branch="sprint/sprint-1029"):
     return DispatchRun(
         run_id="r2343",
@@ -53,6 +60,8 @@ def test_wrapup_steps_run_once_before_pr(tmp_path, monkeypatch):
 
     def spawn(step, issue, repo, *, cwd, baseline_note, prompt=None, model=None, **kw):
         seen_steps.append((step, issue))
+        if step == "reviewer":  # a finished review reports its result (#3082)
+            return True, REVIEW_OK
         return True, f"ok:{step}"
 
     def fake_open(run, *, cwd):

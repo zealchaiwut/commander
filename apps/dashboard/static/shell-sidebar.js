@@ -33,6 +33,9 @@
   var STATUS_TAG = { running: "running", "uat-pending": "UAT pending", idle: "idle" };
   var STATUS_DOT = { running: "#3b82f6", "uat-pending": "#d97706", idle: "#9ca3af" };
 
+  /* The square is the project's own colour (#3108), never its status; status lives in the pill. */
+  function dotColor(c) { return /^#[0-9a-fA-F]{6}$/.test(String(c || "")) ? String(c).toUpperCase() : "#6B7280"; }
+
   /* Status tag text + dot colour follow project status (#2840). */
   function statusInfo(p) {
     var st = STATUS_TAG[p.status] ? p.status : p.sprint_running ? "running" : "idle";
@@ -92,7 +95,9 @@
   }
 
   function skeletonHtml() {
-    var h = '<div class="ss-brand"><b>Commander</b></div><div class="ss-hdr">PROJECTS</div>' +
+    var h = '<div class="ss-brand"><b>Commander</b></div>' +
+      '<a class="ss-item" href="/" data-ref="shell.sidebar.overview">Overview<span class="ss-badge ss-badge-loading" data-ref="shell.sidebar.attention-badge" aria-busy="true"><span class="ss-spin" role="presentation"></span></span></a>' +
+      '<div class="ss-hdr">PROJECTS</div>' +
       '<div class="ss-projects" data-ref="shell.sidebar.skeleton" aria-busy="true">';
     for (var i = 0; i < 3; i++) h += '<div class="ss-skel" aria-hidden="true"></div>';
     return h + "</div>";
@@ -132,10 +137,10 @@
       var active = !onSettings && p.slug === slug;
       var si = statusInfo(p);
       h += '<a class="ss-item' + (active ? " ss-on" : "") + '" href="/project/' + encodeURIComponent(p.slug) +
-        '/sprint-mgmt" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
+        '/sprint-mgmt?view=' + (p.sprint_running ? 'run' : 'plan') + '" data-ref="shell.sidebar.project" data-slug="' + esc(p.slug) + '"' +
         ' aria-label="' + esc(projectAriaLabel(p)) + '"' +
-        (active ? ' aria-current="page"' : "") + '><span class="ss-dot ss-dot-' + si.status + '" data-status="' + si.status + '" role="img" aria-label="' +
-        esc(si.label) + '"></span>' +
+        (active ? ' aria-current="page"' : "") + '><span class="ss-dot" data-ref="ov.sidebar-color" data-color="' + dotColor(p.color) + '" style="background:' + dotColor(p.color) +
+        '" aria-hidden="true"></span>' +
         '<span class="ss-name">' + esc(p.name) + "</span>" +
         (p.autopilot ? '<span class="ss-pill ss-pill-ap" data-ref="ap.sidebar.project-pill">' + esc(apPillText(p.autopilot)) + "</span>" : "") +
         '<span class="ss-pill ss-pill-' + si.status + '" data-ref="' + (p.sprint_running ? "shell.sidebar.sprint-pill" : "shell.sidebar.status-tag") + '" data-status="' + si.status +
@@ -162,7 +167,6 @@
     ".ss-item{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;color:var(--text-muted);text-decoration:none}" +
     ".ss-item:hover{background:var(--surface-hover);color:var(--text)}.ss-on,.ss-on:hover{background:var(--surface-2);color:var(--text);font-weight:600}" +
     ".ss-dot{width:10px;height:10px;border-radius:3px;flex:none;background:var(--text-muted)}" +
-    ".ss-dot-running{background:var(--blue)}.ss-dot-uat-pending{background:var(--amber)}.ss-dot-idle{background:var(--text-muted)}" +
     ".ss-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".ss-badge{margin-left:auto;background:var(--color-fail);color:var(--color-fail-fg);border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600}" +
     ".ss-pill{margin-left:auto;font-size:12px;color:var(--color-info-fg);background:var(--color-info);border-radius:10px;padding:1px 8px;white-space:nowrap}" +
@@ -174,6 +178,7 @@
     ".ss-env-uat{background:var(--color-warn);color:var(--color-warn-fg)}.ss-env-dev{background:var(--color-info);color:var(--color-info-fg)}" +
     ".ss-toggle{display:none;margin-left:auto;background:none;border:0;cursor:pointer;font-size:16px;color:var(--text-muted);border-radius:6px}" +
     ".ss-build{margin-top:8px;padding:0 10px;font:12px ui-monospace,monospace;color:var(--text-sub);overflow:hidden;text-overflow:ellipsis}" +
+    ".ss-badge-loading{background:transparent;padding:1px 0}.ss-spin{display:inline-block;width:14px;height:14px;box-sizing:border-box;border:2px solid var(--border);border-top-color:var(--blue,#2563eb);border-radius:50%;animation:ss-spin .8s linear infinite;vertical-align:middle}@keyframes ss-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.ss-spin{animation:none}}" +
     ".ss-skel{height:28px;border-radius:6px;background:linear-gradient(90deg,var(--surface-2),var(--border),var(--surface-2))}" +
     ".ss-item:focus-visible,.ss-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}" +
     "@media (pointer:coarse){.ss-item{min-height:44px}.ss-toggle{min-width:44px;min-height:44px}}" +

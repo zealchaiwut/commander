@@ -109,6 +109,135 @@ def _split_unmerged(project_root, project: str, sprint_label: str, issues: list)
     return ok, bad
 
 
+_STATUS_TO_DROP = ("in-progress", "SIT", "UAT", "needs-rework", "need-rework", "blocked")
+
+
+def collect_backlog_moves(sprint_label: str, project: str, uat_numbers: set, unmerged: list) -> list[dict]:
+    """Open sprint-labelled tickets that sign-off will NOT close (#3070).
+
+    Returns rows ``{number,title,url,labels,needs_rework}``: every open ticket
+    carrying sprint-N/sprint-N.x except those being closed, plus unmerged UAT
+    tickets (flagged ``needs_rework``).
+    """
+    import github_client as _gc  # noqa: PLC0415
+
+    rows: dict[int, dict] = {}
+    for i in unmerged:  # always moved + needs-rework, even if the listing below fails
+        rows[i["number"]] = {**i, "sprint_labels": [sprint_label], "needs_rework": True}
+    try:
+        listed = _gc.list_open_sprint_labelled_issues(sprint_label, repo_name=project)
+    except Exception:  # noqa: BLE001 — never block sign-off on a listing failure
+        listed = []
+    for iss in listed:
+        if iss["number"] in uat_numbers or iss["number"] in rows:
+            if iss["number"] in rows:
+                rows[iss["number"]]["sprint_labels"] = iss["sprint_labels"]
+            continue
+        rows[iss["number"]] = {**iss, "needs_rework": False}
+    return list(rows.values())
+
+
+def apply_backlog_moves(project: str, rows: list[dict]) -> tuple[list[int], list[dict]]:
+    import github_client as _gc  # noqa: PLC0415
+
+    moved, errors = [], []
+    for row in rows:
+        try:
+            drop = list(row.get("sprint_labels") or []) + list(_STATUS_TO_DROP)
+            _gc.move_to_backlog(row["number"], remove=drop,
+                                needs_rework=bool(row.get("needs_rework")), repo_name=project)
+            moved.append(row["number"])
+        except Exception as e:  # noqa: BLE001
+            errors.append({"number": row["number"], "error": str(e)})
+    return moved, errors
+
+
+def _backlog_view(rows: list[dict]) -> list[dict]:
+    return [{"number": r["number"], "title": r["title"], "url": r["url"],
+             "needs_rework": bool(r.get("needs_rework"))} for r in rows]
+
+
+def signoff_message(closed: int, moved: int) -> str:
+    return f"Close {closed} ticket{'s' if closed != 1 else ''}, move {moved} to backlog"
+
+
+RECONCILE_WINDOW_DAYS = 7
+_reuse_reported: set[tuple[str, int]] = set()
+
+
+def _parse_ts(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def reconcile_signed_off_labels(repo: str) -> list[int]:
+    """Move leftover tickets carrying a signed-off sprint's label to the backlog (#3070 AC6, #3080).
+
+    Called after each issues-mirror sync. Bounded: only sprints signed off within
+    ``RECONCILE_WINDOW_DAYS`` are listed (an unknown sign-off time is kept in
+    scope). A ticket created *after* sign-off is deliberate reuse of the label:
+    it is left alone and reported once as ``sprint_label_reused``. Each move
+    records a ``sprint_label_reverted`` event; failures a ``sprint_label_revert_failed``.
+    """
+    from datetime import timedelta  # noqa: PLC0415
+
+    srv = _server()
+    project_root = srv._project_root_path(repo)
+    import github_client as _gc  # noqa: PLC0415
+
+    signed = set(srv._locally_signed_off_sprint_labels(project_root))
+    if not signed:
+        return []
+    now = datetime.now(timezone.utc)
+    moved_all: list[int] = []
+    for label in sorted(signed):
+        signed_at = None
+        read_plan = getattr(srv, "_read_plan_json", None)
+        if read_plan:
+            try:
+                signed_at = _parse_ts((read_plan(project_root, label) or {}).get("ended_at"))
+            except Exception:  # noqa: BLE001
+                signed_at = None
+        if signed_at and now - signed_at > timedelta(days=RECONCILE_WINDOW_DAYS):
+            continue
+        listed = _gc.list_open_sprint_labelled_issues(label, repo_name=repo)
+        rows = []
+        for r in listed:
+            created = _parse_ts(r.get("createdAt"))
+            if signed_at and created and created > signed_at:
+                if (repo, r["number"]) not in _reuse_reported:
+                    _reuse_reported.add((repo, r["number"]))
+                    srv._emit_dashboard_event(
+                        project=repo, type="sprint_label_reused", target=str(r["number"]),
+                        detail={"sprint_label": label, "signed_off_at": signed_at.isoformat()},
+                        action_id=str(uuid.uuid4()),
+                    )
+                continue
+            rows.append(dict(r, needs_rework=False))
+        if not rows:
+            continue
+        moved, errs = apply_backlog_moves(repo, rows)
+        for num in moved:
+            srv._emit_dashboard_event(
+                project=repo, type="sprint_label_reverted", target=str(num),
+                detail={"sprint_label": label, "moved_to": "backlog"},
+                action_id=str(uuid.uuid4()),
+            )
+        if errs:
+            srv._emit_dashboard_event(
+                project=repo, type="sprint_label_revert_failed", target=label,
+                detail={"sprint_label": label, "errors": errs},
+                action_id=str(uuid.uuid4()),
+            )
+        moved_all += moved
+    return moved_all
+
+
 def uat_signoff_preview(project: str, sprint_label: str) -> dict:
     """Return what would be closed by a per-sprint UAT sign-off (dry run).
 
@@ -120,9 +249,12 @@ def uat_signoff_preview(project: str, sprint_label: str) -> dict:
     import github_client as _gc  # noqa: PLC0415
     issues = _gc.list_open_uat_issues_by_sprint_label(sprint_label, repo_name=project)
     issues, unmerged = _split_unmerged(project_root, project, sprint_label, issues)
+    moves = collect_backlog_moves(sprint_label, project, {i["number"] for i in issues}, unmerged)
     return {
         "sprint_label": sprint_label,
         "count": len(issues),
+        "move_to_backlog": _backlog_view(moves),
+        "move_count": len(moves),
         "issues": [{"number": i["number"], "title": i["title"], "url": i["url"]} for i in issues],
         "skipped_unmerged": [
             {"number": i["number"], "title": i["title"], "url": i["url"]} for i in unmerged
@@ -143,6 +275,7 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
     import github_client as _gc  # noqa: PLC0415
     issues = _gc.list_open_uat_issues_by_sprint_label(sprint_label, repo_name=project)
     issues, unmerged = _split_unmerged(project_root, project, sprint_label, issues)
+    moves = collect_backlog_moves(sprint_label, project, {i["number"] for i in issues}, unmerged)
     approved = []
     errors = []
     for iss in issues:
@@ -151,6 +284,8 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
             approved.append(iss["number"])
         except Exception as e:  # noqa: BLE001
             errors.append({"number": iss["number"], "error": str(e)})
+    moved, move_errors = apply_backlog_moves(project, moves)
+    errors += move_errors
 
     srv._emit_dashboard_event(
         project=project or "dashboard",
@@ -161,6 +296,7 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
             "approved": approved,
             "errors": errors,
             "skipped_unmerged": [i["number"] for i in unmerged],
+            "moved_to_backlog": moved,
         },
         action_id=str(uuid.uuid4()),
     )
@@ -170,6 +306,9 @@ def uat_signoff_apply(project: str, sprint_label: str) -> dict:
         "approved": approved,
         "errors": errors,
         "count": len(approved),
+        "moved_to_backlog": moved,
+        "moved_count": len(moved),
+        "message": signoff_message(len(approved), len(moved)),
         "skipped_unmerged": [
             {"number": i["number"], "title": i["title"], "url": i["url"]} for i in unmerged
         ],

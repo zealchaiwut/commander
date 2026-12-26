@@ -97,6 +97,7 @@ export function initResync({ button, line, getProject, fetchFn, toast, reload, s
   const paint = () => renderSyncedLine(line, iso, now());
   const timer = (setIntervalFn || setInterval)(paint, TICK_MS);
   button.addEventListener("click", () => {
+    if (!getProject()) return; // #3073: project not known yet
     runResync({
       project: getProject(), button, fetchFn, toast, reload, inline, clock,
       onSynced: (ts) => { iso = ts || iso; paint(); },

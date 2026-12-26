@@ -19,7 +19,7 @@ export function _pfBuildWarningsHtml(pfWarnings) {
   const staleEstimates = pfWarnings.stale_estimates || [];
   const missingAc = pfWarnings.missing_ac || [];
   if (unestimated.length) {
-    chips.push(`<span class="pf-warning-chip">${unestimated.length} unestimated: ${escHtml(unestimated.join(', '))}</span>`);
+    chips.push(`<span class="pf-warning-chip">${unestimated.length} not estimated: ${escHtml(unestimated.join(', '))}</span>`);
   }
   if (staleEstimates.length) {
     chips.push(`<span class="pf-warning-chip">${staleEstimates.length} stale estimate${staleEstimates.length > 1 ? 's' : ''}: ${escHtml(staleEstimates.join(', '))}</span>`);

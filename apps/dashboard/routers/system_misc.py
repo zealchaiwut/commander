@@ -92,8 +92,19 @@ def get_deploy_overview():
         pass
 
     registered: list[str] = []
+    projects_info: list[dict] = []
+    colors: dict[str, str] = {}
     try:
-        registered = [p["repo"].split("/")[-1] for p in projects_module.load_projects()]
+        from home_service import _project_identity  # noqa: PLC0415
+        for p in projects_module.load_projects():
+            slug_ = p["repo"].split("/")[-1]
+            registered.append(slug_)
+            colors[slug_] = _project_identity(p["repo"], p, slug_)["color"]  # one shared source (#3108)
+            projects_info.append({
+                "project": slug_, "repo": p["repo"],
+                "name": p.get("name") or slug_,
+                "color": colors[slug_],
+            })
     except Exception:
         pass
 
@@ -111,6 +122,7 @@ def get_deploy_overview():
         for card in srv._deploy_overview_entries_for(slug, merged):
             cfg = merged.get(card["env"], {})
             card["repo"] = repo
+            card["color"] = colors.get(slug)
             # Hide unconfigured environments (e.g. a prd with no folder/service).
             if card["host"] == "local" and not (cfg.get("working_dir") or card.get("working_dir")):
                 continue
@@ -124,6 +136,13 @@ def get_deploy_overview():
             card["start_ready"] = cfg.get("start_ready", card["host"] == "render")
             card["stop_errors"] = cfg.get("stop_errors", [])
             card["start_errors"] = cfg.get("start_errors", [])
+            if cfg.get("display_only"):
+                # Display-only env (#3109): never offer Deploy/Restart/Stop/Start.
+                msg = ["Display only: no deploy commands are set up for this environment"]
+                for k in ("deploy", "restart", "stop", "start"):
+                    card[f"{k}_ready"] = False
+                    card[f"{k}_errors"] = msg
+                card["display_only"] = True
             if card["host"] == "local":
                 # Per-environment facts (issue: Deploy-tab-extension milestone) —
                 # previously every card showed this dashboard process's own
@@ -142,7 +161,12 @@ def get_deploy_overview():
             environments.append(card)
 
     # "registered": slugs in the project registry, so the Overview can hide strays (#2840).
-    return {"environments": environments, "registered": registered}
+    # "projects": every registered project in sidebar order, so the Overview can
+    # show a group (or "Not set up yet") for each one (#3109).
+    have = {c["project"] for c in environments}
+    for info in projects_info:
+        info["set_up"] = info["project"] in have
+    return {"environments": environments, "registered": registered, "projects": projects_info}
 
 
 # ── Sprint file archive maintenance route ─────────────────────────────────────

@@ -6,13 +6,29 @@
  * Row shape: { kind: "message"|"read"|"edit"|"ran"|"error"|"text", text, error? }
  */
 
+import { fmtClock } from "./run-dates.js";
+
 const _esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const HIDDEN_TYPES = new Set(["system", "tool_progress", "thinking"]);
+// Noise events (#3076): never shown in the feed, only in Raw.
+const HIDDEN_NAMES = new Set(["thinking_tokens", "tool_progress", "task_started", "task_updated", "background_tasks_changed"]);
+const HIDDEN_LINE_RE = /^(?:\S+\s+)?\[(?:system|thinking|tool_progress|[a-z_]+)\]\s*([a-z_]*)/i;
 const MAX = 140;
+
+function _hiddenEvent(ev) {
+  return HIDDEN_TYPES.has(ev.type) || HIDDEN_NAMES.has(ev.type) || HIDDEN_NAMES.has(ev.subtype);
+}
+
+/** "HH:MM" (Asia/Bangkok) from an ISO/epoch timestamp, or "". */
+export function fmtTime(ts) {
+  if (ts == null || ts === "") return "";
+  // Same zone (Asia/Bangkok) as the rest of the Run tab.
+  return fmtClock(typeof ts === "number" && ts < 1e12 ? ts * 1000 : ts);
+}
 
 const _clip = (s, n = MAX) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
@@ -24,6 +40,13 @@ export function firstSentence(text) {
 }
 
 /** Unwrap an envelope {"raw": "..."} line; else return the line unchanged. */
+function _envTs(line) {
+  const s = String(line == null ? "" : line).trim();
+  if (s[0] !== "{") return "";
+  try { const o = JSON.parse(s); if (o && typeof o.raw === "string") return o.ts || o.timestamp || ""; } catch (_) { /* */ }
+  return "";
+}
+
 function _unwrap(line) {
   const s = String(line == null ? "" : line).trim();
   if (s[0] !== "{") return s;
@@ -34,6 +57,15 @@ function _unwrap(line) {
   return s;
 }
 
+function testCounts(passed, failed) {
+  const parts = [];
+  if (failed) parts.push(`${failed[1]} failed`);
+  if (passed) parts.push(`${passed[1]} passed`);
+  return parts.join(", ");
+}
+
+const _isTestCmd = (cmd) => /\b(pytest|py\.test|npm (run )?test|node --test|jest|vitest)\b/.test(String(cmd || ""));
+
 /** Summarise a Bash result; pytest counts become "41 passed / 3 failed". */
 export function summarizeResult(content, isError) {
   const text = Array.isArray(content)
@@ -41,7 +73,7 @@ export function summarizeResult(content, isError) {
     : String(content == null ? "" : content);
   const passed = /(\d+)\s+passed/.exec(text);
   const failed = /(\d+)\s+failed/.exec(text);
-  if (passed || failed) return `${passed ? passed[1] : 0} passed / ${failed ? failed[1] : 0} failed`;
+  if (passed || failed) return testCounts(passed, failed);
   const last = text.trim().split(/\r?\n/).filter((l) => l.trim()).pop() || "";
   if (last) return _clip(last.trim(), 80);
   return isError ? "error" : "ok";
@@ -59,19 +91,31 @@ export function parseFeed(input) {
   const pending = new Map(); // tool_use id -> row (Bash) awaiting a result
   let editRow = null, editFiles = null;
 
-  const push = (row) => { editRow = null; rows.push(row); return row; };
+  let curTs = "";
+  const push = (row, noCollapse) => {
+    editRow = null;
+    const t = fmtTime(curTs);
+    if (t) row.time = t;
+    const prev = rows[rows.length - 1];
+    if (!noCollapse && prev && prev.kind === row.kind && prev.text === row.text) return prev; // collapse repeats
+    rows.push(row);
+    return row;
+  };
 
   for (const line of lines) {
     const s = _unwrap(line);
     if (!s) continue;
+    curTs = _envTs(line);
     let ev;
     try { ev = JSON.parse(s); } catch (_) { ev = null; }
     if (!ev || typeof ev !== "object") {
-      if (/^\[(system|thinking|tool_progress)\]/i.test(s)) continue;
+      const hm = HIDDEN_LINE_RE.exec(s);
+      if (hm && (/^\S*\[(system|thinking|tool_progress)\]/i.test(s) || HIDDEN_NAMES.has(hm[1]))) continue;
       push({ kind: "text", text: _clip(s) });
       continue;
     }
-    if (HIDDEN_TYPES.has(ev.type)) continue;
+    if (_hiddenEvent(ev)) continue;
+    curTs = ev.timestamp || ev.ts || curTs;
 
     if (ev.type === "assistant" && ev.message && Array.isArray(ev.message.content)) {
       for (const b of ev.message.content) {
@@ -91,8 +135,8 @@ export function parseFeed(input) {
             }
             editRow.text = `Edited ${editFiles.size} file${editFiles.size === 1 ? "" : "s"}`;
           } else if (b.name === "Bash") {
-            const row = push({ kind: "ran", text: `Ran ${_cmdName(input.command)}` });
-            if (b.id) pending.set(b.id, { row, base: row.text });
+            const row = push({ kind: "ran", text: `Ran ${_cmdName(input.command)}` }, true); // each call keeps its own row so results never overwrite
+            if (b.id) pending.set(b.id, { row, base: row.text, test: _isTestCmd(input.command) });
           } else {
             push({ kind: "ran", text: `Used ${b.name || "tool"}` });
           }
@@ -103,7 +147,8 @@ export function parseFeed(input) {
         if (!b || b.type !== "tool_result") continue;
         const p = pending.get(b.tool_use_id);
         if (p) {
-          p.row.text = `${p.base} → ${summarizeResult(b.content, b.is_error)}`;
+          const sum = summarizeResult(b.content, b.is_error);
+          p.row.text = p.test && /passed|failed/.test(sum) ? `Ran tests: ${sum}` : `${p.base} → ${sum}`;
           if (b.is_error) p.row.error = true;
           pending.delete(b.tool_use_id);
         } else if (b.is_error) {
@@ -132,7 +177,7 @@ export function hasStreamJson(text) {
 export function feedRowsHtml(rows) {
   if (!rows.length) return `<div class="af-empty">No activity yet</div>`;
   return rows.map((r) =>
-    `<div class="af-row af-${_esc(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${_esc(r.text)}</div>`).join("");
+    `<div class="af-row af-${_esc(r.kind)}${r.error ? " af-error" : ""}"${r.error ? ' style="color:var(--red,#b42318)"' : ""}>${r.time ? `<span class="af-time" style="color:var(--text-sub);margin-right:8px">${_esc(r.time)}</span>` : ""}${_esc(r.text)}</div>`).join("");
 }
 
 /** Body markup (not the toggle): feed rows, or the original lines when raw. */

@@ -171,6 +171,7 @@ _backup_state: dict = {
     "gist_url": None,
     "file_count": 0,
     "last_error": None,
+    "last_error_at": None,
 }
 _state_lock = threading.Lock()
 
@@ -269,19 +270,39 @@ def _build_manifest(files: list[tuple[str, bytes]]) -> str:
 # Core gist operations
 # ---------------------------------------------------------------------------
 
+class GistMissingError(RuntimeError):
+    """The saved gist id no longer resolves to a gist on GitHub."""
+
+
+_ERROR_LOG_INTERVAL_SECONDS = 24 * 60 * 60
+
+
+def _normalise_gist_id(gist_id: object) -> Optional[str]:
+    """A blank or non-string id counts as not set."""
+    if isinstance(gist_id, str) and gist_id.strip():
+        return gist_id.strip()
+    return None
+
+
+def _gh_error_text(exc: subprocess.CalledProcessError) -> str:
+    return ((exc.stderr or "") + " " + (exc.stdout or "")).strip()
+
+
 def backup_config_to_gist(
     config_files: list[Path],
     gist_id: Optional[str] = None,
 ) -> str:
     """Push config_files to a private GitHub gist.
 
-    If gist_id is None, creates a new private gist and persists the returned ID.
+    If gist_id is None or blank, creates a new secret gist and persists the returned ID.
     If gist_id is given, updates the existing gist.
     Returns the gist ID.
 
     Secrets are redacted from text files before upload.
-    Raises on subprocess failure.
+    Raises on subprocess failure, on an empty ``gh gist create`` answer, and
+    GistMissingError when a saved id no longer exists (no new gist is created).
     """
+    gist_id = _normalise_gist_id(gist_id)
     # Build file name -> content mapping
     file_pairs: list[tuple[str, bytes]] = []
     for path in config_files:
@@ -329,10 +350,10 @@ def backup_config_to_gist(
         file_paths = [str(tmp / fn) for fn, _ in file_pairs]
 
         if gist_id is None:
-            # Create new private gist
+            # Create new gist; gh gists are secret unless --public is passed.
             description = "Commander config backup (secrets redacted)"
             result = subprocess.run(
-                ["gh", "gist", "create", "--private", "--desc", description] + file_paths,
+                ["gh", "gist", "create", "--desc", description] + file_paths,
                 capture_output=True,
                 text=True,
                 check=True,
@@ -340,15 +361,34 @@ def backup_config_to_gist(
             # gh gist create prints the gist URL on stdout; extract the ID from it
             output = result.stdout.strip()
             # URL form: https://gist.github.com/<user>/<id>
-            gist_id = output.rstrip("/").split("/")[-1]
+            gist_id = _normalise_gist_id(output.rstrip("/").split("/")[-1])
+            if not gist_id:
+                raise RuntimeError("gh gist create returned no gist URL")
         else:
-            # Update existing gist
-            subprocess.run(
-                ["gh", "gist", "edit", gist_id] + file_paths,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
+            # Update existing gist. `gh gist view --files` doubles as the
+            # existence check: a 404 means the saved id is stale.
+            try:
+                listing = subprocess.run(
+                    ["gh", "gist", "view", gist_id, "--files"],
+                    capture_output=True, text=True, check=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                detail = _gh_error_text(exc)
+                if "404" in detail or "not found" in detail.lower():
+                    raise GistMissingError(
+                        f"saved gist {gist_id} no longer exists; "
+                        "clear gist_id in backup_config.json to create a new one"
+                    ) from exc
+                raise
+            existing = {ln.strip() for ln in listing.stdout.splitlines() if ln.strip()}
+            for fp in file_paths:
+                name = Path(fp).name
+                cmd = (
+                    ["gh", "gist", "edit", gist_id, "--filename", name, fp]
+                    if name in existing
+                    else ["gh", "gist", "edit", gist_id, "--add", fp]
+                )
+                subprocess.run(cmd, capture_output=True, text=True, check=True)
 
     return gist_id
 
@@ -684,13 +724,41 @@ def restore_db(
 # High-level backup runner (used by scheduler and startup)
 # ---------------------------------------------------------------------------
 
+def _record_failure(config: dict, exc: Exception) -> None:
+    """Log a failure once, then at most once a day; always keep it in status."""
+    error_msg = (_gh_error_text(exc) if isinstance(exc, subprocess.CalledProcessError) else "") or str(exc)
+    now = datetime.now(timezone.utc)
+    prev_at = None
+    try:
+        prev_at = datetime.fromisoformat(config.get("last_error_at") or "")
+    except ValueError:
+        pass
+    same = config.get("last_error") == error_msg
+    due = (
+        not same
+        or prev_at is None
+        or (now - prev_at).total_seconds() >= _ERROR_LOG_INTERVAL_SECONDS
+    )
+    if due:
+        log.error("backup: failed — %s", error_msg)
+        config["last_error"] = error_msg
+        config["last_error_at"] = now.isoformat()
+        try:
+            _save_backup_config(config)
+        except OSError:
+            pass
+        _update_state(last_error=error_msg, last_error_at=now.isoformat())
+    else:
+        _update_state(last_error=error_msg, last_error_at=config["last_error_at"])
+
+
 def run_backup() -> None:
     """Collect files and push to gist. Updates module-level state.
 
     Never raises — logs errors and updates last_error instead.
     """
     config = _load_backup_config()
-    gist_id: Optional[str] = config.get("gist_id")
+    gist_id: Optional[str] = _normalise_gist_id(config.get("gist_id"))
 
     # --- Config/gist backup step --------------------------------------------
     try:
@@ -715,13 +783,16 @@ def run_backup() -> None:
                 gist_url=gist_url,
                 file_count=len(files),
                 last_error=None,
+                last_error_at=None,
             )
+            if config.get("last_error"):
+                config.pop("last_error", None)
+                config.pop("last_error_at", None)
+                _save_backup_config(config)
             log.info("backup: completed — gist %s (%d files)", new_gist_id, len(files))
 
     except Exception as exc:
-        error_msg = str(exc)
-        log.error("backup: failed — %s", error_msg)
-        _update_state(last_error=error_msg)
+        _record_failure(config, exc)
 
     # --- Authority-DB backup step (runs after the config/gist step) ----------
     # Skipped silently when COMMANDER_BACKUP_REPO is unset; never raises.

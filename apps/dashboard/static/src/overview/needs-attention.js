@@ -12,6 +12,8 @@ export const KIND_LABEL = {
   not_ready: "Not ready",
 };
 
+import { tagHtml } from "../shared/project-color.js";
+
 export function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -96,17 +98,26 @@ function actionHtml(a, rowId, primary) {
     esc(a.type) + '" data-row="' + esc(rowId) + '">' + esc(a.label) + "</button>";
 }
 
+/** One line after the tag: "Sprint 1065 · 10 tickets waiting for sign-off · 4h ago". */
+export function lineText(row, now) {
+  const m = /^sprint-(\d+)/.exec(row.sprint || "");
+  const sprint = m ? "Sprint " + m[1] : row.sprint || "";
+  const reason = String(row.reason || "").replace(/^Not ready: /, "");
+  const age = rowType(row) === "not_ready" ? draftText(row.created_at, now) : ageText(row.created_at, now);
+  const head = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : sprint;
+  const parts = row.ticket != null ? [head, sprint, reason, age] : [head, reason, age];
+  return parts.filter(Boolean).join(" · ");
+}
+
 export function rowHtml(row, now) {
   const type = rowType(row);
-  const what = row.ticket != null ? "#" + row.ticket + " " + (row.title || "") : (row.sprint || "");
-  const title = row.reason ? what + " — " + row.reason : what;
   const acts = row.actions || [];
   return '<li class="ov-row" data-ref="overview.needs-attention.row" data-kind="' + esc(row.kind) +
     '" data-type="' + esc(type) + '" data-id="' + esc(row.id) + '">' +
     '<span class="ov-pill" data-ref="overview.needs-attention.pill" style="' + TYPE_COLOR[type] + '">' +
-    esc(TYPE_LABEL[type]) + "</span>" +
-    '<a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what">' + esc(title) +
-    '</span><span class="ov-meta">' + esc(metaText(row, now)) + "</span></a>" +
+    esc(TYPE_LABEL[type]) + "</span>" + tagHtml(row.project, row.color, esc) +
+    '<a class="ov-row-link" href="' + esc(rowHref(row)) + '"><span class="ov-what" data-ref="ov.attention.line">' +
+    esc(lineText(row, now)) + "</span></a>" +
     '<span class="ov-actions">' + acts.map((a, i) => actionHtml(a, row.id, i === acts.length - 1)).join("") + "</span>" +
     '<span class="ov-err" role="alert" hidden></span></li>';
 }
@@ -123,6 +134,23 @@ export function lastRunLine(r) {
   return head + (status ? " " + status : "") + t + " · " + (r.passed || 0) + " passed, " + (r.failed || 0) + " failed";
 }
 
+/** "1 skipped: Perf Coach Sprint 197 · Show" line + the revealed "Bring back" list (#3106). */
+export function skippedHtml(skipped, open) {
+  const list = Array.isArray(skipped) ? skipped : [];
+  if (!list.length) return "";
+  const name = (k) => { const m = /^sprint-(\d+)/.exec(k.sprint || ""); return (k.project || "") + " " + (m ? "Sprint " + m[1] : k.sprint || ""); };
+  const head = list.length === 1 ? "1 skipped: " + name(list[0]) : list.length + " skipped";
+  let html = '<div class="ov-skipped" data-ref="ov.skipped"><span>' + esc(head) + " · </span>" +
+    '<button type="button" class="ov-link" data-action="skipped-toggle" aria-expanded="' + (open ? "true" : "false") + '">' +
+    (open ? "Hide" : "Show") + "</button>";
+  if (open) {
+    html += '<ul class="ov-skipped-list">' + list.map((k) =>
+      "<li>" + esc(name(k)) + ' <button type="button" class="ov-act" data-action="unskip" data-repo="' + esc(k.repo) +
+      '" data-sprint="' + esc(k.sprint) + '">Bring back</button></li>').join("") + "</ul>";
+  }
+  return html + "</div>";
+}
+
 export function listHtml(rows, lastResults, now) {
   const ordered = orderRows(rows);
   if (!ordered.length) {
@@ -133,45 +161,22 @@ export function listHtml(rows, lastResults, now) {
   return '<ul class="ov-list">' + ordered.map((r) => rowHtml(r, now)).join("") + "</ul>";
 }
 
-function fmtTokens(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
-  return String(n);
+/** One chip from GET /api/llm/slots: `ICA 3 of 3 slots busy`. Hidden (empty string)
+ *  unless the provider is ICA. Tooltip lists each slot holder and the waiting count. */
+export function slotsChipHtml(snap) {
+  if (!snap || snap.provider !== "ica" || !snap.cap) return "";
+  const used = snap.in_use || [];
+  const lines = used.map((h) => [h.project || "unknown project",
+    h.issue != null ? "#" + h.issue : "no ticket", h.role || "unknown role"].join(" · "));
+  const waiting = Number(snap.waiting || 0);
+  lines.push(waiting + " waiting");
+  const level = used.length >= snap.cap ? "amber" : "ok";
+  return '<span class="ov-chip" data-ref="ov.ica-slots" data-provider="ica" data-level="' + level +
+    '" title="' + esc(lines.join("\n")) + '">ICA ' + used.length + " of " + snap.cap + " slots busy</span>";
 }
 
-/** Chips for GET /api/usage/summary providers; empty state when none.
- *  `Subscription 41% · 5h` / `ICA 1.2M · 62% today`; amber >= 80%, red >= 90%. */
-export function usageChipsHtml(summary) {
-  const prov = (summary && summary.providers) || {};
-  const names = Object.keys(prov);
-  if (!names.length) return '<span class="ov-chip-empty" data-ref="overview.usage-empty">No usage data</span>';
-  return names.map((n) => {
-    const d = prov[n] || {};
-    const total = Number(d.total || 0);
-    const pct = d.pct != null ? Math.round(d.pct) : null;
-    const win = d.window || "";
-    const isIca = n === "ica";
-    const label = isIca ? "ICA" : n === "subscription" ? "Subscription" : n;
-    let text = label;
-    if (isIca) {
-      text += " " + fmtTokens(total);
-      if (pct != null) text += " · " + pct + "%";
-      if (win) text += " " + win;
-    } else {
-      if (pct != null) text += " " + pct + "%";
-      if (win) text += " · " + win;
-    }
-    let style = "";
-    if (pct != null && pct >= 90) style = ' style="background:var(--red-bg);color:var(--red);border-color:var(--red)"';
-    else if (pct != null && pct >= 80) style = ' style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber)"';
-    const level = pct != null && pct >= 90 ? "red" : pct != null && pct >= 80 ? "amber" : "ok";
-    const what = isIca ? "ICA gateway token usage today" : "Claude subscription usage in the rolling 5-hour window";
-    const tip = what + ": " + total.toLocaleString() + " tokens" +
-      (d.budget_tokens ? " of " + Number(d.budget_tokens).toLocaleString() : "") + (win ? " (" + win + ")" : "");
-    return '<span class="ov-chip" data-ref="overview.usage-chip" data-provider="' + esc(n) +
-      '" data-level="' + level + '" title="' + esc(tip) + '"' + style + ">" + esc(text) + "</span>";
-  }).join("");
-}
+import { renderButton as _signoffButton, openDialog as _signoffDialog } from "./signoff-all.js";
+import { createSection, setCountPending, setCount, shimmerListHtml } from "../shared/loading.js";
 
 async function _json(url, init) {
   const r = await fetch(url, init);
@@ -193,7 +198,7 @@ export function snapshotRows(snapshot) {
 export function renderAttention(snapshot, sinks, now) {
   const snap = snapshot || {};
   const rows = snapshotRows(snap);
-  sinks.list(listHtml(rows, snap.last_results, now), rows);
+  sinks.list(listHtml(rows, snap.last_results, now) + skippedHtml(snap.skipped, snap.skippedOpen), rows);
   // The badge is the API's number (#2856); the server already applied the running-sprint rule.
   const apiCount = snap.needs_attention_count != null ? snap.needs_attention_count : snap.count;
   const total = apiCount != null ? apiCount : rows.length;
@@ -202,17 +207,47 @@ export function renderAttention(snapshot, sinks, now) {
   return rows;
 }
 
-export async function loadAttention(root, fetcher) {
+let _skippedOpen = false;
+
+function applyAttention(root, data) {
+  data = { ...data, skippedOpen: _skippedOpen };
+  const soa = root.querySelector('[data-ref="overview.signoff-all"]');
+  if (soa) {
+    _signoffButton(soa, data, () => _signoffDialog(data, {
+      fetch: (u, i) => fetch(u, i), doc: root.ownerDocument || document, win: globalThis,
+      snapshot: () => _json("/api/overview/attention"),
+      refresh: () => loadAttention(root).catch(() => {}),
+    }));
+  }
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
-  const data = await (fetcher || _json)("/api/overview/attention");
   const sum = root.querySelector('[data-ref="overview.summary"]');
   const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
   renderAttention(data, {
-    list: (html) => { host.innerHTML = html; },
+    list: (html, rows) => { host.innerHTML = html; host._rows = rows; },
     summary: (t) => { if (sum) sum.textContent = t; },
-    badge: (t) => { if (cnt) cnt.textContent = t; },
+    badge: (t) => { if (cnt) setCount(cnt, t); },
   });
+}
+
+export async function loadAttention(root, fetcher) {
+  const data = await (fetcher || _json)("/api/overview/attention");
+  applyAttention(root, data);
   return data;
+}
+
+/** First load goes through the shared section loader (shimmer, spinner words, Retry);
+ *  later calls with {background:true} keep the rows on screen. */
+export function attentionSection(root, fetcher) {
+  const host = root.querySelector('[data-ref="overview.needs-attention"]');
+  const cnt = root.querySelector('[data-ref="overview.needs-attention.count"]');
+  const sec = createSection({
+    host, statusEl: root.querySelector('[data-ref="overview.needs-attention.status"]'),
+    label: "Loading what needs you…", noun: "what needs attention", shimmer: () => shimmerListHtml(4),
+  });
+  setCountPending(cnt);
+  const reload = (o) => sec.load(({ signal }) => (fetcher || _json)("/api/overview/attention", { signal }),
+    (data) => applyAttention(root, data), o);
+  return { section: sec, load: reload };
 }
 
 /** "Autopilot running · 2 projects · ends ~02:30"; empty string when no run is active (#3030). */
@@ -236,25 +271,68 @@ export async function loadAutopilotChip(root, fetcher) {
 export async function loadUsage(root, fetcher) {
   const host = root.querySelector('[data-ref="overview.usage"]');
   if (!host) return;
-  const get = fetcher || _json;
   try {
-    // Each provider chip uses the window its budget is defined for.
-    let budgets = {};
-    try { budgets = (await get("/api/settings")).usage_budgets || {}; } catch (_) { /* default windows */ }
-    const winOf = (k, dflt) => (budgets[k] && budgets[k].window) || dflt;
-    const sw = winOf("subscription", "5h");
-    const iw = winOf("ica", "today");
-    const [sub, ica] = await Promise.all([
-      get("/api/usage/summary?window=" + sw), get("/api/usage/summary?window=" + iw)]);
-    host.innerHTML = usageChipsHtml({ providers: {
-      subscription: sub.providers.subscription, ica: ica.providers.ica } });
+    host.innerHTML = slotsChipHtml(await (fetcher || _json)("/api/llm/slots"));
   } catch (_) {
-    host.innerHTML = usageChipsHtml(null);
+    host.innerHTML = "";
   }
+}
+
+function undoToast(doc, message, onUndo) {
+  let box = doc.getElementById("ov-toasts");
+  if (!box) {
+    box = doc.createElement("div");
+    box.id = "ov-toasts";
+    box.setAttribute("style", "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:1000");
+    doc.body.appendChild(box);
+  }
+  const t = doc.createElement("div");
+  t.setAttribute("role", "status");
+  t.setAttribute("style", "display:flex;gap:12px;align-items:center;background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px");
+  const m = doc.createElement("span"); m.textContent = message;
+  const b = doc.createElement("button"); b.type = "button"; b.textContent = "Undo";
+  b.setAttribute("data-action", "undo-skip");
+  b.setAttribute("style", "font:inherit;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer");
+  b.addEventListener("click", () => { t.remove(); onUndo(); });
+  t.append(m, b); box.appendChild(t);
+  setTimeout(() => t.remove(), 6000);
+}
+
+async function _post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()) || "HTTP " + r.status);
 }
 
 export function mount(root) {
   const host = root.querySelector('[data-ref="overview.needs-attention"]');
+  host.addEventListener("click", async (ev) => {
+    const el = ev.target.closest && ev.target.closest("button[data-action]");
+    if (!el) return;
+    const act = el.getAttribute("data-action");
+    if (act === "skipped-toggle") { _skippedOpen = !_skippedOpen; return loadAttention(root).catch(() => {}); }
+    if (act === "unskip") {
+      try { await _post("/api/overview/unskip", { project: el.getAttribute("data-repo"), sprint: el.getAttribute("data-sprint") }); }
+      catch (_) { /* leave list as is */ }
+      return loadAttention(root).catch(() => {});
+    }
+    if (act !== "skip") return;
+    const li = el.closest("li");
+    const err = li.querySelector(".ov-err");
+    const row = (host._rows || []).find((r) => r.id === el.getAttribute("data-row"));
+    if (!row) return;
+    el.disabled = true;
+    try {
+      await _post("/api/overview/skip", { project: row.repo, sprint: row.sprint });
+    } catch (e) {
+      err.textContent = "Skip failed: " + (e && e.message ? e.message : e);
+      err.hidden = false; el.disabled = false; return;
+    }
+    await loadAttention(root).catch(() => {});
+    undoToast(root.ownerDocument || document, "Skipped " + row.sprint, async () => {
+      try { await _post("/api/overview/unskip", { project: row.repo, sprint: row.sprint }); } catch (_) { /* ignore */ }
+      loadAttention(root).catch(() => {});
+    });
+  });
   host.addEventListener("click", async (ev) => {
     const btn = ev.target.closest && ev.target.closest('button[data-action="retry"]');
     if (!btn) return;
@@ -281,7 +359,5 @@ export function mount(root) {
   loadAutopilotChip(root);
   if (globalThis.commanderOverviewTable) globalThis.commanderOverviewTable.loadProjects(root);
   if (globalThis.commanderOverviewEnv) globalThis.commanderOverviewEnv.loadEnvironments(root);
-  return loadAttention(root).catch((e) => {
-    host.innerHTML = '<p class="ov-error" role="alert">Could not load: ' + esc(e.message) + "</p>";
-  });
+  return attentionSection(root).load();
 }

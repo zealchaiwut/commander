@@ -74,3 +74,7 @@ three most expensive sprints in the window (`GET /api/sprints/history` →
 
 Flag **≥ 80 %** of any budget as a warning and **≥ 90 %** as "pause new
 dispatches" — commander-autopilot reads that line.
+
+## Follow-up tickets
+
+A follow-up ticket gets the `follow-up` and `backlog` labels, never a `sprint-N` label, and uses the ticket template (`.github/ISSUE_TEMPLATE/feature.md`) with acceptance criteria. Sign-off moves leftover sprint-labelled tickets to the backlog (#3070).

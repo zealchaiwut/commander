@@ -457,7 +457,6 @@
       flex-shrink: 0; font-size: var(--font-size-md); color: #fff;
     }
     .proj-header-name {
-      display: none;
       font-size: 22px; font-weight: var(--font-weight-bold); line-height: var(--line-height-tight);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       min-width: 0;
@@ -2314,7 +2313,8 @@
     /* Loose-end amber band: one per failing recon check + stale branches (#1041, #1154) */
     .hist-status-chips { display:inline-flex; flex-wrap:wrap; gap:6px; }
     .hist-status-chip.on { background:#18181B; color:#fff; border-color:#18181B; }
-    .hist-search { height:28px; width:200px; border:1px solid #D4D4D8; border-radius:6px; padding:0 10px; font:12px Inter,sans-serif; }
+    #smgmt-subview-history.show { padding: 20px; }
+    .hist-search { height:28px; width:260px; max-width:100%; border:1px solid #D4D4D8; border-radius:6px; padding:0 10px; font:12px Inter,sans-serif; }
     .hist-tidy-chip { background:#FEF3C7; color:#92400E; border:0; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
     .hist-tidy-list { margin:6px 0 10px; padding-left:18px; font-size:12px; }
     .hist-loose-end-band {
@@ -3968,7 +3968,7 @@
     .plan-bl-panel { background: #fff; border: 1px solid #E4E4E7; border-radius: 8px; margin: 0; position: relative; }
     .plan-split { display: flex; gap: 16px; align-items: flex-start; }
     .plan-split > .smgmt-sprint-list { flex: 1 1 auto; min-width: 0; }
-    .plan-split-side { flex: 0 0 340px; max-width: 340px; margin-top: 16px; }
+    .plan-split-side { flex: 0 0 400px; max-width: 400px; margin-top: 16px; }
     @media (max-width: 900px) { .plan-split { flex-direction: column; } .plan-split-side { flex-basis: auto; max-width: none; width: 100%; } }
     .plan-bl-suggest { font-size: 12px; color: #2563EB; }
     .plan-bl-menu { top: 44px; right: 8px; }
@@ -3984,7 +3984,7 @@
     .plan-bl-controls { padding: 0 16px 10px; }
     .plan-bl-search { width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #D4D4D8; border-radius: 6px; padding: 0 10px; font: 13px inherit; }
     .plan-bl-chips-row { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 8px; align-items: center; }
-    .plan-bl-size { height: 26px; font: inherit; font-size: 12px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; min-width: 0; }
+    .plan-bl-size { flex: 0 0 auto; margin-left: auto; width: auto; field-sizing: content; padding: 0 4px; height: 26px; font: inherit; font-size: 12px; border: 1px solid #E4E4E7; border-radius: 6px; background: #fff; min-width: 0; }
     .plan-bl-sub { font-size: 12px; color: #71717A; }
     .plan-bl-link { color: inherit; text-decoration: none; }
     .plan-bl-link:hover { text-decoration: underline; }
@@ -4006,6 +4006,7 @@
     .plan-check--fail { background: #FEF2F2; } .plan-check--fail .plan-check-icon { color: #B91C1C; font-weight: 700; }
     .plan-check--pass { background: #F0FDF4; } .plan-check--pass .plan-check-icon { color: #15803D; font-weight: 700; }
     .plan-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .plan-fix-waiting { margin: 0 16px 8px; padding: 8px 10px; background: #FFFBEB; color: #92400E; border-radius: 6px; font-size: 13px; }
     .plan-fix-error { margin: 0 16px 8px; padding: 8px 10px; background: #FEF2F2; color: #B91C1C; border-radius: 6px; font-size: 13px; }
     .plan-ticket-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid #F4F4F5; font-size: 13px; }
     .plan-ticket-num { color: #71717A; }
@@ -8566,6 +8567,10 @@
     .sub-tabs-actions { margin-left: auto; display: flex; align-items: center; padding-bottom: 6px; }
     .proj-ar-current { padding: 4px 12px; font-size: 12px; color: var(--text-muted); }
     .proj-header-name { margin: 0; }
+    /* #3072: author display rules (e.g. .proj-skel) must not defeat the hidden attribute. */
+    [hidden] { display: none !important; }
+    /* #3072: desktop has the sidebar env chip; mobile keeps its own (mobile-shell.js reads this node's attrs). */
+    @media (min-width: 768px) { #env-chip { display: none !important; } }
     .proj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sub); margin-right: 6px; }
     .shell-stale-hint { font-size: 12px; color: var(--text-muted); margin-right: 6px; }
     .shell-stale-hint[hidden] { display: none; }
@@ -8599,6 +8604,7 @@
     .proj-live[data-state="live"] .proj-live-dot { background: #16a34a; }
     .smgmt-subview { display: none; }
     .smgmt-subview.show { display: block; animation: smgmt-fade-in .18s ease; }
+    #smgmt-subview-board.show { padding-top: 20px; } /* 20px between the tab bar and the first Plan card */
     @keyframes smgmt-fade-in { from { opacity: 0; } to { opacity: 1; } }
     /* Tactile press feedback on the board's buttons (user-triggered; safe from
        the 15s auto-refresh re-render that would flicker any entrance motion). */
@@ -9474,9 +9480,9 @@
           <span class="proj-live" id="proj-live" data-ref="project.header.live" data-state="pending" role="status" aria-live="polite" hidden>
             <span class="proj-live-dot" aria-hidden="true"></span><span class="proj-live-text"></span>
           </span>
-          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button"
+          <button class="btn-primary" id="shell-resync-btn" data-ref="project.header.resync" type="button" disabled
                   title="Fetch the latest issues from GitHub now">Resync from GitHub</button>
-          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button"
+          <button class="btn-primary" id="proj-bulk-create-btn" data-ref="project.header.bulk-create" type="button" disabled
                   onclick="openBulkCreate()" title="Draft many issues at once">Bulk create</button>
         </div>
       </div>
@@ -9638,14 +9644,18 @@
           <script>
             (function () {
               var tries = 0;
+              // #3073: only this project's data; a late response for another project is dropped.
+              function cur() {
+                return (typeof _projectData !== 'undefined' && _projectData && _slug && _projectData.slug === _slug && _projectData.repo) || '';
+              }
               function load() {
-                var repo = (typeof _projectData !== 'undefined' && _projectData && _projectData.repo) || '';
+                var repo = cur();
                 if (!repo) { if (++tries < 40) setTimeout(load, 500); return; }
                 fetch('/api/baseline/status?project=' + encodeURIComponent(repo))
                   .then(function (r) { return r.ok ? r.json() : null; })
                   .then(function (d) {
                     var el = document.getElementById('baseline-status-line');
-                    if (!d || !el) return;
+                    if (!d || !el || cur() !== repo) return;
                     if (d.exists === false && typeof baselineChipHtml === 'function') {
                       el.innerHTML = baselineChipHtml(d);
                     } else {
@@ -10165,6 +10175,7 @@
               <div class="settings-hint" style="margin-bottom:8px">All four are on by default.</div>
               <div id="notif-toggle-list"></div>
               <div class="settings-hint" id="notif-channel" style="margin:8px 0">Channel: checking…</div>
+              <div class="settings-hint" id="notif-warning" role="alert" data-ref="m.notif-warning" style="margin:8px 0;color:#b45309;font-weight:600" hidden>No notification channel is set. A failed or stalled sprint will go unnoticed. Set an ntfy topic below.</div>
               <div id="notif-push-box" hidden>
                 <button class="ds-btn" type="button" id="notif-push-subscribe">Enable Web Push</button>
               </div>
@@ -10213,6 +10224,28 @@
               <span class="settings-hint">Runs <code>gh auth login</code> on this machine. Scopes: repo, read:org, gist.</span>
             </div>
 
+            <div class="settings-section ds-card" id="backup-status-section">
+              <div class="ds-card__head"><h3>Settings backup</h3></div>
+              <div class="settings-row">
+                <span class="settings-hint" id="backup-status-last" role="status" aria-live="polite">Checking…</span>
+                <span class="settings-hint" id="backup-status-error" role="alert" style="color:#b45309;font-weight:600" hidden></span>
+              </div>
+              <script>
+              (function () {
+                fetch('/api/backup/status').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+                  var last = document.getElementById('backup-status-last');
+                  var err = document.getElementById('backup-status-error');
+                  if (!d || !last) { if (last) last.textContent = 'Backup status unavailable.'; return; }
+                  last.textContent = d.last_backup_at ? 'Last backup: ' + new Date(d.last_backup_at).toLocaleString() : 'No successful backup yet.';
+                  if (d.last_error) {
+                    err.textContent = 'Last error' + (d.last_error_at ? ' (' + new Date(d.last_error_at).toLocaleString() + ')' : '') + ': ' + d.last_error;
+                    err.hidden = false;
+                  }
+                }).catch(function () {});
+              })();
+              </script>
+            </div>
+
             <div class="settings-section ds-card">
               <div class="ds-card__head"><h3>Refresh</h3></div>
               <div class="settings-row">
@@ -10252,6 +10285,16 @@
                         onchange="settingsSaveDefaultRepo(this.value)"></select>
                 <span class="settings-hint">Pre-selects the repo in the Bulk Create modal</span>
               </div>
+            </div>
+          </div>
+
+          <div class="settings-section ds-card" id="settings-api-token-card">
+            <div class="ds-card__head"><h3>API token</h3></div>
+            <div class="settings-row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <span class="settings-label" style="margin:0">API token:</span>
+              <span id="settings-api-token-state">not set</span>
+              <button type="button" class="ds-btn" id="settings-api-token-set">Set</button>
+              <button type="button" class="ds-btn" id="settings-api-token-clear">Clear</button>
             </div>
           </div>
 
@@ -11594,7 +11637,7 @@ function _initResyncButton() {
     button,
     line: null,
     inline: true,
-    getProject: () => (_projectData && _projectData.repo) || _slug,
+    getProject: () => (_projectData && _projectData.slug === _slug && _projectData.repo) || '',
     fetchFn: (u, o) => fetch(u, o),
     toast: (m, k) => showToast(m, k),
     reload: async () => {
@@ -11605,6 +11648,14 @@ function _initResyncButton() {
     },
   });
   if (_projectData && _projectData.last_synced_at) _resyncCtl.setSynced(_projectData.last_synced_at);
+}
+// #3073: write actions stay disabled until this project's data is known.
+function _syncWriteActionsEnabled() {
+  const known = !!(_projectData && _projectData.slug === _slug && _projectData.repo);
+  const b = document.getElementById('shell-resync-btn');
+  if (b && !b.hasAttribute('aria-busy')) b.disabled = !known;
+  const bc = document.getElementById('proj-bulk-create-btn');
+  if (bc) bc.disabled = !known;
 }
 
 async function loadHomeData(silent) {
@@ -11635,6 +11686,7 @@ async function loadHomeData(silent) {
     onHealth: (healthy) => _reportHealth(healthy),
   });
   _initResyncButton();
+  _syncWriteActionsEnabled();
   if (ok) {
     _hideDashboardUnreachable();
   } else if (!silent && !sc.cacheRead(sc.CACHE_KEYS.sidebar)) {
@@ -12021,7 +12073,7 @@ function _ticketsRollupText(items) {
   const timeStr = h < 1
     ? `~${totalMins}m`
     : `~${parseFloat((Math.round(h * 10) / 10).toFixed(1))}h`;
-  return `${timeStr}, ${countStr}${unestimated > 0 ? ` (${unestimated} unestimated)` : ''}`;
+  return `${timeStr}, ${countStr}${unestimated > 0 ? ` (${unestimated} not estimated)` : ''}`;
 }
 
 function _ticketsUpdateGroupHeaders() {
@@ -12608,8 +12660,13 @@ async function init() {
       sidebar: (projects) => { buildSidebar(projects); },
       header: (proj) => { _projectData = proj; updateProjectHeader(proj); },
       tabs: () => { if (typeof syncTopTabs === 'function') syncTopTabs(); },
-    });
+    }, undefined, _slug);
   } catch (_) { /* cache is best-effort */ }
+  // Resolve slug -> owner/repo from the light /api/projects feed right away so a
+  // direct History URL requests the ledger without waiting on /api/home (#3074).
+  // Same for the sprint-mgmt tab: board/run requests must not queue behind /api/home (#3075).
+  const repoReady = (_deepLinkView === 'history' || _deepLinkView === 'summary' || tab === 'sprint-mgmt')
+    ? _prefetchFullRepo() : null;
   const homePromise = loadHomeData(false);
   // Populate _cachedFullRepo from /api/home (already has repo field) so we
   // avoid the duplicate /api/projects prefetch (issue #1778 AC6). Fall back to
@@ -12641,7 +12698,7 @@ async function init() {
   _projCondensedHeaderInit();
   const sprintMgmtPromise =
     _activeTab === 'sprint-mgmt'
-      ? prefetchPromise.then(async () => {
+      ? (repoReady || prefetchPromise).then(() => _cachedFullRepo[_slug] ? true : prefetchPromise).then(async () => {
           if (!_cachedFullRepo[_slug] || _sprintMgmtLoaded) return;
           _sprintMgmtLoaded = true;
           if (typeof loadSprintMgmt !== 'function') return;
@@ -13706,8 +13763,8 @@ function _smgmtMiniRailHtml(label, data, pfHints) {
   // ── Status indicator in mr-head ───────────────────────────────────────────
   const hintParts = [];
   if (pfHints && pfHints.missingAC > 0) hintParts.push(`${pfHints.missingAC} missing AC`);
-  if (pfHints && pfHints.unsized > 0) hintParts.push(`${pfHints.unsized} unsized`);
-  if (unestimatedCount > 0) hintParts.push(`${unestimatedCount} unestimated`);
+  if (pfHints && pfHints.unsized > 0) hintParts.push(`${pfHints.unsized} not estimated`);
+  if (unestimatedCount > 0) hintParts.push(`${unestimatedCount} not estimated`);
 
   let warn;
   if (hintParts.length > 0) {
@@ -13814,7 +13871,7 @@ function _smgmtUpdateDagOrderBtn(label, dagData) {
     btn.title = 'Apply DAG Order: disabled: no DAG preview available';
   } else {
     btn.title = dagData.partial
-      ? 'Apply DAG Order (preview is partial: some tickets unestimated)'
+      ? 'Apply DAG Order (preview is partial: some tickets not estimated)'
       : 'Apply DAG Order';
   }
 }
@@ -14104,7 +14161,7 @@ async function _smgmtChipRemoveFromSprint(sprintLabel, issueNum, chipEl) {
     const resp = await fetch('/api/sprint-planning/assign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ issue: issueNum, sprint: null }),
+      body: JSON.stringify({ issue: issueNum, sprint: null, project: _smgmtRepo() }),
     });
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
@@ -14138,7 +14195,7 @@ async function _smgmtChipMoveToBacklog(sprintLabel, issueNum, chipEl) {
     const resp = await fetch('/api/sprint-planning/assign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ issue: issueNum, sprint: null }),
+      body: JSON.stringify({ issue: issueNum, sprint: null, project: _smgmtRepo() }),
     });
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
@@ -14245,7 +14302,7 @@ function _smgmtDagOrderRenderDialog(data) {
   if (partial) {
     title.textContent = 'Apply DAG Order: Partial Preview';
     const warn = `<div class="gc-note" style="color:var(--amber);margin-bottom:8px">
-      <strong>Warning:</strong> The DAG preview is incomplete: some tickets are unestimated,
+      <strong>Warning:</strong> The DAG preview is incomplete: some tickets are not estimated,
       so their file dependencies are unknown. The order below is based on available data only.
     </div>`;
     body.innerHTML = warn + _smgmtDagOrderDiffHtml(diff, isNoop);
@@ -14534,7 +14591,7 @@ function _preflightBannerHtml(label, missingACItems, missingSizeItems, conflictI
     ? `<span class="pf-chip pf-chip--amber"><i class="ti ti-alert-triangle"></i>${missingACItems.length} missing AC</span>`
     : '';
   const sizeChip = missingSizeItems.length > 0
-    ? `<span class="pf-chip pf-chip--amber"><i class="ti ti-ruler"></i>${missingSizeItems.length} unsized</span>`
+    ? `<span class="pf-chip pf-chip--amber"><i class="ti ti-ruler"></i>${missingSizeItems.length} not estimated</span>`
     : '';
   const conflictChip = conflictItems.length > 0
     ? `<span class="pf-chip pf-chip--green"><i class="ti ti-git-branch"></i>${conflictItems.length} conflicts · order planned</span>`
@@ -14572,7 +14629,7 @@ function _preflightBannerHtml(label, missingACItems, missingSizeItems, conflictI
     ${fixable ? `<div class="pf-fix-row">
       <button type="button" class="pf-fix-pill" id="pf-fix-${safeLabel}"
               onclick="_smgmtPreflightFix('${safeLabel}', this)"
-              title="Generate missing acceptance criteria and estimate unsized tickets">
+              title="Generate missing acceptance criteria and estimate tickets not yet estimated">
         <i class="ti ti-wand"></i> Fix pre-flight issues</button>
     </div>` : ''}
   </div>`;
@@ -18616,7 +18673,7 @@ function _smgmtBulkEstBtnSet(btn, active) {
   btn.classList.toggle('is-active', !!active);
   if (active) {
     btn.innerHTML = '<span class="smgmt-estimating-dot" aria-hidden="true"></span>';
-    btn.setAttribute('aria-label', 'Estimating unsized tickets');
+    btn.setAttribute('aria-label', 'Estimating tickets not yet estimated');
   } else {
     btn.innerHTML = btn.dataset.idleHtml;
     btn.removeAttribute('aria-label');
@@ -20040,6 +20097,8 @@ function smgmtCancelRename(label, origN, nameEl) {
 
 /** Sprint card menu: remove the sprint label from its open tickets (back to Backlog), after confirm. */
 async function smgmtMoveSprintTicketsToBacklog(label) {
+  const repo = _smgmtRepo();
+  if (!repo) return;
   const displayName = sprintLabelDisplay(label);
   const tickets = (_smgmtData?.issues || []).filter(t => t.sprint_label === label);
   if (!tickets.length) return;
@@ -20047,18 +20106,20 @@ async function smgmtMoveSprintTicketsToBacklog(label) {
   if (!confirm(`Move ${n} ticket${n !== 1 ? 's' : ''} from ${displayName} to backlog?\n\nThis removes the ${label} label from ${n === 1 ? 'it' : 'them'}. The sprint itself is kept.`)) return;
   _smgmtBoardLock(`Moving tickets from ${displayName} to backlog…`);
   try {
+    const failed = [];
     for (const t of tickets) {
       const resp = await fetch('/api/sprint-planning/assign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ issue: t.number, sprint: null }),
+        body: JSON.stringify({ issue: t.number, sprint: null, project: repo }),
       });
-      if (!resp.ok) {
-        const d = await resp.json().catch(() => ({}));
-        throw new Error(d.detail || `Server error ${resp.status}`);
-      }
+      if (!resp.ok) failed.push(`#${t.number}`);
     }
-    _smgmtShowToast(`Moved ${n} ticket${n !== 1 ? 's' : ''} to backlog.`);
+    if (failed.length) {
+      alert(`Could not move ${failed.join(', ')} to backlog. The rest were moved.`);
+    } else {
+      _smgmtShowToast(`Moved ${n} ticket${n !== 1 ? 's' : ''} to backlog.`);
+    }
     await loadSprintMgmt();
   } catch (e) {
     alert('Failed to move tickets: ' + e.message);
@@ -20073,7 +20134,7 @@ async function smgmtDeleteSprint(label) {
   const displayName = sprintLabelDisplay(label);
   const tickets = (_smgmtData?.issues || []).filter(t => t.sprint_label === label);
   const confirmMsg = tickets.length > 0
-    ? `Delete ${displayName}?\n\nThis will delete the ${label} label and remove it from ${tickets.length} ticket${tickets.length !== 1 ? 's' : ''}. The tickets themselves are not deleted.`
+    ? `Delete ${displayName}? Its ${tickets.length === 1 ? '1 ticket goes' : tickets.length + ' tickets go'} back to the backlog.`
     : `Delete ${displayName}?\n\nThis will delete the ${label} GitHub label. No tickets are attached.`;
   if (!confirm(confirmMsg)) return;
   _smgmtBoardLock(`Deleting ${displayName}…`);
@@ -20081,8 +20142,13 @@ async function smgmtDeleteSprint(label) {
     const res = await fetch(`/api/sprints/${encodeURIComponent(label)}?project=${encodeURIComponent(repo)}`, { method: 'DELETE' });
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
+    if (data.errors && data.errors.length) {
+      alert(`${displayName} was not deleted; the ${label} label is kept.\n\nThese tickets failed to update:\n${data.errors.join('\n')}`);
+      await loadSprintMgmt();
+      return;
+    }
     const toastMsg = data.unlabelled_count > 0
-      ? `${displayName} deleted: removed label from ${data.unlabelled_count} ticket${data.unlabelled_count !== 1 ? 's' : ''}.`
+      ? `${displayName} deleted: ${data.unlabelled_count} ticket${data.unlabelled_count !== 1 ? 's' : ''} moved to backlog.`
       : `${displayName} deleted.`;
     _smgmtShowToast(toastMsg);
     await loadSprintMgmt();
@@ -20107,13 +20173,17 @@ async function smgmtUatSignoffSprint(label) {
     alert('Failed to load sign-off preview: ' + e.message);
     return;
   }
-  if (preview.count === 0) {
+  const moves = preview.move_to_backlog || [];
+  if (preview.count === 0 && moves.length === 0) {
     alert(`No open UAT tickets found for ${displayName}.`);
     return;
   }
   const issueList = preview.issues.map(i => `  #${i.number}: ${i.title}`).join('\n');
+  const moveList = moves.map(i => `  #${i.number}: ${i.title}${i.needs_rework ? ' (needs-rework)' : ''}`).join('\n');
   const childNote = preview.child_labels_included ? '\n(Child labels like sprint-N.1, .2, .3 are included.)' : '';
-  if (!confirm(`Sign off ${displayName}?\n\nThis will close ${preview.count} UAT ticket${preview.count !== 1 ? 's' : ''}:\n${issueList}${childNote}`)) return;
+  const closeLine = `Close ${preview.count} ticket${preview.count !== 1 ? 's' : ''}:\n${issueList}`;
+  const moveLine = moves.length ? `\n\nMove ${moves.length} to backlog:\n${moveList}` : '';
+  if (!confirm(`Sign off ${displayName}?\n\n${closeLine}${moveLine}${childNote}`)) return;
   _smgmtBoardLock(`Signing off ${displayName}…`);
   try {
     const res = await fetch(`/api/sprints/${encodeURIComponent(label)}/uat-signoff`, {
@@ -20123,7 +20193,7 @@ async function smgmtUatSignoffSprint(label) {
     });
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
-    _smgmtShowToast(`${displayName} signed off: ${data.count} ticket${data.count !== 1 ? 's' : ''} closed.`);
+    _smgmtShowToast(`${displayName} signed off: ${data.message || ('Close ' + data.count + ' tickets')}.`);
     await loadSprintMgmt();
   } catch (e) {
     alert('Sign-off failed: ' + e.message);
@@ -28673,6 +28743,23 @@ async function scaffoldApplyConfirm() {
 <script src="/static/mobile-token.js" defer></script>
 <script>
 (function () {
+  function g() { return window.commanderMobileToken; }
+  function refresh() {
+    var el = document.getElementById('settings-api-token-state');
+    if (el && g()) el.textContent = g().hasToken() ? 'saved on this device' : 'not set';
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('#settings-api-token-set, #settings-api-token-clear');
+    if (!t || !g()) return;
+    if (t.id === 'settings-api-token-clear') { g().clearToken(); refresh(); return; }
+    g().prompt().then(function (v) { if (v) g().setToken(v); refresh(); });
+  });
+  window.addEventListener('load', refresh);
+  document.addEventListener('visibilitychange', refresh);
+})();
+</script>
+<script>
+(function () {
   var LABELS = [
     ['ticket_failed', 'Ticket failed'],
     ['run_finished', 'Run finished'],
@@ -28724,6 +28811,7 @@ async function scaffoldApplyConfirm() {
     fetch('/api/notifications/channel?secure_context=' + (canPush ? 'true' : 'false'))
       .then(function (r) { return r.json(); }).then(function (c) {
         var label = { web_push: 'Web Push', ntfy: 'ntfy', none: 'none' }[c.active] || 'none';
+        $('notif-warning').hidden = c.active !== 'none';
         $('notif-channel').textContent = 'Channel: ' + label + (c.web_push_available ? '' : ' (Web Push unavailable)');
         $('notif-push-box').hidden = !(canPush && c.web_push_available);
         $('notif-ntfy-box').hidden = !!(canPush && c.web_push_available);

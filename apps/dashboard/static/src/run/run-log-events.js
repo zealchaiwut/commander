@@ -147,15 +147,32 @@ export function applyLogText(body, text) {
 /** "21 Dec 05:49" or relative under 24 h (Asia/Bangkok); "" when unparseable. */
 export function fmtLastRun(iso, now = Date.now()) { return fmtDate(iso, now); }
 
+const _CHIP = {
+  failed: "background:#FEE2E2;color:#991B1B", done: "background:#DCFCE7;color:#166534",
+  complete: "background:#DCFCE7;color:#166534", completed: "background:#DCFCE7;color:#166534",
+  running: "background:#DBEAFE;color:#1E40AF", paused: "background:#FEF3C7;color:#92400E",
+};
+
+/** "sprint-41" -> "Sprint 41"; other labels unchanged. */
+export function prettySprint(label) {
+  const m = /^sprint[-\s]*(\d+(?:\.\d+)*)$/i.exec(String(label || "").trim());
+  return m ? `Sprint ${m[1]}` : String(label || "");
+}
+
+/** Drop a repeated leading role word ("reviewer reviewer produced…" -> "reviewer produced…"). */
+export function dedupeRole(reason) {
+  return String(reason || "").replace(/^\s*(\w+)(?:\s*:)?\s+\1\b/i, "$1");
+}
+
 export function idleHtml(idle, now = Date.now()) {
   const last = idle && idle.last_run;
   const next = idle && idle.next_sprint;
   let lastHtml = "";
   if (last) {
     const when = fmtLastRun(last.finished_at, now);
-    lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc(last.status)}">${_esc(last.status)}</span> ` +
-      `<span class="mono">${_esc(last.sprint_label || "")}</span> ` +
-      (last.reason ? `<span data-ref="run.idle.reason">: ${_esc(last.reason)}</span> ` : "") +
+    lastHtml = `<div data-ref="run.idle.last">Last run <span class="chip" data-status="${_esc(last.status)}" style="${_CHIP[String(last.status).toLowerCase()] || ""}">${_esc(last.status)}</span> ` +
+      `<span class="mono">${_esc(prettySprint(last.sprint_label))}</span> ` +
+      (last.reason ? `<span data-ref="run.idle.reason">: ${_esc(dedupeRole(last.reason))}</span> ` : "") +
       `<span style="color:var(--text-sub)">${when ? `finished ${_esc(when)}` : "not finished"}</span> ` +
       `<a href="#" class="run-idle-history" data-ref="run.idle.history-link" data-label="${_esc(last.sprint_label || "")}">View in History</a></div>`;
   }

@@ -5,6 +5,7 @@
  * Pause / Skip use the #2500 endpoints. Desktop, light theme, vanilla JS.
  */
 
+import { providerPillHtml } from "../shared/provider-pill.js";
 import { progressText } from "../shared/sprint-progress.js";
 import { runLoadState, runPlaceholderHtml } from "./run-first-paint.js";
 import { fmtDuration, childSprintLabel } from "./run-tickets.js";
@@ -38,6 +39,13 @@ export function startedByLabel(run) {
   const t = String(v).trim();
   if (t.toLowerCase() === "autopilot") return "Started by Autopilot";
   return `Started by ${t.indexOf("claude-code") === 0 ? "Claude Code" : t}`;
+}
+
+/** "resumed after restart HH:MM" for a run auto-resumed after a restart (#3089); else "". */
+export function resumedLabel(run) {
+  if (!run || !run.resumed_from) return "";
+  const t = fmtClock(run.resumed_at || run.started_at);
+  return t ? `resumed after restart ${t}` : "resumed after restart";
 }
 
 export function isAutopilotRun(run) {
@@ -178,7 +186,12 @@ export function sprintFailureHtml(run) {
   const link = run.run_id && sf.log_path
     ? ` <a class="run-hdr-sf-log" data-ref="run.header.sprint-failure-log" target="_blank" rel="noopener" ` +
       `href="/api/sprints/dispatch/${encodeURIComponent(run.run_id)}/sprint-log">Log</a>` : "";
-  return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc(sf.message)}${link}</div>`;
+  const tests = Array.isArray(run.sprint_failure_tests) ? run.sprint_failure_tests : [];
+  const list = tests.length
+    ? `<ul class="run-hdr-sf-tests" data-ref="run.header.sprint-failure-tests">` +
+      tests.slice(0, 20).map((t) => `<li class="mono">${_esc(t)}</li>`).join("") +
+      (tests.length > 20 ? `<li>and ${tests.length - 20} more (see log)</li>` : "") + `</ul>` : "";
+  return `<div class="run-hdr-error" data-ref="run.header.sprint-failure" role="alert">${_esc(sf.message)}${link}${list}</div>`;
 }
 
 export function runHeaderHtml(run, opts = {}) {
@@ -209,8 +222,10 @@ export function runHeaderHtml(run, opts = {}) {
     `<div class="run-hdr-top">` +
     `<span class="chip run-hdr-status" data-ref="run.header.status" data-status="${_esc(run ? run.status : "none")}">${_esc(runStatusLabel(run, stopping))}</span>` +
     `<h2 class="run-hdr-sprint" data-ref="run.header.sprint">${_esc(run ? sprintTitle(run.sprint_label) : "")}</h2>` +
+    (run && ACTIVE.has(run.status) ? providerPillHtml(run.provider, "run.header.provider") : "") +
     (queueText ? `<span class="chip" data-ref="run.header.overnight-queue">${_esc(queueText)}</span>` : "") +
     (run ? `<span class="chip" data-ref="run.header.started-by">${_esc(startedByLabel(run))}${started ? (isAutopilotRun(run) ? ` ${_esc(started)}` : ` at ${_esc(started)}`) : ""}</span>` +
+      (resumedLabel(run) ? `<span class="chip" data-ref="run.header.resumed">${_esc(resumedLabel(run))}</span>` : "") +
       (isOvernightRun(run) ? `<span class="chip" data-ref="run.header.retries">Overnight · retries used <b>${retriesCount(run)}</b></span>` : "") : "") +
     `<div class="run-hdr-controls">` +
     btn("run.header.pause", st.pause.pressed ? "Pausing after current ticket" : "Pause after current ticket", st.pause) +

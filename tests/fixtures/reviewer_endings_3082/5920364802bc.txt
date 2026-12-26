@@ -1,0 +1,10 @@
+Reviewer complete: sprint-192 (#2348, #2349, #2350) has no blockers. I posted the review on #2353 and opened follow-up #2360.
+
+- **What I ran:** I ran the #2348 and #2349 backend tests and the #2349 frontend test on the sprint head: 9 passed, 10 skipped, 0 failed. The 10 skipped are the tests that need a database. I had no test database, so the "paste real DB test output" criterion is unconfirmed.
+- **Not run:** I did not run the Playwright e2e tests for #2349 and #2350, or the #2350 frontend checks. For #2350 I only confirmed in the code that `review:changed` is dispatched and that the Log, Home and Week board listen for it.
+- **UAT visual review:** I did not do the visual gap review against UAT (Step 2.5), and I didn't record a SKIP reason for it in the comment.
+- **#2360:** It covers three items:
+  - Run the DB-backed and e2e tests against a test database and attach the output.
+  - Decide what `lean_section` should do when a phone or JSON payload sends both km and minutes. At the moment the minutes win and the typed km is dropped.
+  - Stop migration `6ac2e1e534e4` importing `run_derive`.
+- **Correction:** My first comment on #2353 suggested the #2349 screenshots might be incomplete. They aren't. All five shots exist at 1440, 1024 and 390 px. I posted a correction on #2353 and removed that item from #2360.

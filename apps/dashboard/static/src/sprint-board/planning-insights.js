@@ -61,7 +61,7 @@ export async function _smgmtLoadPlanningInsights(orderedLabels) {
       const data = await preflightFor(label, repo);
       const w = data.warnings || {};
       const html = _smgmtStaleEstimateHtml(w.stale_estimates || [])
-        + _smgmtReadinessWarningHtml(w.unestimated, 'unestimated', 'unestimated')
+        + _smgmtReadinessWarningHtml(w.unestimated, 'unestimated', 'not estimated')
         + _smgmtReadinessWarningHtml(w.missing_ac, 'missing-ac', 'missing acceptance criteria');
       if (!html) return;
       slot.innerHTML = html;

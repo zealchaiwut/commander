@@ -160,7 +160,13 @@ let _shared = null;
 export function getSharedStatusPoller() {
   if (!_shared) {
     _shared = createStatusPoller({
-      getProject: () => (typeof globalThis._snavRepo === "function" ? globalThis._snavRepo() : null),
+      // Phone: every project (the switcher on Plan/Run/Create lists them all).
+      getProject: () => {
+        try {
+          if (globalThis.matchMedia && globalThis.matchMedia("(max-width:767px)").matches) return null;
+        } catch (_) { /* no matchMedia */ }
+        return typeof globalThis._snavRepo === "function" ? globalThis._snavRepo() : null;
+      },
     });
   }
   return _shared;

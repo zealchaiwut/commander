@@ -131,7 +131,7 @@ async def _timeout_loop() -> None:
     while True:
         await asyncio.sleep(_TIMEOUT_CHECK_INTERVAL)
         try:
-            count = db.timeout_idle_agents(AGENT_IDLE_TIMEOUT_SECONDS)
+            count = await asyncio.to_thread(db.timeout_idle_agents, AGENT_IDLE_TIMEOUT_SECONDS)
             if count:
                 from routers.logs_service import broadcast as _bc  # noqa: PLC0415
                 await _bc({"type": "update", "event": {"event_type": "agent_timeout", "count": count}})
@@ -196,6 +196,10 @@ async def lifespan(app: FastAPI):
     _sweep_orphan_db_running_rows()
     import startup_hooks as _startup_hooks  # noqa: PLC0415
     _startup_hooks.run_startup_checks(_slog)
+    try:
+        projects_module.migrate_colors()  # one-time colour update (#3108)
+    except Exception as exc:
+        print(f"[startup] colour migration skipped: {exc}")
     _restore_sprint_statuses_on_startup()
     _warn_nonconforming_sprint_labels()
     await _mark_inflight_jobs_failed()
@@ -225,12 +229,17 @@ async def lifespan(app: FastAPI):
         logger.warning("snapshot warm-up failed", exc_info=True)
     task8 = asyncio.create_task(snapshot_cache.run_loop())
     task9 = asyncio.create_task(_lifecycle_sweep_loop())
+    from services.sprint_manager import estimate_queue as _estimate_queue  # noqa: PLC0415
+    task10 = asyncio.create_task(_estimate_queue.worker_loop(
+        on_success=lambda *_a: (github_client.invalidate("open_issues_body:"),
+                                github_client.invalidate("open_issues:"))))
     try:  # resume autopilot runs a restart interrupted (#3012)
         from routers.autopilot import resume_on_startup as _ap_resume  # noqa: PLC0415
         await asyncio.to_thread(_ap_resume)
     except Exception:
         logger.warning("autopilot resume failed", exc_info=True)
     yield
+    task10.cancel()
     task9.cancel()
     task8.cancel()
     try:

@@ -166,7 +166,7 @@ def test_icon_color_pickers__ac4_home_payload_reflects_settings_identity(client)
     home = client.get("/api/home").json()
     proj = next(p for p in home["projects"] if p["slug"] == "test-proj")
     assert proj["icon"] == "ti-terminal-2"
-    assert proj["color"] == "green"
+    assert proj["color"] == "#16A34A"  # one shared hex per project (#3108)
     assert proj["name"] == "Commander X"
 
 

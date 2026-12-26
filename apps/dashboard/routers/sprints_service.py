@@ -522,7 +522,7 @@ def preview_dag(sprint_label: str, project: str):
 
     pending = [
         iss for iss in sprint_issues
-        if srv.github_client.classify_issue(iss) == "backlog"
+        if srv.github_client.is_backlog_ticket(iss)
     ]
     # Deterministic input order (ascending issue number) so DAG ownership and
     # layering match the sprint_manager's number-ascending default (AC7).

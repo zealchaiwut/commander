@@ -623,6 +623,70 @@ def bootstrap_full_sync(repos: list[str], db_module=None) -> dict:
         return {"bootstrapped": False, "skipped": False, "synced": 0, "errors": 1}
 
 
+def _sync_repo_issues_step(repo: str, db_module=None) -> bool:
+    """Blocking issues-mirror step for one repo. Runs in a worker thread (#3111).
+
+    Returns True when the mirror changed (HTTP 200) so the caller can
+    invalidate the board on the event loop. Disk-I/O errors propagate
+    (issue #2012) so the loop stops.
+    """
+    try:
+        result = sync_issues_mirror(repo, db_module=db_module)
+        if result.get("status") != 200:
+            return False
+        # #3070: a ticket given the label of an already signed-off
+        # sprint goes straight to the backlog.
+        try:
+            from routers import signoff_service as _so  # noqa: PLC0415
+            _so.reconcile_signed_off_labels(repo)
+        except Exception as _exc:
+            logger.debug("signed-off label reconcile skipped for %s: %s", repo, _exc)
+        return True
+    except Exception as exc:
+        # Disk I/O error means DB corruption — run integrity_check, log
+        # CRITICAL with restore hint, and abort the loop (issue #2012).
+        _handle_disk_io(exc, db_module)  # no-op for non-disk-IO; raises for disk-IO
+        logger.warning("issues mirror sync error for %s: %s", repo, exc)
+        return False
+
+
+def _sync_repo_followup_steps(repo: str, count: int, db_module=None) -> None:
+    """Blocking milestones mirror + periodic reconcile for one repo (worker thread)."""
+    # Milestones mirror (issue #877): kept fresh on the same sweep so the
+    # GET milestones endpoint serves from the local DB at zero quota.
+    try:
+        import github_milestones
+        github_milestones.sync_milestones_mirror(repo, db_module=db_module)
+    except Exception as exc:
+        _handle_disk_io(exc, db_module)  # abort on disk I/O (issue #2012)
+        logger.warning("milestones mirror sync error for %s: %s", repo, exc)
+    # Open-set reconcile (#756): periodic safety net that closes mirror
+    # rows the incremental poll missed closing — runs every Nth sweep.
+    if RECONCILE_EVERY_SWEEPS > 0 and count % RECONCILE_EVERY_SWEEPS == 0:
+        try:
+            reconcile_closed_issues(repo, db_module=db_module)
+        except Exception as exc:
+            _handle_disk_io(exc, db_module)  # abort on disk I/O (issue #2012)
+            logger.warning("issues mirror reconcile error for %s: %s", repo, exc)
+
+
+def _invalidate_board_on_loop(repo: str) -> None:
+    """Broadcast board_invalidated. Must be called on the event loop (#3111)."""
+    try:
+        # Prefer the already-loaded standalone module (test path); fall
+        # back to the routers package (production).
+        try:
+            from board_cache import invalidate_board as _inv  # noqa: PLC0415
+        except ImportError:
+            from routers.board_cache import invalidate_board as _inv  # type: ignore[no-redef]  # noqa: PLC0415,F811
+        _inv(repo)
+    except Exception as _exc:
+        logger.warning("board invalidation failed for %s: %s", repo, _exc)
+
+
+_sweep_lock: Optional[asyncio.Lock] = None
+
+
 async def run_issues_sync_loop(
     repos: list[str],
     db_module=None,
@@ -630,52 +694,23 @@ async def run_issues_sync_loop(
 ) -> None:
     """Periodic background loop that mirrors issues for each repo (issue #756).
 
-    Sleeps get_sync_interval() seconds between sweeps. Re-reads the interval each
-    iteration so SYNC_INTERVAL_SECONDS picks up on restart. `iterations` bounds
+    All blocking GitHub/DB work runs in worker threads (#3111) so the event
+    loop keeps serving requests; board invalidation is done back on the loop.
+    Only one sweep runs at a time and repos are processed in order.
+    Sleeps get_sync_interval() seconds between sweeps. `iterations` bounds
     the loop for tests; None runs until cancelled.
     """
+    global _sweep_lock
+    if _sweep_lock is None:
+        _sweep_lock = asyncio.Lock()
     count = 0
     while True:
-        for repo in repos:
-            try:
-                result = sync_issues_mirror(repo, db_module=db_module)
-                # Broadcast board_invalidated when mirror actually changed (issue #1785).
-                # 304 → no change → no broadcast; 200 → rows updated → invalidate.
-                if result.get("status") == 200:
-                    try:
-                        # Prefer the already-loaded standalone module (test path); fall
-                        # back to the routers package (production — fully initialised by
-                        # the time this loop runs, so no __init__ cascade).
-                        try:
-                            from board_cache import invalidate_board as _inv  # noqa: PLC0415
-                        except ImportError:
-                            from routers.board_cache import invalidate_board as _inv  # type: ignore[no-redef]  # noqa: PLC0415,F811
-                        _inv(repo)
-                    except Exception as _exc:
-                        logger.warning("board invalidation failed for %s: %s", repo, _exc)
-            except Exception as exc:
-                # Disk I/O error means DB corruption — run integrity_check, log
-                # CRITICAL with restore hint, and abort the loop so the server
-                # does not 500-loop indefinitely (issue #2012).
-                _handle_disk_io(exc, db_module)  # no-op for non-disk-IO; raises for disk-IO
-                logger.warning("issues mirror sync error for %s: %s", repo, exc)
-            # Milestones mirror (issue #877): kept fresh on the same sweep so the
-            # GET milestones endpoint serves from the local DB at zero quota.
-            try:
-                import github_milestones
-                github_milestones.sync_milestones_mirror(repo, db_module=db_module)
-            except Exception as exc:
-                _handle_disk_io(exc, db_module)  # abort on disk I/O (issue #2012)
-                logger.warning("milestones mirror sync error for %s: %s", repo, exc)
-            # Open-set reconcile (#756): periodic safety net that closes mirror
-            # rows the incremental poll missed closing — runs every Nth sweep so
-            # it adds little quota. Never let it kill the loop.
-            if RECONCILE_EVERY_SWEEPS > 0 and count % RECONCILE_EVERY_SWEEPS == 0:
-                try:
-                    reconcile_closed_issues(repo, db_module=db_module)
-                except Exception as exc:
-                    _handle_disk_io(exc, db_module)  # abort on disk I/O (issue #2012)
-                    logger.warning("issues mirror reconcile error for %s: %s", repo, exc)
+        async with _sweep_lock:
+            for repo in repos:
+                changed = await asyncio.to_thread(_sync_repo_issues_step, repo, db_module)
+                if changed:
+                    _invalidate_board_on_loop(repo)
+                await asyncio.to_thread(_sync_repo_followup_steps, repo, count, db_module)
         count += 1
         if iterations is not None and count >= iterations:
             return
